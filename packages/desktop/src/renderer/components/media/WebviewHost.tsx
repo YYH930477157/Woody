@@ -41,6 +41,8 @@ export interface WebviewHostProps {
   onTitleChange?: (title: string) => void;
   /** Called when the page reports favicons; receives the first (preferred) one */
   onFaviconChange?: (favicon: string) => void;
+  /** Electron 为此 webview 分配可控制的 webContents id 后调用 / Called once Electron assigns this webview a controllable webContents id. */
+  onWebContentsReady?: (webContentsId: number) => void;
   /**
    * Overrides how raw address bar input becomes a URL.
    * Return null to ignore the input. Defaults to bare `https://` prefixing,
@@ -76,6 +78,7 @@ const WebviewHost: React.FC<WebviewHostProps> = ({
   onUrlChange,
   onTitleChange,
   onFaviconChange,
+  onWebContentsReady,
   resolveUrlInput,
 }) => {
   const { t } = useTranslation();
@@ -94,6 +97,8 @@ const WebviewHost: React.FC<WebviewHostProps> = ({
   onTitleChangeRef.current = onTitleChange;
   const onFaviconChangeRef = useRef(onFaviconChange);
   onFaviconChangeRef.current = onFaviconChange;
+  const onWebContentsReadyRef = useRef(onWebContentsReady);
+  onWebContentsReadyRef.current = onWebContentsReady;
 
   // Navigation state
   const [currentUrl, setCurrentUrl] = useState(url);
@@ -294,6 +299,7 @@ const WebviewHost: React.FC<WebviewHostProps> = ({
       setWebviewReady(true);
       syncNavState();
       injectClickInterceptor();
+      reportWebContentsReady();
 
       // Inject viewport meta for responsive pages
       webviewEl
@@ -392,6 +398,16 @@ const WebviewHost: React.FC<WebviewHostProps> = ({
       onDidFinishLoad?.();
     };
 
+    const reportWebContentsReady = () => {
+      try {
+        const webContentsId = webviewEl.getWebContentsId?.();
+        if (typeof webContentsId === 'number') onWebContentsReadyRef.current?.(webContentsId);
+      } catch {
+        // Electron 尚未分配 id；在 dom-ready 时会重试此路径。
+        // Electron has not assigned an id yet; dom-ready will retry this path.
+      }
+    };
+
     const handleDidFailLoad = (event: any) => {
       setIsLoading(false);
       onDidFailLoad?.(event.errorCode, event.errorDescription);
@@ -416,6 +432,11 @@ const WebviewHost: React.FC<WebviewHostProps> = ({
     webviewEl.addEventListener('did-fail-load', handleDidFailLoad as EventListener);
     webviewEl.addEventListener('page-title-updated', handlePageTitleUpdated as EventListener);
     webviewEl.addEventListener('page-favicon-updated', handlePageFaviconUpdated as EventListener);
+    // about:blank 可能在 React 调度此 effect 前就完成加载；订阅后再次检查 id，
+    // 这样浏览器拥有者仍能注册目标。
+    // about:blank can finish before React schedules this effect. Re-check the id
+    // after subscribing so a browser owner can still register the target.
+    reportWebContentsReady();
 
     return () => {
       webviewEl.removeEventListener('did-start-loading', handleStartLoading);
@@ -429,7 +450,7 @@ const WebviewHost: React.FC<WebviewHostProps> = ({
       webviewEl.removeEventListener('page-title-updated', handlePageTitleUpdated as EventListener);
       webviewEl.removeEventListener('page-favicon-updated', handlePageFaviconUpdated as EventListener);
     };
-  }, [navigateToWithHistory, currentUrl, onDidFinishLoad, onDidFailLoad, isStarOfficeUrl]);
+  }, [navigateToWithHistory, currentUrl, onDidFinishLoad, onDidFailLoad, isStarOfficeUrl, onWebContentsReady]);
 
   // Resize observer for content area
   useEffect(() => {
