@@ -95,7 +95,7 @@ class FakeWebSocket {
   }
 }
 
-function setupBrowserGlobals() {
+function setupBrowserGlobals(refreshStatus: number) {
   const location: BrowserLocation = {
     protocol: 'http:',
     hostname: '127.0.0.1',
@@ -110,16 +110,26 @@ function setupBrowserGlobals() {
     clearTimeout: clearTimeout as unknown as Window['clearTimeout'],
   });
   vi.stubGlobal('WebSocket', FakeWebSocket as unknown as typeof WebSocket);
+  // `document` marks WebUI browser mode for the session-refresh primitive. Without
+  // it refreshSession() short-circuits and no refresh is ever attempted, so the
+  // auth-recovery paths below would never be exercised.
+  vi.stubGlobal('document', {});
+  const fetchMock = vi.fn(async () => ({ ok: refreshStatus >= 200 && refreshStatus < 300, status: refreshStatus }));
+  vi.stubGlobal('fetch', fetchMock);
 
-  return location;
+  return { location, fetchMock };
 }
 
-async function loadBrowserAdapter() {
+/**
+ * @param refreshStatus status the `/api/auth/refresh` endpoint answers with.
+ *   401 = the refresh credential is dead too (terminal), 503 = transient.
+ */
+async function loadBrowserAdapter(refreshStatus = 401) {
   vi.resetModules();
   FakeWebSocket.instances = [];
   platformMock.adapter.mockClear();
 
-  const location = setupBrowserGlobals();
+  const { location, fetchMock } = setupBrowserGlobals(refreshStatus);
 
   await import('@/common/adapter/browser');
 
@@ -130,7 +140,7 @@ async function loadBrowserAdapter() {
     throw new Error('browser adapter did not initialize');
   }
 
-  return { adapter, location, socket };
+  return { adapter, location, socket, fetchMock };
 }
 
 describe('browser WebSocket realtime error handling', () => {
@@ -169,6 +179,26 @@ describe('browser WebSocket realtime error handling', () => {
 
     await vi.advanceTimersByTimeAsync(1000);
     expect(location.hash).toBe('');
+  });
+
+  it('does not redirect when the refresh endpoint is only transiently unavailable', async () => {
+    const { adapter, location, socket, fetchMock } = await loadBrowserAdapter(503);
+    const emit = vi.fn();
+    adapter.on({ emit });
+
+    socket.dispatchMessage({
+      name: 'realtime.error',
+      data: { code: 'REALTIME_AUTH_EXPIRED', message: 'Expired auth', recoverable: false },
+    });
+
+    expect(socket.close).toHaveBeenCalledTimes(1);
+    socket.dispatchClose(1006);
+    const socketCountAfterClose = FakeWebSocket.instances.length;
+    await vi.advanceTimersByTimeAsync(30000);
+
+    expect(location.hash).toBe('');
+    expect(FakeWebSocket.instances).toHaveLength(socketCountAfterClose);
+    expect(fetchMock.mock.calls.length).toBeGreaterThan(1);
   });
 
   it('emits non-auth realtime errors without closing or redirecting', async () => {

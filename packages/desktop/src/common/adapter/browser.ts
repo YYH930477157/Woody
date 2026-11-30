@@ -6,7 +6,7 @@
 
 import { bridge } from '@/common/platform/bridge';
 import { WEBUI_DEFAULT_PORT } from '@/common/config/constants';
-import { refreshSession } from './sessionRefresh';
+import { refreshSessionOutcome, resetSessionRefresh } from './sessionRefresh';
 import type { ElectronBridgeAPI } from '@/common/types/platform/electron';
 
 interface CustomWindow extends Window {
@@ -94,6 +94,11 @@ if (win.electronAPI) {
   let reconnectDelay = BASE_RECONNECT_DELAY;
   let connectedAt = 0;
   let shouldReconnect = true; // Flag to control reconnection
+  // Auth recovery runs on its own schedule: the socket stays down until a refresh
+  // succeeds, so it must not share the reconnect timer/backoff.
+  let authRecoveryTimer: number | null = null;
+  let authRecoveryDelay = BASE_RECONNECT_DELAY;
+  let authRecoveryPending = false;
 
   const messageQueue: QueuedMessage[] = [];
 
@@ -130,6 +135,47 @@ if (win.electronAPI) {
   // user back to /login — just close the socket and let reconnect logic retry.
   const redirectToLogin = () => {
     return;
+  };
+
+  // Recover from an auth failure: keep the socket down until refresh succeeds;
+  // stop on expired credentials; retry refresh on backoff for transient errors.
+  const attemptAuthRecovery = (): Promise<void> => {
+    authRecoveryPending = true;
+    return refreshSessionOutcome().then((outcome) => {
+      authRecoveryPending = false;
+
+      if (outcome === 'refreshed') {
+        authRecoveryDelay = BASE_RECONNECT_DELAY;
+        shouldReconnect = true;
+        scheduleReconnect();
+        return;
+      }
+
+      if (outcome === 'expired') {
+        redirectToLogin();
+        return;
+      }
+
+      authRecoveryTimer = window.setTimeout(() => {
+        authRecoveryTimer = null;
+        void attemptAuthRecovery();
+      }, authRecoveryDelay);
+      authRecoveryDelay = Math.min(authRecoveryDelay * 2, MAX_RECONNECT_DELAY);
+    });
+  };
+
+  const recoverFromAuthFailure = () => {
+    shouldReconnect = false;
+    if (reconnectTimer !== null) {
+      window.clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+    }
+    socket?.close();
+
+    if (authRecoveryPending || authRecoveryTimer !== null) {
+      return;
+    }
+    void attemptAuthRecovery();
   };
 
   // 3.建立 WebSocket 连接（或复用已有的 OPEN/CONNECTING 状态）
@@ -182,29 +228,7 @@ if (win.electronAPI) {
         // and only fall back to the login page when the refresh token is also dead.
         if (isRealtimeAuthTerminalError(payload)) {
           console.warn('[WebSocket] Authentication expired, attempting silent refresh');
-
-          // 续期期间暂停自动重连，避免拿着失效 Cookie 空转（#4124 的重连风暴）
-          // Pause auto-reconnect while refreshing so the dead cookie can't loop
-          // (the #4124 reconnect storm).
-          shouldReconnect = false;
-          if (reconnectTimer !== null) {
-            window.clearTimeout(reconnectTimer);
-            reconnectTimer = null;
-          }
-          socket?.close();
-
-          void refreshSession().then((refreshed) => {
-            if (refreshed) {
-              // 新 Cookie 已就位，重连即可携带
-              // Fresh cookie is in place — the reconnect carries it.
-              shouldReconnect = true;
-              reconnectDelay = 500;
-              connect();
-              return;
-            }
-            redirectToLogin();
-          });
-
+          recoverFromAuthFailure();
           return;
         }
 
@@ -221,7 +245,7 @@ if (win.electronAPI) {
       }
     });
 
-    currentSocket.addEventListener('close', (event: CloseEvent) => {
+    currentSocket.addEventListener('close', () => {
       // Only null the outer reference if it still points at this socket.
       if (socket === currentSocket) {
         socket = null;
@@ -293,6 +317,17 @@ if (win.electronAPI) {
 
   // Expose reconnection control for login flow
   win.__websocketReconnect = () => {
+    // 登录成功后清除上一个会话留下的续期闩锁与重试队列，
+    // 否则新 Cookie 也会被判定为失效
+    // A new session invalidates the previous one's expiry latch and any queued
+    // refresh retry; without this the fresh cookie would still be treated as
+    // unrefreshable.
+    resetSessionRefresh();
+    if (authRecoveryTimer !== null) {
+      window.clearTimeout(authRecoveryTimer);
+      authRecoveryTimer = null;
+    }
+    authRecoveryDelay = BASE_RECONNECT_DELAY;
     shouldReconnect = true;
     reconnectDelay = BASE_RECONNECT_DELAY;
     if (reconnectTimer !== null) {
