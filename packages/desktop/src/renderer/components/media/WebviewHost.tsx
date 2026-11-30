@@ -401,7 +401,10 @@ const WebviewHost: React.FC<WebviewHostProps> = ({
     const reportWebContentsReady = () => {
       try {
         const webContentsId = webviewEl.getWebContentsId?.();
-        if (typeof webContentsId === 'number') onWebContentsReadyRef.current?.(webContentsId);
+        if (typeof webContentsId === 'number') {
+          setWebviewReady(true);
+          onWebContentsReadyRef.current?.(webContentsId);
+        }
       } catch {
         // Electron 尚未分配 id；在 dom-ready 时会重试此路径。
         // Electron has not assigned an id yet; dom-ready will retry this path.
@@ -450,7 +453,7 @@ const WebviewHost: React.FC<WebviewHostProps> = ({
       webviewEl.removeEventListener('page-title-updated', handlePageTitleUpdated as EventListener);
       webviewEl.removeEventListener('page-favicon-updated', handlePageFaviconUpdated as EventListener);
     };
-  }, [navigateToWithHistory, currentUrl, onDidFinishLoad, onDidFailLoad, isStarOfficeUrl, onWebContentsReady]);
+  }, [navigateToWithHistory, currentUrl, onDidFinishLoad, onDidFailLoad, isStarOfficeUrl]);
 
   // Resize observer for content area
   useEffect(() => {

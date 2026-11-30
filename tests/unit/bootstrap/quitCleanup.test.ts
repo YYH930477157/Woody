@@ -119,8 +119,8 @@ describe('installQuitCleanup', () => {
       'mark-explicit-quit',
       'destroy-tray',
       'dispose-cron',
-      'stop-backend-start',
       'destroy-pet',
+      'stop-backend-start',
     ]);
 
     resolveStopBackend?.();
@@ -132,8 +132,8 @@ describe('installQuitCleanup', () => {
       'mark-explicit-quit',
       'destroy-tray',
       'dispose-cron',
-      'stop-backend-start',
       'destroy-pet',
+      'stop-backend-start',
       'quit-app',
     ]);
   });

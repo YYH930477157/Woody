@@ -5,7 +5,6 @@
  */
 
 import React, { useCallback } from 'react';
-import { ipcBridge } from '@/common';
 import WebviewHost from '@/renderer/components/media/WebviewHost';
 import SavedLoginButton from './SavedLoginButton';
 import {
@@ -76,19 +75,6 @@ const BrowserViewer: React.FC<BrowserViewerProps> = ({
     if (url === BROWSER_BLANK_URL) onTitleChange(tabId, browserTabLabelFromUrl(url));
   }, [url, tabId, onTitleChange]);
 
-  const handleWebContentsReady = useCallback(
-    (webContentsId: number) => {
-      if (!isActive) return;
-
-      console.info('[browser] reporting active browser webContents', { tabId, webContentsId });
-      void ipcBridge.application.reportBrowserWebContentsId.invoke({ webContentsId }).then((result) => {
-        if (!result.success)
-          console.warn('[browser] active browser webContents was not attached', { tabId, webContentsId, result });
-      });
-    },
-    [isActive, tabId]
-  );
-
   return (
     <WebviewHost
       url={url || BROWSER_BLANK_URL}
@@ -102,7 +88,6 @@ const BrowserViewer: React.FC<BrowserViewerProps> = ({
       onTitleChange={handleTitleChange}
       onFaviconChange={handleFaviconChange}
       onDidFinishLoad={handleDidFinishLoad}
-      onWebContentsReady={handleWebContentsReady}
     />
   );
 };

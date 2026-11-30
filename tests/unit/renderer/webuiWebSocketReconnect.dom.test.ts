@@ -252,17 +252,22 @@ describe('WebUI browser bridge socket', () => {
     expect(fetchMock.mock.calls.length).toBeGreaterThan(1);
   });
 
-  it('redirects to /login only once the refresh credential is dead too', async () => {
-    stubRefresh(401);
+  it('stops reconnecting without redirecting to /login once the refresh credential is dead in offline mode', async () => {
+    const fetchMock = stubRefresh(401);
     await loadBrowserAdapter();
     window.location.hash = '';
 
     latestSocket().acceptUpgrade();
     latestSocket().deliver({ name: 'realtime.error', data: { code: 'REALTIME_AUTH_EXPIRED' } });
     await vi.advanceTimersByTimeAsync(0);
-    await vi.advanceTimersByTimeAsync(1000);
+    const afterAuthFailure = FakeWebSocket.instances.length;
+    await vi.advanceTimersByTimeAsync(10000);
 
-    expect(window.location.hash).toContain('/login');
+    // Offline mode keeps the current page while dead refresh credentials permanently
+    // stop both refresh retries and WebSocket reconnect attempts.
+    expect(window.location.hash).toBe('');
+    expect(FakeWebSocket.instances).toHaveLength(afterAuthFailure);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it('reconnects immediately when the login flow asks it to', async () => {

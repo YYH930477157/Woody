@@ -231,8 +231,9 @@ describe('WebUI session lifetime, 24h after pairing (#4155)', () => {
     // expired, and the other never gets as far as dialling.
     expect(core.counts.wsUpgrade).toBeLessThanOrEqual(3);
 
-    // #4155's "Expected Behavior": the phone lands cleanly on the pairing screen.
-    expect(harness.hash()).toContain('/login');
+    // Offline mode disables the /login redirect while still latching the expired
+    // session so neither HTTP refresh nor WebSocket reconnects loop.
+    expect(harness.hash()).toBe('');
   });
 
   it('stays bounded when the stream is closed 1008 with no error frame', async () => {

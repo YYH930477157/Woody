@@ -136,8 +136,34 @@ export function installBrowserGlobals(origin: string): BrowserHarness {
   const g = globalThis as MutableGlobal;
   const realFetch = (g.__harnessRealFetch as typeof fetch) ?? globalThis.fetch;
   g.__harnessRealFetch = realFetch;
+  const realSetTimeout = (g.__harnessRealSetTimeout as typeof setTimeout) ?? globalThis.setTimeout;
+  g.__harnessRealSetTimeout = realSetTimeout;
+  const realClearTimeout = (g.__harnessRealClearTimeout as typeof clearTimeout) ?? globalThis.clearTimeout;
+  g.__harnessRealClearTimeout = realClearTimeout;
   const opened: WsClient[] = [];
+  const activeTimers = new Set<ReturnType<typeof setTimeout>>();
+  let disposed = false;
   let dials = 0;
+
+  const trackedSetTimeout = ((handler: (...args: unknown[]) => void, delay?: number, ...args: unknown[]) => {
+    if (disposed) {
+      return 0 as unknown as ReturnType<typeof setTimeout>;
+    }
+    const id = realSetTimeout(() => {
+      activeTimers.delete(id);
+      if (disposed) return;
+      handler(...args);
+    }, delay);
+    activeTimers.add(id);
+    return id;
+  }) as typeof setTimeout;
+
+  const trackedClearTimeout = ((id: ReturnType<typeof setTimeout> | undefined) => {
+    if (id !== undefined) {
+      activeTimers.delete(id);
+      realClearTimeout(id);
+    }
+  }) as typeof clearTimeout;
 
   const location = {
     protocol: url.protocol,
@@ -148,10 +174,12 @@ export function installBrowserGlobals(origin: string): BrowserHarness {
     hash: '',
   };
 
+  g.setTimeout = trackedSetTimeout;
+  g.clearTimeout = trackedClearTimeout;
   g.window = {
     location,
-    setTimeout: setTimeout.bind(globalThis),
-    clearTimeout: clearTimeout.bind(globalThis),
+    setTimeout: trackedSetTimeout,
+    clearTimeout: trackedClearTimeout,
   };
   // Presence is all `isWebUiBrowserMode()` checks for.
   g.document = {};
@@ -189,9 +217,20 @@ export function installBrowserGlobals(origin: string): BrowserHarness {
     socketDials: () => dials,
     hash: () => location.hash,
     dispose: () => {
+      disposed = true;
       g.fetch = inertFetch;
       g.WebSocket = InertWebSocket;
+      g.setTimeout = realSetTimeout;
+      g.clearTimeout = realClearTimeout;
+      for (const id of activeTimers) {
+        realClearTimeout(id);
+      }
+      activeTimers.clear();
       for (const socket of opened.splice(0)) {
+        // Detach adapter listeners before terminating so the async close event
+        // cannot schedule a reconnect timer into the next test.
+        socket.removeAllListeners();
+        socket.on('error', () => {});
         socket.terminate();
       }
     },
@@ -206,6 +245,14 @@ export function removeBrowserGlobals(): void {
   if (g.__harnessRealFetch) {
     g.fetch = g.__harnessRealFetch as typeof fetch;
     delete g.__harnessRealFetch;
+  }
+  if (g.__harnessRealSetTimeout) {
+    g.setTimeout = g.__harnessRealSetTimeout as typeof setTimeout;
+    delete g.__harnessRealSetTimeout;
+  }
+  if (g.__harnessRealClearTimeout) {
+    g.clearTimeout = g.__harnessRealClearTimeout as typeof clearTimeout;
+    delete g.__harnessRealClearTimeout;
   }
   delete g.WebSocket;
 }

@@ -242,7 +242,6 @@ beforeEach(() => {
 });
 
 describe('TeamPage teammate warmup wiring', () => {
-
   it('wakes a dormant aionrs member when its model menu opens, then shows its thinking level', async () => {
     ensureSessionMock.mockResolvedValue(undefined);
     getConversationOrNullMock.mockImplementation(async (id: string) =>

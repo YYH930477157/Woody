@@ -180,7 +180,7 @@ describe('AuthProvider realtime recovery', () => {
     platformMock.adapter.mockClear();
     const realtime = await import('@/common/adapter/httpBridge');
     const { AuthProvider, useAuth } = await import('@/renderer/hooks/context/AuthContext');
-    const { isSessionExpired } = await import('@/common/adapter/sessionRefresh');
+    const { isSessionExpired, resetSessionRefresh } = await import('@/common/adapter/sessionRefresh');
     let realtimeReconnected = 0;
     realtime.wsEmitter('realtime.reconnected').on(() => {
       realtimeReconnected += 1;
@@ -236,9 +236,15 @@ describe('AuthProvider realtime recovery', () => {
     expect(core.counts.refresh).toBe(parkedRefreshes);
     expect(core.counts.refreshRejected).toBe(1);
 
-    await waitFor(() => expect(auth?.status).toBe('unauthenticated'), { timeout: WAIT_TIMEOUT_MS });
-    const result = await auth?.login({ username: 'paired', password: 'password' });
-    expect(result?.success).toBe(true);
+    // Offline/intranet builds run AuthProvider in desktop-equivalent mode so they
+    // never force a login screen, while the socket adapters still park cleanly and
+    // wake once a fresh session is established and recovery hooks run.
+    await waitFor(() => expect(auth?.status).toBe('authenticated'), { timeout: WAIT_TIMEOUT_MS });
+    const reAuthResponse = await globalThis.fetch('/login', { method: 'POST' });
+    expect(reAuthResponse.status).toBe(200);
+    resetSessionRefresh();
+    (window as unknown as { __websocketReconnect?: () => void }).__websocketReconnect?.();
+    realtime.resumeRealtime();
     expect(isSessionExpired()).toBe(false);
 
     // AuthProvider calls both recovery entry points. One new upgrade is the

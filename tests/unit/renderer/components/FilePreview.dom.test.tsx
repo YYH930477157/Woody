@@ -70,7 +70,9 @@ describe('fitImageWithinBounds', () => {
 
 describe('FilePreview image thumbnails', () => {
   beforeEach(() => {
-    vi.mocked(ipcBridge.fs.getFileMetadata.invoke).mockReset().mockResolvedValue({ size: 1024 } as never);
+    vi.mocked(ipcBridge.fs.getFileMetadata.invoke)
+      .mockReset()
+      .mockResolvedValue({ size: 1024 } as never);
     vi.mocked(ipcBridge.fs.getImageBase64.invoke).mockReset().mockResolvedValue('data:image/png;base64,abc');
   });
 
