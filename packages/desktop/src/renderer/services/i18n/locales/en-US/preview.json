@@ -1,5 +1,6 @@
 {
   "loading": "Loading...",
+  "renderError": "Render error",
   "downloadFile": "Download file",
   "closePreview": "Close preview",
   "collapsePanel": "Collapse panel",

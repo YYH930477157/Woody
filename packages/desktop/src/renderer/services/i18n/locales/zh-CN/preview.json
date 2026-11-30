@@ -1,5 +1,6 @@
 {
   "loading": "加载中...",
+  "renderError": "渲染失败",
   "downloadFile": "下载文件",
   "closePreview": "关闭预览",
   "collapsePanel": "收起面板",
