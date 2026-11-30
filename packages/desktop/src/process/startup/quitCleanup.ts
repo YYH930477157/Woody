@@ -66,14 +66,21 @@ async function runQuitCleanup(deps: QuitCleanupDeps): Promise<void> {
   const cleanup = async () => {
     deps.disposeCronResumeListener();
 
-    await Promise.allSettled([...confirmedQuitTasks].map((task) => task()));
-    await deps.stopBackend().catch((err) => deps.logError('[App] Failed to stop backend:', err));
+    // Destroy the pet windows IMMEDIATELY — the user has quit, so the pet
+    // must vanish from screen right away while confirmed quit tasks and
+    // backend shutdown run in parallel.
+    const petDestroyed = Promise.resolve()
+      .then(() => deps.destroyPetWindow())
+      .catch(() => {
+        /* pet not initialized */
+      });
 
-    try {
-      await deps.destroyPetWindow();
-    } catch {
-      /* pet not initialized */
-    }
+    await Promise.all([
+      petDestroyed,
+      Promise.allSettled([...confirmedQuitTasks].map((task) => task())).then(() =>
+        deps.stopBackend().catch((err) => deps.logError('[App] Failed to stop backend:', err))
+      ),
+    ]);
   };
 
   await runWithTimeout(cleanup(), deps.timeoutMs ?? DEFAULT_QUIT_CLEANUP_TIMEOUT_MS, deps.logWarn);
