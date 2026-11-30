@@ -16,6 +16,7 @@ type QuitCleanupDeps = {
   markExplicitQuit: () => void;
   destroyTray: () => void;
   disposeCronResumeListener: () => void;
+  flushPendingWrites?: () => Promise<void>;
   stopBackend: () => Promise<void>;
   destroyPetWindow: () => Promise<void> | void;
   logInfo: (message: string) => void;
@@ -77,9 +78,10 @@ async function runQuitCleanup(deps: QuitCleanupDeps): Promise<void> {
 
     await Promise.all([
       petDestroyed,
-      Promise.allSettled([...confirmedQuitTasks].map((task) => task())).then(() =>
-        deps.stopBackend().catch((err) => deps.logError('[App] Failed to stop backend:', err))
-      ),
+      Promise.allSettled([...confirmedQuitTasks].map((task) => task()))
+        // The pending writes can use the backend; stopping it first loses them.
+        .then(() => deps.flushPendingWrites?.())
+        .then(() => deps.stopBackend().catch((err) => deps.logError('[App] Failed to stop backend:', err))),
     ]);
   };
 
