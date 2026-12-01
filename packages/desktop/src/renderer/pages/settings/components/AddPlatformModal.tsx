@@ -777,9 +777,9 @@ const AddPlatformModal = ModalHOC<{
               compact an over-long conversation, so it is stored on the provider
               row and read back per model instead of from a global setting. */}
           <Form.Item
-            label={t('settings.contextLimit')}
+            label={t('settings.providerContextLimit')}
             field={'context_limit'}
-            extra={<span className='text-11px text-t-secondary'>{t('settings.contextLimitTip')}</span>}
+            extra={<span className='text-11px text-t-secondary'>{t('settings.providerContextLimitTip')}</span>}
             rules={[
               {
                 validator: (value, callback) =>

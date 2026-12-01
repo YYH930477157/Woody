@@ -125,6 +125,7 @@
       "shellCommandRequired": "Please enter the shell command",
       "shellModeHint": "Shell tasks run a command directly — no AI assistant involved — and write the result back to the bound conversation.",
       "shellTimeout": "Timeout",
+      "timeoutMinutes": "{{count}} min",
       "shellNeedsConversation": "Shell tasks need a bound conversation — create them from inside a conversation's task panel."
     },
     "freq": {

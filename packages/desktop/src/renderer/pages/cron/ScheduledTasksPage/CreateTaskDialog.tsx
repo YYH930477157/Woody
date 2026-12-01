@@ -871,7 +871,7 @@ const CreateTaskDialog: React.FC<CreateTaskDialogProps> = ({
                 >
                   {[1, 5, 10, 30, 60].map((minutes) => (
                     <Option key={minutes} value={minutes}>
-                      {`${minutes} min`}
+                      {t('cron.page.form.timeoutMinutes', { count: minutes })}
                     </Option>
                   ))}
                 </Select>

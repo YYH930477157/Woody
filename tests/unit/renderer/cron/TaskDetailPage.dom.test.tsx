@@ -25,7 +25,8 @@ const { useCronJobConversationsMock } = vi.hoisted(() => ({
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
-    t: (key: string) => key,
+    t: (key: string, options?: { count?: number }) =>
+      key === 'cron.page.form.timeoutMinutes' ? `${key}:${String(options?.count)}` : key,
     // The page formats next-run timestamps against the app language, so the
     // mock has to expose `i18n` the way the real hook does.
     i18n: { language: 'en-US' },
@@ -406,7 +407,7 @@ describe('TaskDetailPage', () => {
     expect(await screen.findByText('cron.detail.command')).toBeInTheDocument();
     expect(screen.getByText('gh repo fork owner/repo --clone')).toBeInTheDocument();
     expect(screen.getByText('cron.detail.shellWorkspace: /Users/me/forks')).toBeInTheDocument();
-    expect(screen.getByText('cron.detail.shellTimeout: 10 min')).toBeInTheDocument();
+    expect(screen.getByText('cron.detail.shellTimeout: cron.page.form.timeoutMinutes:10')).toBeInTheDocument();
     // Agent-only sections are not rendered for shell jobs.
     expect(screen.queryByText('cron.detail.instructions')).not.toBeInTheDocument();
   });

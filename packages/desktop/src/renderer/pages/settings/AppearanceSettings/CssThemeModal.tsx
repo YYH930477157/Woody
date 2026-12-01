@@ -7,12 +7,12 @@
 import type { Theme } from '@/common/theme/types';
 import { useThemeContext } from '@renderer/hooks/context/ThemeContext.tsx';
 import { iconColors } from '@renderer/styles/colors';
-import { Button, Input, Message, Radio } from '@arco-design/web-react';
+import { Button, Input, Message, Radio, Upload } from '@arco-design/web-react';
 import AionModal from '@renderer/components/base/AionModal.tsx';
 import { Plus, Delete } from '@icon-park/react';
 import CodeMirror from '@uiw/react-codemirror';
 import { css as cssLang } from '@codemirror/lang-css';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { CSSProperties } from 'react';
 import { injectBackgroundCssBlock } from './backgroundUtils.ts';
@@ -49,7 +49,6 @@ interface CssThemeModalProps {
 const CssThemeModal: React.FC<CssThemeModalProps> = ({ visible, theme, onClose, onSave, onDelete }) => {
   const { t } = useTranslation();
   const { theme: colorTheme } = useThemeContext();
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const [name, setName] = useState('');
   const [cover, setCover] = useState<string>('');
   const [css, setCss] = useState('');
@@ -76,28 +75,15 @@ const CssThemeModal: React.FC<CssThemeModalProps> = ({ visible, theme, onClose, 
   }, [theme, visible]);
 
   /**
-   * 触发封面图片选择 / Trigger cover image picker.
-   * Uses a browser file input (read in the renderer) rather than the backend
+   * 处理封面图片选择 / Handle cover image selection.
+   * The picked file is read in the renderer rather than through the backend
    * `fs.getImageBase64`: the cover is a client-side data URL used only for local
    * preview/background, and reading through the backend fails for files outside
    * the workspace sandbox (403 PATH_OUTSIDE_SANDBOX) — i.e. any normal picture
    * folder. See coverImageUtils.ts.
    */
-  const handleCoverUpload = useCallback(() => {
-    fileInputRef.current?.click();
-  }, []);
-
-  /**
-   * 处理封面图片选择 / Handle cover image selection
-   */
-  const handleCoverFileChange = useCallback(
-    async (event: React.ChangeEvent<HTMLInputElement>) => {
-      const input = event.target;
-      const file = input.files?.[0];
-      // Reset so picking the same file again re-triggers change / 允许重复选择同一文件
-      input.value = '';
-      if (!file) return;
-
+  const handleCoverFile = useCallback(
+    async (file: File) => {
       const validation = validateCoverImageFile(file);
       if (validation.ok === false) {
         if (validation.reason === 'type') {
@@ -185,26 +171,27 @@ const CssThemeModal: React.FC<CssThemeModalProps> = ({ visible, theme, onClose, 
           {/* 封面上传 / Cover upload */}
           <div className='flex-shrink-0'>
             <div className='text-13px text-t-secondary mb-8px'>{t('settings.cssTheme.previewCover')}</div>
-            <input
-              ref={fileInputRef}
-              type='file'
-              accept='image/*'
-              className='hidden'
-              onChange={handleCoverFileChange}
-            />
-            <div
-              className='w-120px h-80px rounded-8px border border-dashed border-border-2 flex flex-col items-center justify-center cursor-pointer hover:border-[var(--color-primary)] transition-colors overflow-hidden bg-[var(--fill-0)]'
-              onClick={handleCoverUpload}
+            <Upload
+              // Not strict: a non-image file must reach validateCoverImageFile so the user is told why.
+              accept={{ type: 'image/*', strict: false }}
+              showUploadList={false}
+              beforeUpload={(file) => {
+                // Read locally only; returning false stops Arco from uploading anywhere.
+                void handleCoverFile(file);
+                return false;
+              }}
             >
-              {cover ? (
-                <img src={cover} alt='cover' className='w-full h-full object-cover' />
-              ) : (
-                <>
-                  <Plus theme='outline' size='20' fill={iconColors.secondary} />
-                  <span className='text-12px text-t-secondary mt-4px'>{t('common.upload')}</span>
-                </>
-              )}
-            </div>
+              <div className='w-120px h-80px rounded-8px border border-dashed border-border-2 flex flex-col items-center justify-center cursor-pointer hover:border-[var(--color-primary)] transition-colors overflow-hidden bg-[var(--fill-0)]'>
+                {cover ? (
+                  <img src={cover} alt='cover' className='w-full h-full object-cover' />
+                ) : (
+                  <>
+                    <Plus theme='outline' size='20' fill={iconColors.secondary} />
+                    <span className='text-12px text-t-secondary mt-4px'>{t('common.upload')}</span>
+                  </>
+                )}
+              </div>
+            </Upload>
           </div>
 
           {/* 名称和外观 / Name and appearance */}

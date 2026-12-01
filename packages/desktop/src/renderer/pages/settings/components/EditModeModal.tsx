@@ -320,7 +320,7 @@ const EditModeModal = ModalHOC<{ data?: IProvider; onChange(data: IProvider): vo
                 value; without it a small-window model keeps getting asked for
                 more history than it accepts. */}
             <Form.Item
-              label={t('settings.contextLimit')}
+              label={t('settings.providerContextLimit')}
               field={'context_limit'}
               extra={<span className='text-11px text-t-secondary'>{t('settings.contextLimitEditTip')}</span>}
               rules={[

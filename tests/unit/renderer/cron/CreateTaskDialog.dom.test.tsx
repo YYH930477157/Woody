@@ -16,7 +16,8 @@ let currentAssistants: Assistant[] = [];
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
-    t: (key: string) => key,
+    t: (key: string, options?: { count?: number }) =>
+      key === 'cron.page.form.timeoutMinutes' ? `${key}:${String(options?.count)}` : key,
     i18n: { language: 'zh-CN' },
   }),
 }));
@@ -472,7 +473,7 @@ describe('CreateTaskDialog', () => {
     await user.click(screen.getByTestId('workspace-clear'));
     await user.click(screen.getByTestId('workspace-pick'));
     await user.click(await screen.findByTestId('cron-shell-timeout-select'));
-    fireEvent.click(await screen.findByText('30 min'));
+    fireEvent.click(await screen.findByText('cron.page.form.timeoutMinutes:30'));
 
     await user.type(screen.getByTestId('cron-name-input'), 'Mirror repos');
     await user.type(screen.getByTestId('cron-prompt-input'), 'git fetch --all --prune');

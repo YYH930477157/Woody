@@ -126,6 +126,7 @@
       "shellCommandRequired": "请输入 Shell 命令",
       "shellModeHint": "Shell 任务直接执行命令，不经过 AI 助手，执行结果会写回绑定的会话。",
       "shellTimeout": "超时时间",
+      "timeoutMinutes": "{{count}} 分钟",
       "shellNeedsConversation": "Shell 任务需要绑定会话，请在会话内的任务面板中创建。"
     },
     "freq": {

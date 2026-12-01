@@ -519,7 +519,10 @@ const TaskDetailPage: React.FC = () => {
                     )}
                     {job.target.payload.timeout_ms != null && (
                       <span>
-                        {t('cron.detail.shellTimeout')}: {Math.round(job.target.payload.timeout_ms / 60000)} min
+                        {t('cron.detail.shellTimeout')}:{' '}
+                        {t('cron.page.form.timeoutMinutes', {
+                          count: Math.round(job.target.payload.timeout_ms / 60000),
+                        })}
                       </span>
                     )}
                   </div>
