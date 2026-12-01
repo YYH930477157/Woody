@@ -135,6 +135,31 @@ describe('module expert team roles', () => {
     expect(expert.rules).not.toContain('Checking expert verdicts is the verifier’s job');
   });
 
+  it('handles several requirements as one numbered batch with one confirmation', () => {
+    const [dispatcher, expert] = buildExpertTeamRoles(plan);
+    // The user may send four or five feature requirements at once.
+    expect(dispatcher.rules).toContain('Several requirements at once');
+    expect(dispatcher.rules).toContain('Number them R1, R2');
+    expect(dispatcher.rules).toContain('Ask for one confirmation; the user may release only some requirements');
+    expect(dispatcher.rules).toContain('Dispatch per expert, not per requirement');
+    expect(dispatcher.rules).toContain(
+      'Keep at most three team members (experts and the verifier) working at the same time'
+    );
+    expect(dispatcher.rules).toContain('Verify per requirement');
+    // A real lead polled for reports inside one long turn while the user's messages waited.
+    expect(dispatcher.rules).toContain('After you dispatch, end your turn and let the reports wake you');
+    // A reminder made the profile expert report twice in the real batch run.
+    expect(dispatcher.rules).toContain('Do not message an expert while it works on its task');
+    // A product question went to an expert, which decided it on its own.
+    expect(dispatcher.rules).toContain('goes to the user, not to an expert: experts do not decide requirements');
+    // Two verifier cycles were spent on old values left in the cards and business.md.
+    expect(dispatcher.rules).toContain('needs no new verifier task');
+    expect(expert.rules).toContain('search the knowledge folder for the old values and names you changed');
+    expect(dispatcher.rules).toContain('When a requirement passes verification, tell the user in a short note');
+    expect(dispatcher.rules).not.toContain('Do not start a second goal without user direction.');
+    expect(expert.rules).toContain('send one report with a section per requirement number');
+  });
+
   it('hands verdict checks to the verifier so the dispatcher stays free', () => {
     const roles = buildExpertTeamRoles(plan);
     const dispatcher = roles[0];
