@@ -3,6 +3,7 @@ import type { TeamAssistantInput } from '@/common/adapter/teamMapper';
 import type { ModuleExpert } from '@/common/types/team/moduleExperts';
 import type { TTeam } from '@/common/types/team/teamTypes';
 import type { ExpertBrief } from './expertRules';
+import { deferLeadOnboarding } from './leadOnboarding';
 
 /**
  * The card state and brief digest of every expert, after Woody wrote the briefs that were
@@ -37,7 +38,9 @@ export function onboardingIds(experts: ModuleExpert[], briefs: Record<string, Ex
  * Ask each onboarding expert of a new team to learn its module, and the dispatcher to write
  * the business overview when `lead` is given. `agents` are the team's roles in order
  * (dispatcher, experts, verifier), so the dispatcher is agent 0 and the expert at index i is
- * agent i + 1. Resolves to the names of the members that could not be asked.
+ * agent i + 1. While experts learn, the dispatcher's request is held back until they are done
+ * (see `leadOnboarding`), so their reports do not queue behind its long reading turn. Resolves
+ * to the names of the members that could not be asked.
  */
 export async function startOnboarding(params: {
   team: TTeam;
@@ -51,28 +54,54 @@ export async function startOnboarding(params: {
 }): Promise<string[]> {
   const { team, agents, experts, ids, knowledge, message, lead } = params;
   const members = team.assistants ?? team.agents ?? [];
-  const send = async (agent: TeamAssistantInput | undefined, label: string, input: string) => {
+  const slotOf = (agent: TeamAssistantInput | undefined, label: string): string => {
     const assistantId = agent?.assistant_id;
     const slot = members.find((member) => assistantId && member.assistant_id === assistantId)?.slot_id;
     if (!slot) throw new Error(`No team member for ${label}`);
-    const ack = await ipcBridge.team.sendMessageToAgent.invoke({ team_id: team.id, slot_id: slot, input });
+    return slot;
+  };
+  const send = async (slot_id: string, input: string): Promise<string | undefined> => {
+    const ack = await ipcBridge.team.sendMessageToAgent.invoke({ team_id: team.id, slot_id, input });
     // The platform bridge returns provider errors as a sentinel object.
     const failure = ack as unknown as { __bridgeError?: boolean; message?: string };
     if (failure?.__bridgeError) throw new Error(failure.message ?? 'send failed');
+    return (ack as { message_id?: string } | undefined)?.message_id;
   };
-  const asked = [
-    ...(lead ? [{ name: lead.name, run: () => send(agents[0], 'the dispatcher', lead.message) }] : []),
-    ...experts.flatMap((expert, index) =>
-      ids.includes(expert.id)
-        ? [
-            {
-              name: expert.name,
-              run: () => send(agents[index + 1], expert.id, message(`${knowledge}/features/${expert.id}.md`)),
-            },
-          ]
-        : []
-    ),
-  ];
-  const results = await Promise.allSettled(asked.map((item) => item.run()));
-  return asked.filter((_, index) => results[index].status === 'rejected').map((item) => item.name);
+
+  const learning = experts.flatMap((expert, index) =>
+    ids.includes(expert.id) ? [{ expert, agent: agents[index + 1] }] : []
+  );
+  const asked = await Promise.allSettled(
+    learning.map(async ({ expert, agent }) => {
+      const slot_id = slotOf(agent, expert.id);
+      const message_id = await send(slot_id, message(`${knowledge}/features/${expert.id}.md`));
+      return { slot_id, name: expert.name, message_id };
+    })
+  );
+  const failed = learning.filter((_, index) => asked[index].status === 'rejected').map(({ expert }) => expert.name);
+  if (!lead) return failed;
+
+  // Only experts whose request has an id can be followed; without one the dispatcher starts now.
+  const followed = asked.flatMap((result) =>
+    result.status === 'fulfilled' && result.value.message_id
+      ? [{ slot_id: result.value.slot_id, name: result.value.name, message_id: result.value.message_id }]
+      : []
+  );
+  try {
+    const lead_slot_id = slotOf(agents[0], 'the dispatcher');
+    if (followed.length) {
+      deferLeadOnboarding({
+        team_id: team.id,
+        lead_slot_id,
+        message: lead.message,
+        experts: followed,
+        created_at: Date.now(),
+      });
+    } else {
+      await send(lead_slot_id, lead.message);
+    }
+  } catch {
+    failed.unshift(lead.name);
+  }
+  return failed;
 }

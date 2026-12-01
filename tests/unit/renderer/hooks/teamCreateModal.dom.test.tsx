@@ -158,6 +158,10 @@ vi.mock('@renderer/pages/team/components/teamCreateModelResolver', () => ({
 
 import TeamCreateModal from '@/renderer/pages/team/components/TeamCreateModal';
 import { LayoutContext } from '@/renderer/hooks/context/LayoutContext';
+import {
+  leadOnboardingSnapshot,
+  resetLeadOnboardingForTests,
+} from '@/renderer/pages/team/WorkflowPresets/ModuleExperts/leadOnboarding';
 
 // Render inside a LayoutContext flagged as mobile so the component takes the
 // narrow-screen branch (single column + bottom-sheet assistant picker).
@@ -527,6 +531,8 @@ describe('TeamCreateModal', () => {
       ],
     };
     beforeEach(() => {
+      localStorage.clear();
+      resetLeadOnboardingForTests();
       expertsMocks.experts.mockResolvedValue({
         file: EXPERTS_FILE,
         saved: { version: 1, experts: [sensor, ui], shared: ['src/tasks.c'] },
@@ -587,6 +593,30 @@ describe('TeamCreateModal', () => {
       expect(messageWarningMock).not.toHaveBeenCalled();
     });
 
+    it('holds the dispatcher back until the experts learning their modules are done', async () => {
+      expertsMocks.experts.mockResolvedValue({
+        file: EXPERTS_FILE,
+        saved: { version: 1, experts: [sensor, ui], shared: ['src/tasks.c'] },
+        cards: [],
+        business: false,
+      });
+      sendToAgentMock.mockImplementation(async ({ slot_id }: { slot_id: string }) => ({
+        accepted: true,
+        message_id: `kickoff-${slot_id}`,
+      }));
+      await startExpertTeam();
+      fireEvent.click(await screen.findByRole('button', { name: 'Confirm Create' }));
+      await waitFor(() => expect(leadOnboardingSnapshot().records['team-1']).toBeDefined());
+      // Only the learning expert is asked now; its report would otherwise queue behind the dispatcher.
+      expect(sendToAgentMock.mock.calls.map(([call]) => call.slot_id)).toEqual(['slot-sensor']);
+      expect(leadOnboardingSnapshot().records['team-1']).toMatchObject({
+        lead_slot_id: 'slot-dispatcher',
+        message: 'team.experts.leadOnboardMessage',
+        experts: [{ slot_id: 'slot-sensor', name: 'Sensor 专家', message_id: 'kickoff-slot-sensor' }],
+      });
+      expect(messageWarningMock).not.toHaveBeenCalled();
+    });
+
     it('asks the dispatcher to write the business overview a project lacks, and reports when it cannot', async () => {
       expertsMocks.experts.mockResolvedValue({
         file: EXPERTS_FILE,
@@ -607,9 +637,11 @@ describe('TeamCreateModal', () => {
         slot_id: 'slot-dispatcher',
         input: 'team.experts.leadOnboardMessage',
       });
-      expect(sendToAgentMock.mock.calls.map(([call]) => call.slot_id)).toEqual(['slot-dispatcher', 'slot-sensor']);
+      // Without a message id the expert cannot be followed, so the dispatcher is asked at once.
+      expect(sendToAgentMock.mock.calls.map(([call]) => call.slot_id)).toEqual(['slot-sensor', 'slot-dispatcher']);
+      expect(leadOnboardingSnapshot().records['team-1']).toBeUndefined();
       const { roles } = prepareRolesMock.mock.calls[0][0];
-      expect(roles[0].rules).toContain('learn the project’s meter business first');
+      expect(roles[0].rules).toContain('learn the project’s meter business');
       expect(roles[0].skills).toEqual(['woody-meter-business']);
     });
 
@@ -626,7 +658,7 @@ describe('TeamCreateModal', () => {
       await waitFor(() => expect(createTeamInvokeMock).toHaveBeenCalledTimes(1));
       const { roles } = prepareRolesMock.mock.calls[0][0];
       expect(roles[0].rules).not.toContain('When the team starts, these experts learn their modules');
-      expect(roles[0].rules).not.toContain('learn the project’s meter business first');
+      expect(roles[0].rules).not.toContain('learn the project’s meter business');
       await Promise.resolve();
       expect(sendToAgentMock).not.toHaveBeenCalled();
     });

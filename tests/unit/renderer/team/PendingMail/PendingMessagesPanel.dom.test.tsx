@@ -107,6 +107,24 @@ describe('PendingMessagesPanel', () => {
     expect(within(queued).getByText('team.withdraw.queued')).toBeInTheDocument();
   });
 
+  it('explains that the queued messages wait for the running turn and go over together', async () => {
+    renderPanel({ 'lead-1': leadWork(['m1']) });
+    // m1 is in the running turn, m2 waits for it: only m2 counts as queued.
+    expect(await screen.findByTestId('team-pending-queue-hint')).toHaveTextContent('team.withdraw.queuedHint:Lead');
+  });
+
+  it('gives no queue hint while the member is between turns', async () => {
+    renderPanel({ 'lead-1': { ...leadWork([]), state: 'queued', active_turn_id: null } });
+    await waitFor(() => expect(screen.getAllByTestId('team-pending-message')).toHaveLength(2));
+    expect(screen.queryByTestId('team-pending-queue-hint')).not.toBeInTheDocument();
+  });
+
+  it('gives no queue hint when the running turn already carries every listed message', async () => {
+    renderPanel({ 'lead-1': leadWork(['m1', 'm2']) });
+    await waitFor(() => expect(screen.getAllByTestId('team-pending-message')).toHaveLength(2));
+    expect(screen.queryByTestId('team-pending-queue-hint')).not.toBeInTheDocument();
+  });
+
   it('renders nothing for a member with no waiting messages', async () => {
     renderPanel({}, 'worker-1');
     await waitFor(() => expect(h.listMailbox).toHaveBeenCalled());

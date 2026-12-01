@@ -36,6 +36,7 @@ import { useDeepLink } from '@renderer/hooks/system/useDeepLink';
 import { useNotificationClick } from '@renderer/hooks/system/notification/useNotificationClick';
 import { useBrowserNotification } from '@renderer/hooks/system/notification/useBrowserNotification';
 import { useDesktopTurnNotification } from '@renderer/hooks/system/notification/useDesktopTurnNotification';
+import { useLeadOnboardingWatcher } from '@renderer/pages/team/WorkflowPresets/ModuleExperts/useLeadOnboarding';
 import { cleanupSiderTooltips } from '@renderer/utils/ui/siderTooltip';
 import { useConversationShortcuts } from '@renderer/hooks/ui/useConversationShortcuts';
 import { isElectronDesktop } from '@renderer/utils/platform';
@@ -133,6 +134,8 @@ const Layout: React.FC<{
   useNotificationClick();
   useBrowserNotification();
   useDesktopTurnNotification();
+  // A new expert team's dispatcher starts its business onboarding once the experts are done.
+  useLeadOnboardingWatcher();
   const navigate = useNavigate();
   const location = useLocation();
   const selectedWorkspace = useSelectedWorkspace();

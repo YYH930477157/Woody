@@ -26,6 +26,15 @@ export const collectActiveMessageIds = (slotWork: Iterable<ITeamSlotWork | undef
   return ids;
 };
 
+/** Members that are in a turn right now (starting or running), so new mail waits for that turn. */
+export const collectBusySlots = (slotWork: Iterable<ITeamSlotWork | undefined>): ReadonlySet<string> => {
+  const slots = new Set<string>();
+  for (const work of slotWork) {
+    if (work && (work.state === 'running' || work.state === 'starting')) slots.add(work.slot_id);
+  }
+  return slots;
+};
+
 /** Groups messages by recipient slot, oldest first. */
 export const groupBySlot = (messages: Iterable<ITeamMailboxMessage>): Record<string, ITeamMailboxMessage[]> => {
   const bySlot: Record<string, ITeamMailboxMessage[]> = {};

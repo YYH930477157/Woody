@@ -141,13 +141,30 @@ describe('module expert team roles', () => {
     expect(expert.rules).not.toContain('Before you report or plan on an expert’s verdict');
   });
 
-  it('asks the dispatcher to write the overview first only when Woody kicks it off', () => {
-    expect(buildExpertTeamRoles(plan)[0].rules).not.toContain('learn the project’s meter business first');
-    const rules = buildExpertTeamRoles({ ...plan, businessOnboarding: true, onboarding: ['sensor'] })[0].rules;
+  it('keeps experts to one report per turn and the dispatcher from acknowledging reports', () => {
+    const [dispatcher, expert] = buildExpertTeamRoles(plan);
+    // Split reports and acknowledgements made the experts and the dispatcher trade four or five rounds.
+    expect(expert.rules).toContain('Report once per turn');
+    expect(expert.rules).toContain('never answer an acknowledgement');
+    expect(dispatcher.rules).toContain('An expert’s report needs no reply');
+    expect(dispatcher.rules).not.toContain('Report once per turn');
+  });
+
+  it('asks the dispatcher to write the overview only when Woody kicks it off', () => {
+    expect(buildExpertTeamRoles(plan)[0].rules).not.toContain('learn the project’s meter business');
+    const rules = buildExpertTeamRoles({ ...plan, businessOnboarding: true, onboarding: [] })[0].rules;
     expect(rules).toContain(
-      'When the team starts, the user asks you to learn the project’s meter business first and write .woody/business.md'
+      'When the team starts, the user asks you to learn the project’s meter business and write .woody/business.md'
     );
-    // The experts' kickoff stays.
+  });
+
+  it('has the dispatcher write the overview after the experts learning their modules, from their cards', () => {
+    const rules = buildExpertTeamRoles({ ...plan, businessOnboarding: true, onboarding: ['sensor'] })[0].rules;
+    // Started together, the expert reports queued behind the dispatcher's long reading turn.
+    expect(rules).toContain(
+      'the experts learn their modules first; once they are done, the user asks you to learn the project’s meter business and write .woody/business.md'
+    );
+    expect(rules).toContain('Start from their reports and the cards they completed');
     expect(rules).toContain('these experts learn their modules and then report to you: Sensor 专家.');
   });
 

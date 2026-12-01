@@ -26,6 +26,12 @@ const PendingMessagesPanel: React.FC<{ slot_id: string }> = ({ slot_id }) => {
   if (!pendingMail || messages.length === 0) return null;
 
   const title = t('team.withdraw.panelTitle');
+  // Mail that reaches a member mid-turn is handed over together when the turn ends, not one by one.
+  const queuedCount = messages.filter((message) => !pendingMail.activeMessageIds.has(message.id)).length;
+  const queueHint =
+    pendingMail.busySlots.has(slot_id) && queuedCount > 0
+      ? t('team.withdraw.queuedHint', { name: pendingMail.nameOf(slot_id), count: queuedCount })
+      : undefined;
   return (
     <div className='relative z-1 mb--12px px-8px pt-8px pb-12px' data-testid='team-pending-messages'>
       <div
@@ -64,6 +70,11 @@ const PendingMessagesPanel: React.FC<{ slot_id: string }> = ({ slot_id }) => {
             {collapsed ? t('team.activity.expand') : t('team.activity.collapse')}
           </Button>
         </div>
+        {queueHint && (
+          <div className='px-12px pb-4px text-11px leading-16px text-t-tertiary' data-testid='team-pending-queue-hint'>
+            {queueHint}
+          </div>
+        )}
         {!collapsed && (
           <div className='flex flex-col gap-2px px-6px pb-6px max-h-160px overflow-y-auto'>
             {messages.map((message) => {

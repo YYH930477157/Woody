@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import type { ITeamMailboxMessage, ITeamSlotWork } from '@/common/types/team/teamTypes';
 import {
   collectActiveMessageIds,
+  collectBusySlots,
   groupBySlot,
   isWithdrawableMessage,
 } from '@/renderer/pages/team/pendingMail/withdrawable';
@@ -64,6 +65,21 @@ describe('collectActiveMessageIds', () => {
   it('merges the ids of every running turn and skips slots without any', () => {
     const ids = collectActiveMessageIds([work(['a', 'b']), undefined, work(), work(['c'])]);
     expect([...ids].toSorted()).toEqual(['a', 'b', 'c']);
+  });
+});
+
+describe('collectBusySlots', () => {
+  it('lists members whose turn is starting or running, not idle, queued or paused ones', () => {
+    const inState = (slot_id: string, state: ITeamSlotWork['state']): ITeamSlotWork => ({ ...work(), slot_id, state });
+    const busy = collectBusySlots([
+      inState('a', 'running'),
+      inState('b', 'starting'),
+      inState('c', 'idle'),
+      inState('d', 'queued'),
+      inState('e', 'paused'),
+      undefined,
+    ]);
+    expect([...busy]).toEqual(['a', 'b']);
   });
 });
 

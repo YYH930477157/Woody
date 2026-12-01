@@ -7,11 +7,13 @@
 import React, { createContext, useContext, useMemo } from 'react';
 import type { ITeamSlotWork } from '@/common/types/team/teamTypes';
 import { usePendingMailbox, type PendingMailbox } from './usePendingMailbox';
-import { collectActiveMessageIds } from './withdrawable';
+import { collectActiveMessageIds, collectBusySlots } from './withdrawable';
 
 export type PendingMailContextValue = PendingMailbox & {
   /** Messages some member's running turn already carries; withdrawing one stops that turn. */
   activeMessageIds: ReadonlySet<string>;
+  /** Members in a turn right now; their queued mail waits for that turn to end. */
+  busySlots: ReadonlySet<string>;
   /** Display name of a member slot (or of the team system / user sender ids). */
   nameOf: (slotId: string) => string;
 };
@@ -30,9 +32,10 @@ export const PendingMailProvider: React.FC<{
 }> = ({ team_id, nameOf, slotWorkBySlot, children }) => {
   const { bySlot, withdrawingIds, withdraw } = usePendingMailbox(team_id, nameOf);
   const activeMessageIds = useMemo(() => collectActiveMessageIds(Object.values(slotWorkBySlot)), [slotWorkBySlot]);
+  const busySlots = useMemo(() => collectBusySlots(Object.values(slotWorkBySlot)), [slotWorkBySlot]);
   const value = useMemo(
-    () => ({ bySlot, withdrawingIds, withdraw, activeMessageIds, nameOf }),
-    [bySlot, withdrawingIds, withdraw, activeMessageIds, nameOf]
+    () => ({ bySlot, withdrawingIds, withdraw, activeMessageIds, busySlots, nameOf }),
+    [bySlot, withdrawingIds, withdraw, activeMessageIds, busySlots, nameOf]
   );
   return <PendingMailContext.Provider value={value}>{children}</PendingMailContext.Provider>;
 };

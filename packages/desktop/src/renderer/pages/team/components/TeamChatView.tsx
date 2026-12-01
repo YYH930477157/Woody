@@ -22,6 +22,7 @@ import { resolveConversationBackend } from '@/renderer/pages/conversation/utils/
 import PendingMessagesPanel from '@/renderer/pages/team/pendingMail/PendingMessagesPanel';
 import { TeammateDigestProvider } from '@/renderer/pages/team/pendingMail/TeammateDigestContext';
 import PendingQuestionBar from '@/renderer/pages/team/questions/PendingQuestionBar';
+import LeadOnboardingBar from '@/renderer/pages/team/WorkflowPresets/ModuleExperts/LeadOnboardingBar';
 
 const AcpChat = React.lazy(() => import('@/renderer/pages/conversation/platforms/acp/AcpChat'));
 const AionrsChat = React.lazy(() => import('@/renderer/pages/conversation/platforms/aionrs/AionrsChat'));
@@ -248,6 +249,7 @@ const TeamChatView: React.FC<TeamChatViewProps> = ({
           pendingPanel: (
             <>
               <PendingQuestionBar slot_id={slot_id} />
+              <LeadOnboardingBar team_id={team_id} slot_id={slot_id} />
               <PendingMessagesPanel slot_id={slot_id} />
             </>
           ),
