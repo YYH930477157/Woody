@@ -21,6 +21,11 @@ export type StaticServerOptions = {
   backendPort: number;
   port?: number;
   allowRemote?: boolean;
+  /**
+   * Refuse remote access unless the backend rejects anonymous requests. Off in this
+   * offline build, whose WebUI is login-free and served by a local-mode backend.
+   */
+  requireRemoteAuth?: boolean;
 };
 
 export type StaticServerHandle = {
@@ -193,7 +198,7 @@ export async function startStaticServer(opts: StaticServerOptions): Promise<Stat
   }
   const allowRemote = opts.allowRemote === true;
   const host = allowRemote ? '0.0.0.0' : '127.0.0.1';
-  if (allowRemote) await assertRemoteBackendRequiresAuth(opts.backendPort);
+  if (allowRemote && opts.requireRemoteAuth === true) await assertRemoteBackendRequiresAuth(opts.backendPort);
   const connections = new Set<Socket>();
   const trackConnection = (socket: Socket): void => {
     connections.add(socket);

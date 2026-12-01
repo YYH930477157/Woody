@@ -10,6 +10,28 @@ const isTouchPrimaryInput = (): boolean =>
   window.matchMedia('(hover: none) and (pointer: coarse)').matches;
 
 /**
+ * Whether this keydown sends the message under the user's send key: Enter, or
+ * Cmd/Ctrl+Enter in "modifier" mode. Shift+Enter and touch-first devices insert a
+ * newline instead.
+ */
+export const isSendKeyEvent = (e: React.KeyboardEvent, useModifier: boolean): boolean => {
+  if (e.key !== 'Enter' || e.shiftKey) return false;
+  if (isTouchPrimaryInput()) return false;
+  const hasModifier = Boolean(e.metaKey || e.ctrlKey);
+  return useModifier ? hasModifier : !hasModifier;
+};
+
+/** The user's send key preference: true when Cmd/Ctrl+Enter sends and Enter adds a newline. */
+export const useSendKeyModifier = (): boolean => {
+  const [modifier, setModifier] = useState(() => configService.get('input.sendKey') === 'modifier');
+  useEffect(() => {
+    setModifier(configService.get('input.sendKey') === 'modifier');
+    return configService.subscribe('input.sendKey', (value) => setModifier(value === 'modifier'));
+  }, []);
+  return modifier;
+};
+
+/**
  * 共享的输入法合成事件处理hook
  * 消除SendBox组件和GUID页面中的IME处理重复代码
  */
@@ -46,12 +68,7 @@ export const useCompositionInput = () => {
       // the IME candidate, so the ref may already be false at this point.
       if (isComposing.current || e.nativeEvent?.isComposing || e.nativeEvent?.keyCode === 229) return;
       if (onKeyDownIntercept?.(e)) return;
-      if (e.key !== 'Enter' || e.shiftKey) return;
-      if (isTouchPrimaryInput()) return;
-
-      const hasModifier = Boolean(e.metaKey || e.ctrlKey);
-      const useModifier = sendKeyModifier ?? sendKeyModifierRef.current;
-      if (useModifier ? hasModifier : !hasModifier) {
+      if (isSendKeyEvent(e, sendKeyModifier ?? sendKeyModifierRef.current)) {
         e.preventDefault();
         onEnterPress();
       }

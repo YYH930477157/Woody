@@ -507,11 +507,24 @@ describe('static-server', () => {
     await h2.stop();
   });
 
+  it('serves remote clients of a local-mode backend when authentication is not required (login-free WebUI)', async () => {
+    const backend = await startMockBackend((_req, res) => res.writeHead(200).end('{}'));
+    stopBackend = backend.close;
+    handle = await startStaticServer({ staticDir, backendPort: backend.port, port: 0, allowRemote: true });
+    expect((await fetch(`${handle.localUrl}/api/settings/client`)).status).toBe(200);
+  });
+
   it('refuses remote access to a backend that accepts anonymous protected requests', async () => {
     const backend = await startMockBackend((_req, res) => res.writeHead(200).end('{}'));
     stopBackend = backend.close;
     await expect(
-      startStaticServer({ staticDir, backendPort: backend.port, port: 0, allowRemote: true }).then((started) => {
+      startStaticServer({
+        staticDir,
+        backendPort: backend.port,
+        port: 0,
+        allowRemote: true,
+        requireRemoteAuth: true,
+      }).then((started) => {
         handle = started;
         return started;
       })
@@ -522,7 +535,13 @@ describe('static-server', () => {
     const backend = await startMockBackend((_req, res) => res.writeHead(status).end());
     stopBackend = backend.close;
     await expect(
-      startStaticServer({ staticDir, backendPort: backend.port, port: 0, allowRemote: true }).then((started) => {
+      startStaticServer({
+        staticDir,
+        backendPort: backend.port,
+        port: 0,
+        allowRemote: true,
+        requireRemoteAuth: true,
+      }).then((started) => {
         handle = started;
         return started;
       })
@@ -538,7 +557,13 @@ describe('static-server', () => {
         .end(JSON.stringify({ success: false, code: 'UNAUTHORIZED' }));
     });
     stopBackend = backend.close;
-    handle = await startStaticServer({ staticDir, backendPort: backend.port, port: 0, allowRemote: true });
+    handle = await startStaticServer({
+      staticDir,
+      backendPort: backend.port,
+      port: 0,
+      allowRemote: true,
+      requireRemoteAuth: true,
+    });
     expect(probes).toEqual([{ path: '/api/settings/client', cookie: undefined, authorization: undefined }]);
     expect((await fetch(`${handle.localUrl}/api/settings/client`)).status).toBe(401);
   });
@@ -549,7 +574,13 @@ describe('static-server', () => {
     );
     stopBackend = backend.close;
     await expect(
-      startStaticServer({ staticDir, backendPort: backend.port, port: 0, allowRemote: true }).then((started) => {
+      startStaticServer({
+        staticDir,
+        backendPort: backend.port,
+        port: 0,
+        allowRemote: true,
+        requireRemoteAuth: true,
+      }).then((started) => {
         handle = started;
         return started;
       })

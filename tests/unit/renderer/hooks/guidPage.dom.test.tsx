@@ -8,6 +8,7 @@ import { act, render, screen, waitFor } from '@testing-library/react';
 import type { IProvider, TProviderWithModel } from '@/common/config/storage';
 import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { configService } from '@/common/config/configService';
 import { LayoutContext } from '@/renderer/hooks/context/LayoutContext';
 
 vi.mock('@/renderer/services/i18n', () => ({ default: { t: (key: string) => key } }));
@@ -864,6 +865,27 @@ describe('GuidPage', () => {
 
     expect(preventDefault).toHaveBeenCalled();
     expect(sendMock.sendMessageHandler).toHaveBeenCalledTimes(1);
+  });
+
+  it('follows the Cmd/Ctrl+Enter send key: Enter adds a newline, Ctrl+Enter sends', () => {
+    configService.setLocal('input.sendKey', 'modifier');
+    try {
+      guidInputMock.input = 'two lines';
+      sendMock.isButtonDisabled = false;
+      sendMock.sendMessageHandler.mockClear();
+      render(<GuidPage />);
+
+      const onKeyDown = capturedGuidInputCardProps.at(-1)?.onKeyDown as (event: unknown) => void;
+      const enter = vi.fn();
+      onKeyDown({ key: 'Enter', shiftKey: false, ctrlKey: false, metaKey: false, preventDefault: enter });
+      expect(enter).not.toHaveBeenCalled();
+      expect(sendMock.sendMessageHandler).not.toHaveBeenCalled();
+
+      onKeyDown({ key: 'Enter', shiftKey: false, ctrlKey: true, metaKey: false, preventDefault: vi.fn() });
+      expect(sendMock.sendMessageHandler).toHaveBeenCalledTimes(1);
+    } finally {
+      configService.setLocal('input.sendKey', 'enter');
+    }
   });
 
   it('does not send on Enter while the send gate is disabled', () => {

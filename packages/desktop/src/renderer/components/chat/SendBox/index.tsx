@@ -55,7 +55,7 @@ import { buildSkillSlashCommands, mergeSlashCommands } from '@/common/chat/slash
 import React, { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import useSWR from 'swr';
-import { useCompositionInput } from '@renderer/hooks/chat/useCompositionInput';
+import { useCompositionInput, useSendKeyModifier } from '@renderer/hooks/chat/useCompositionInput';
 import { useTextUndoRedo } from '@/renderer/hooks/chat/useTextUndoRedo';
 import { useConversationExport } from '@renderer/hooks/file/useConversationExport';
 import { useDragUpload } from '@renderer/hooks/file/useDragUpload';
@@ -1318,6 +1318,8 @@ const SendBox: React.FC<{
 
   // 使用共享的输入法合成处理
   const { compositionHandlers, isComposing, isComposingState, createKeyDownHandler } = useCompositionInput();
+  // In "Cmd/Ctrl+Enter sends" mode that chord belongs to sending, so the draft box has no shortcut.
+  const sendKeyModifier = useSendKeyModifier();
 
   // 受控 textarea 的原生撤销栈会被 React 重写打散成逐字符条目，这里用自定义历史替换，
   // 让 Cmd/Ctrl+Z 能按“一次输入批次”整体撤销，并保持 React 状态同步。
@@ -1699,8 +1701,9 @@ const SendBox: React.FC<{
   const addToDraftShortcutLabel = t('conversation.commandQueue.addToQueueShortcut', {
     defaultValue: isMacOS() ? '⌘ + Enter' : 'Ctrl + Enter',
   });
+  const sendShortcutLabel = sendKeyModifier ? addToDraftShortcutLabel : enterShortcutLabel;
   const sendActionTooltip =
-    sendDisabled && sendDisabledTooltip ? sendDisabledTooltip : `${sendNowLabel} · ${enterShortcutLabel}`;
+    sendDisabled && sendDisabledTooltip ? sendDisabledTooltip : `${sendNowLabel} · ${sendShortcutLabel}`;
   const draftActionBaseTooltip = addToDraftTooltip ?? addToDraftLabel;
 
   const handlePrimaryAction = () => {
@@ -1714,6 +1717,8 @@ const SendBox: React.FC<{
 
   const handleAddToDraftShortcut = (event: React.KeyboardEvent) => {
     if (
+      !onAddToDraft ||
+      sendKeyModifier ||
       event.key !== 'Enter' ||
       event.shiftKey ||
       event.altKey ||
@@ -1764,7 +1769,7 @@ const SendBox: React.FC<{
   );
 
   const draftActionTooltip =
-    typeof draftActionBaseTooltip === 'string'
+    typeof draftActionBaseTooltip === 'string' && !sendKeyModifier
       ? `${draftActionBaseTooltip} · ${addToDraftShortcutLabel}`
       : draftActionBaseTooltip;
   const draftActionTitle = typeof draftActionTooltip === 'string' ? draftActionTooltip : addToDraftLabel;

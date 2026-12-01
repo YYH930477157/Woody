@@ -35,6 +35,12 @@ export type WebHostOptions = {
   staticDir: string;
   port?: number;
   allowRemote?: boolean;
+  /**
+   * Run an owned backend with authentication and refuse remote access unless the
+   * backend enforces it. Off in this offline build: its WebUI has no login page and
+   * relies on the backend's local (auth-free) mode, like the desktop window.
+   */
+  requireBackendAuth?: boolean;
   dataDir?: string;
   logDir?: string;
   dirs?: BackendSystemDirs;

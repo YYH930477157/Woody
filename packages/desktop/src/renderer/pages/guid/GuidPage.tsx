@@ -18,6 +18,7 @@ import type { AgentRuntimeDerivedOption } from '@/renderer/utils/model/agentRunt
 import type { AssistantDetail } from '@/common/types/agent/assistantTypes';
 
 import { useInputFocusRing } from '@/renderer/hooks/chat/useInputFocusRing';
+import { isSendKeyEvent, useSendKeyModifier } from '@/renderer/hooks/chat/useCompositionInput';
 import { appendPromptToDraft } from '@/renderer/hooks/chat/useSendBoxDraft';
 import { getFuzzyMatchIndices, useSlashCommandController } from '@/renderer/hooks/chat/useSlashCommandController';
 import { openExternalUrl } from '@/renderer/utils/platform';
@@ -371,13 +372,16 @@ const GuidPage: React.FC = () => {
     [guidInput.setInput]
   );
 
+  const sendKeyModifier = useSendKeyModifier();
   const handleInputKeyDown = useCallback(
     (event: React.KeyboardEvent) => {
       if (slashController.onKeyDown(event)) {
         return;
       }
 
-      if (event.key === 'Enter' && !event.shiftKey) {
+      // Same send key as the chat box: Enter, or Cmd/Ctrl+Enter when the user chose that;
+      // otherwise Enter falls through and adds a newline (also on touch keyboards).
+      if (isSendKeyEvent(event, sendKeyModifier)) {
         event.preventDefault();
         // Empty input is allowed — it creates an empty conversation ("start
         // chat"). Mirror the send button's gate so Enter and click behave
@@ -386,7 +390,7 @@ const GuidPage: React.FC = () => {
         send.sendMessageHandler();
       }
     },
-    [send.isButtonDisabled, send.sendMessageHandler, slashController]
+    [send.isButtonDisabled, send.sendMessageHandler, sendKeyModifier, slashController]
   );
 
   const handleSelectAssistant = useCallback(

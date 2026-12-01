@@ -37,8 +37,9 @@ export async function startWebHost(opts: WebHostOptions): Promise<WebHostHandle>
       dataDir: opts.dataDir,
       logDir: opts.logDir,
       dirs: opts.dirs,
-      // Browser access always uses backend authentication, even on loopback.
-      local: false,
+      // This offline build's WebUI has no login page, so its backend stays in local
+      // (auth-free) mode unless the caller asks for authentication.
+      local: opts.requireBackendAuth !== true,
     });
   } else {
     // useExistingBackend: create a fake handle
@@ -58,6 +59,7 @@ export async function startWebHost(opts: WebHostOptions): Promise<WebHostHandle>
       backendPort: backendHandle.port,
       port: opts.port,
       allowRemote: opts.allowRemote ?? false,
+      requireRemoteAuth: opts.requireBackendAuth === true,
     });
   } catch (err) {
     // If static-server fails, clean up backend

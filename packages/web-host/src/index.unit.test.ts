@@ -12,11 +12,31 @@ const app = { version: 'test', isPackaged: false, resourcesPath: '/unused', user
 beforeEach(() => vi.resetAllMocks());
 
 describe('WebUI backend authentication and ownership', () => {
-  it('starts owned backends with authentication enabled', async () => {
+  it('starts owned backends in local mode by default, since the WebUI has no login page', async () => {
     mocks.startBackend.mockResolvedValue({ port: 12345, stop: vi.fn() });
     mocks.startStaticServer.mockResolvedValue({ port: 23456, stop: vi.fn() });
-    await startWebHost({ app, staticDir: '/unused', backend: { kind: 'ownBackend', resolveBackend: () => '/unused' } });
+    await startWebHost({
+      app,
+      staticDir: '/unused',
+      allowRemote: true,
+      backend: { kind: 'ownBackend', resolveBackend: () => '/unused' },
+    });
+    expect(mocks.startBackend).toHaveBeenCalledWith(expect.objectContaining({ local: true }));
+    expect(mocks.startStaticServer).toHaveBeenCalledWith(expect.objectContaining({ requireRemoteAuth: false }));
+  });
+
+  it('starts owned backends with authentication and checks it for remote access when asked', async () => {
+    mocks.startBackend.mockResolvedValue({ port: 12345, stop: vi.fn() });
+    mocks.startStaticServer.mockResolvedValue({ port: 23456, stop: vi.fn() });
+    await startWebHost({
+      app,
+      staticDir: '/unused',
+      allowRemote: true,
+      requireBackendAuth: true,
+      backend: { kind: 'ownBackend', resolveBackend: () => '/unused' },
+    });
     expect(mocks.startBackend).toHaveBeenCalledWith(expect.objectContaining({ local: false }));
+    expect(mocks.startStaticServer).toHaveBeenCalledWith(expect.objectContaining({ requireRemoteAuth: true }));
   });
 
   it('stops its owned backend if the remote authentication check refuses the listener', async () => {

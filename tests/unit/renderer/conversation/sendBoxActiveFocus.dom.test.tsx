@@ -7,6 +7,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import React, { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
+import { configService } from '@/common/config/configService';
 
 const { layoutState } = vi.hoisted(() => ({
   layoutState: { isMobile: false },
@@ -193,6 +194,36 @@ describe('SendBox active-controlled focus', () => {
     fireEvent.keyDown(textarea, { key: 'Enter', code: 'Enter', ctrlKey: true });
 
     expect(onAddToDraft).toHaveBeenCalledTimes(1);
+    expect(onSend).not.toHaveBeenCalled();
+  });
+
+  it('sends on Cmd/Ctrl+Enter in that send mode instead of saving a draft', () => {
+    configService.setLocal('input.sendKey', 'modifier');
+    try {
+      const onSend = vi.fn().mockResolvedValue(undefined);
+      const onAddToDraft = vi.fn();
+      render(<SendBoxHarness initialValue='send this now' onSend={onSend} onAddToDraft={onAddToDraft} />);
+
+      const textarea = screen.getByTestId('sendbox-input');
+      fireEvent.keyDown(textarea, { key: 'Enter', code: 'Enter', ctrlKey: true });
+
+      expect(onSend).toHaveBeenCalledTimes(1);
+      expect(onAddToDraft).not.toHaveBeenCalled();
+    } finally {
+      configService.setLocal('input.sendKey', 'enter');
+    }
+  });
+
+  it('leaves Cmd/Ctrl+Enter to the send key when there is no draft box', () => {
+    const onSend = vi.fn().mockResolvedValue(undefined);
+    render(<SendBoxHarness initialValue='plain box' onSend={onSend} />);
+
+    const textarea = screen.getByTestId('sendbox-input');
+    const event = new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true, cancelable: true });
+    textarea.dispatchEvent(event);
+
+    // Default mode: the chord is not swallowed by a draft action that does not exist.
+    expect(event.defaultPrevented).toBe(false);
     expect(onSend).not.toHaveBeenCalled();
   });
 

@@ -6,7 +6,8 @@
 
 import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { useCompositionInput } from '@/renderer/hooks/chat/useCompositionInput';
+import { configService } from '@/common/config/configService';
+import { isSendKeyEvent, useCompositionInput, useSendKeyModifier } from '@/renderer/hooks/chat/useCompositionInput';
 
 const makeKeyEvent = (overrides: Partial<React.KeyboardEvent> = {}): React.KeyboardEvent =>
   ({
@@ -224,5 +225,25 @@ describe('useCompositionInput - createKeyDownHandler', () => {
 
       expect(onEnterPress).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe('isSendKeyEvent and useSendKeyModifier', () => {
+  it('sends on Enter by default and on Cmd/Ctrl+Enter in modifier mode, never on Shift+Enter', () => {
+    expect(isSendKeyEvent(makeKeyEvent(), false)).toBe(true);
+    expect(isSendKeyEvent(makeKeyEvent({ ctrlKey: true }), false)).toBe(false);
+    expect(isSendKeyEvent(makeKeyEvent(), true)).toBe(false);
+    expect(isSendKeyEvent(makeKeyEvent({ metaKey: true }), true)).toBe(true);
+    expect(isSendKeyEvent(makeKeyEvent({ shiftKey: true, ctrlKey: true }), true)).toBe(false);
+    expect(isSendKeyEvent(makeKeyEvent({ key: 'a' }), false)).toBe(false);
+  });
+
+  it('follows a change of the send key preference', () => {
+    const { result } = renderHook(() => useSendKeyModifier());
+    expect(result.current).toBe(false);
+    act(() => configService.setLocal('input.sendKey', 'modifier'));
+    expect(result.current).toBe(true);
+    act(() => configService.setLocal('input.sendKey', 'enter'));
+    expect(result.current).toBe(false);
   });
 });
