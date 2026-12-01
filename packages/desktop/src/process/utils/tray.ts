@@ -14,6 +14,7 @@ import {
 import * as path from 'path';
 import { ipcBridge } from '@/common';
 import i18n from '@process/services/i18n';
+import { quitAndRelaunch } from '@process/startup/quitCleanup';
 
 let tray: TrayInstance | null = null;
 let closeToTrayEnabled = false;
@@ -244,8 +245,7 @@ const buildTrayContextMenu = async (): Promise<Electron.Menu> => {
     label: i18n.t('common.tray.restart'),
     click: () => {
       isQuitting = true;
-      app.relaunch();
-      app.quit();
+      quitAndRelaunch(app);
     },
   });
   template.push({ type: 'separator' });

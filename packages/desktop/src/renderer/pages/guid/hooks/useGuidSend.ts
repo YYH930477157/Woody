@@ -178,16 +178,14 @@ export const useGuidSend = (deps: GuidSendDeps): GuidSendResult => {
     const selectedUserMcpServerIds = availableMcpServers
       .filter((server) => selectedMcpServerIdSet.has(server.id) && server.builtin !== true)
       .map((server) => server.id);
-    const selectedAllSessionMcpServers = appendBuiltinBrowserMcp(
-      availableMcpServers.filter((server) => selectedMcpServerIdSet.has(server.id)).map(toSessionMcpServer),
-      availableMcpServers
-    );
-    const selectedSessionMcpServers = appendBuiltinBrowserMcp(
-      availableMcpServers
-        .filter((server) => selectedMcpServerIdSet.has(server.id) && server.builtin === true)
-        .map(toSessionMcpServer),
-      availableMcpServers
-    );
+    // An explicit pick (the picker starts with every enabled server ticked) is sent as
+    // is: a browser MCP the user unticked stays off.
+    const selectedAllSessionMcpServers = availableMcpServers
+      .filter((server) => selectedMcpServerIdSet.has(server.id))
+      .map(toSessionMcpServer);
+    const selectedSessionMcpServers = availableMcpServers
+      .filter((server) => selectedMcpServerIdSet.has(server.id) && server.builtin === true)
+      .map(toSessionMcpServer);
     const defaultSelectedMcpServerIds = assistantDefaultMcpIds;
     const defaultSelectedUserMcpServerIds = availableMcpServers
       .filter((server) => (defaultSelectedMcpServerIds ?? []).includes(server.id) && server.builtin !== true)
@@ -213,14 +211,15 @@ export const useGuidSend = (deps: GuidSendDeps): GuidSendResult => {
         selectedUserMcpServerIdsToSend = [...selectedUserMcpServerIdsToSend, todoServer.id];
       }
     }
-    const selectedSessionMcpServersToSend = appendBuiltinBrowserMcp(
+    const selectedSessionMcpServersToSend =
       selectedMcpServerIds !== undefined
         ? selectedAllSessionMcpServers
-        : availableMcpServers
-            .filter((server) => (defaultSelectedMcpServerIds ?? []).includes(server.id))
-            .map(toSessionMcpServer),
-      availableMcpServers
-    );
+        : appendBuiltinBrowserMcp(
+            availableMcpServers
+              .filter((server) => (defaultSelectedMcpServerIds ?? []).includes(server.id))
+              .map(toSessionMcpServer),
+            availableMcpServers
+          );
 
     // `current_model` is the aionrs provider selection and means nothing to a
     // CLI agent, which owns its own model list. Used as a blanket fallback it

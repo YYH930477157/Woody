@@ -6,8 +6,9 @@
 
 import type { IAppRestartResult } from '@/common/adapter/ipcBridge';
 import type { App } from 'electron';
+import { quitAndRelaunch } from '@process/startup/quitCleanup';
 
-type RestartableApp = Pick<App, 'isPackaged' | 'relaunch' | 'quit'>;
+type RestartableApp = Pick<App, 'isPackaged' | 'quit'>;
 
 export function restartApplication(app: RestartableApp): IAppRestartResult {
   if (!app.isPackaged) {
@@ -20,9 +21,9 @@ export function restartApplication(app: RestartableApp): IAppRestartResult {
   }
 
   console.info('[AionUi] Relaunching application to apply changes');
-  app.relaunch();
-  // Normal quit runs the persistence drain and backend shutdown handlers.
-  app.quit();
+  // Normal quit runs the persistence drain and backend shutdown handlers; the relaunch
+  // is armed only once the quit is confirmed (the user may cancel at the save prompt).
+  quitAndRelaunch(app);
   return {
     restarted: true,
     manualRestartRequired: false,

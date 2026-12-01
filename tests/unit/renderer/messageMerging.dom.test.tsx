@@ -286,7 +286,7 @@ describe('message merging', () => {
     });
   });
 
-  it('restores a fresh message page without requesting it again after remount', async () => {
+  it('restores a cached message page at once after remount and revalidates it in the background', async () => {
     const invoke = vi.mocked(ipcBridge.database.getConversationMessages.invoke);
     invoke.mockResolvedValue({
       items: [createTextMessage('cached-agent', 'cached response')],
@@ -313,7 +313,48 @@ describe('message merging', () => {
 
     expect(second.result.current.messages).toHaveLength(1);
     expect((second.result.current.messages[0] as IMessageText).content.content).toBe('cached response');
-    expect(invoke).not.toHaveBeenCalled();
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(invoke).toHaveBeenCalledTimes(1);
+    expect(second.result.current.messages).toHaveLength(1);
+  });
+
+  it('shows a reply that finished while the conversation was closed, even within seconds', async () => {
+    const invoke = vi.mocked(ipcBridge.database.getConversationMessages.invoke);
+    invoke.mockResolvedValue({
+      items: [createTextMessage('agent-reply', 'partial ans')],
+      oldest_cursor: null,
+      newest_cursor: null,
+      has_more_before: false,
+      has_more_after: false,
+    });
+
+    function useCacheAndListHarness() {
+      useMessageLstCache(CONVERSATION_ID);
+      return { messages: useMessageList() };
+    }
+
+    const first = renderHook(() => useCacheAndListHarness(), { wrapper: CacheWrapper });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    first.unmount();
+    vi.advanceTimersByTime(5_000);
+    invoke.mockResolvedValue({
+      items: [createTextMessage('agent-reply', 'partial answer, now complete')],
+      oldest_cursor: null,
+      newest_cursor: null,
+      has_more_before: false,
+      has_more_after: false,
+    });
+
+    const second = renderHook(() => useCacheAndListHarness(), { wrapper: CacheWrapper });
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect((second.result.current.messages[0] as IMessageText).content.content).toBe('partial answer, now complete');
   });
 
   it('opens a cached conversation at the latest message without requesting the page again', async () => {
@@ -364,7 +405,6 @@ describe('message merging', () => {
     });
 
     expect(second.result.current.messages).toHaveLength(1);
-    expect(invoke).not.toHaveBeenCalled();
     expect(scrollTo).toHaveBeenCalledWith({ top: 600, behavior: 'auto' });
   });
 
@@ -545,12 +585,12 @@ describe('message merging', () => {
     });
     act(() => emitter.emit('conversation.deleted', 'conversation-2'));
     first.unmount();
-    invoke.mockClear();
+    // The background revalidation never answers, so only the kept cache can fill the list.
+    invoke.mockReset().mockReturnValue(new Promise(() => {}));
 
     const second = renderHook(() => useCacheAndListHarness(), { wrapper: CacheWrapper });
 
     expect(second.result.current.messages).toHaveLength(1);
-    expect(invoke).not.toHaveBeenCalled();
   });
 
   it('evicts an older cached page when the in-memory list grows beyond the cache limit', async () => {

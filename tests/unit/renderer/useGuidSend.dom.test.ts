@@ -253,13 +253,32 @@ describe('useGuidSend', () => {
     expect(payload.extra.selected_session_mcp_servers).toEqual([expect.objectContaining({ id: 'builtin-mcp' })]);
   });
 
-  it('automatically sends the enabled built-in browser MCP to new conversations', async () => {
+  it('respects a built-in browser MCP the user unticked', async () => {
     const deps = createDeps();
     deps.availableMcpServers = [
       { id: 'mcp-user', name: 'User MCP', enabled: true, builtin: false } as IMcpServer,
       { id: 'browser-mcp', name: BUILTIN_BROWSER_MCP_NAME, enabled: true, builtin: true } as IMcpServer,
     ];
     deps.selectedMcpServerIds = ['mcp-user'];
+
+    const { result } = renderHook(() => useGuidSend(deps));
+
+    await act(async () => {
+      await result.current.handleSend();
+    });
+
+    const payload = createConversationInvokeMock.mock.calls[0][0];
+    const sent = (payload.extra.selected_session_mcp_servers ?? []) as Array<{ id: string }>;
+    expect(sent.map((server) => server.id)).not.toContain('browser-mcp');
+  });
+
+  it('automatically sends the enabled built-in browser MCP when nothing was picked', async () => {
+    const deps = createDeps();
+    deps.availableMcpServers = [
+      { id: 'mcp-user', name: 'User MCP', enabled: true, builtin: false } as IMcpServer,
+      { id: 'browser-mcp', name: BUILTIN_BROWSER_MCP_NAME, enabled: true, builtin: true } as IMcpServer,
+    ];
+    deps.selectedMcpServerIds = undefined;
 
     const { result } = renderHook(() => useGuidSend(deps));
 

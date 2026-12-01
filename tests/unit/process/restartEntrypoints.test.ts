@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { transpileModule, ScriptTarget } from 'typescript';
 import { describe, expect, it, vi } from 'vitest';
-import { installQuitCleanup } from '@/process/startup/quitCleanup';
+import { installQuitCleanup, quitAndRelaunch } from '@/process/startup/quitCleanup';
 
 function sourceSection(file: string, start: string, end: string): string {
   const source = readFileSync(new URL(`../../../packages/desktop/src/${file}`, import.meta.url), 'utf8');
@@ -33,6 +33,7 @@ function quitFixture() {
   };
   const stopBackend = vi.fn().mockResolvedValue(undefined);
   installQuitCleanup({
+    relaunchApp: app.relaunch,
     onBeforeQuit: (handler) => {
       beforeQuit = handler;
     },
@@ -60,6 +61,7 @@ describe('restart entrypoints use quit cleanup', () => {
     const compiled = transpileModule(section, { compilerOptions: { target: ScriptTarget.ES2022 } }).outputText;
     const menu = (await runInNewContext(`${compiled}\nbuildTrayContextMenu()`, {
       app: fixture.app,
+      quitAndRelaunch,
       isQuitting: false,
       cachedActiveCount: 0,
       ipcBridge: { database: { getUserConversations: { invoke: async () => ({ items: [] }) } } },
@@ -89,6 +91,7 @@ describe('restart entrypoints use quit cleanup', () => {
     );
     runInNewContext(section, {
       app: fixture.app,
+      quitAndRelaunch,
       console: { error() {}, warn() {} },
       rendererRecovery: { onCrash: () => ({ kind: 'relaunch' }) },
       mainWindow: {
@@ -109,5 +112,65 @@ describe('restart entrypoints use quit cleanup', () => {
     fixture.finishWrite();
     await nextTurn();
     expect(fixture.stopBackend).toHaveBeenCalledOnce();
+  });
+
+  it('does not leave a relaunch armed when the user cancels the quit', async () => {
+    let beforeQuit: ((event: { preventDefault: () => void }) => void) | undefined;
+    let answer: (confirmed: boolean) => void = () => {};
+    const app = { relaunch: vi.fn(), quit: vi.fn(() => beforeQuit?.({ preventDefault: vi.fn() })) };
+    installQuitCleanup({
+      confirmQuit: () => new Promise<boolean>((resolve) => (answer = resolve)),
+      relaunchApp: app.relaunch,
+      onBeforeQuit: (handler) => {
+        beforeQuit = handler;
+      },
+      quitApp: vi.fn(),
+      setIsQuitting: vi.fn(),
+      markExplicitQuit: vi.fn(),
+      destroyTray: vi.fn(),
+      disposeCronResumeListener: vi.fn(),
+      stopBackend: vi.fn().mockResolvedValue(undefined),
+      destroyPetWindow: vi.fn(),
+      logInfo: vi.fn(),
+      logWarn: vi.fn(),
+      logError: vi.fn(),
+    });
+
+    quitAndRelaunch(app);
+    answer(false);
+    await nextTurn();
+    expect(app.relaunch).not.toHaveBeenCalled();
+
+    // A later ordinary quit that goes through does not restart the app either.
+    app.quit();
+    answer(true);
+    await nextTurn();
+    expect(app.relaunch).not.toHaveBeenCalled();
+  });
+
+  it('relaunches once a restart quit is confirmed', async () => {
+    let beforeQuit: ((event: { preventDefault: () => void }) => void) | undefined;
+    const app = { relaunch: vi.fn(), quit: vi.fn(() => beforeQuit?.({ preventDefault: vi.fn() })) };
+    installQuitCleanup({
+      confirmQuit: () => Promise.resolve(true),
+      relaunchApp: app.relaunch,
+      onBeforeQuit: (handler) => {
+        beforeQuit = handler;
+      },
+      quitApp: vi.fn(),
+      setIsQuitting: vi.fn(),
+      markExplicitQuit: vi.fn(),
+      destroyTray: vi.fn(),
+      disposeCronResumeListener: vi.fn(),
+      stopBackend: vi.fn().mockResolvedValue(undefined),
+      destroyPetWindow: vi.fn(),
+      logInfo: vi.fn(),
+      logWarn: vi.fn(),
+      logError: vi.fn(),
+    });
+
+    quitAndRelaunch(app);
+    await nextTurn();
+    expect(app.relaunch).toHaveBeenCalledOnce();
   });
 });

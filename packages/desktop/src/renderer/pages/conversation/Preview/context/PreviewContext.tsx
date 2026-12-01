@@ -558,6 +558,13 @@ export const PreviewProvider: React.FC<{ children: React.ReactNode }> = ({ child
   // twice), so decisions with observable side effects are made up front.
   const tabsRef = useRef<PreviewTab[]>([]);
   tabsRef.current = tabs;
+  // The browser tab last shown: its webview is the one CDP is attached to, so the
+  // agent's page. Reopening the panel must bring back this tab, not the first one.
+  const lastBrowserTabIdRef = useRef<string | null>(null);
+  const activeTabIsBrowser = tabs.some((tab) => tab.id === activeTabId && tab.content_type === 'browser');
+  useEffect(() => {
+    if (activeTabIsBrowser) lastBrowserTabIdRef.current = activeTabId;
+  }, [activeTabId, activeTabIsBrowser]);
   // Set when a browser-tab open was folded into an existing tab because the cap
   // was reached, so the UI can tell the user instead of silently reusing a tab.
   const [browserTabLimitHitAt, setBrowserTabLimitHitAt] = useState<number | null>(null);
@@ -908,12 +915,13 @@ export const PreviewProvider: React.FC<{ children: React.ReactNode }> = ({ child
    * React state that materializes the webview CDP will later attach to.
    */
   const ensureBrowserPanelOpen = useCallback(() => {
-    const browserTab = tabsRef.current.find((tab) => tab.content_type === 'browser');
-    if (!browserTab) {
+    const browserTabs = tabsRef.current.filter((tab) => tab.content_type === 'browser');
+    if (!browserTabs.length) {
       openBrowserTab();
       return;
     }
 
+    const browserTab = browserTabs.find((tab) => tab.id === lastBrowserTabIdRef.current) ?? browserTabs[0];
     setIsOpen(true);
     setActiveTabId(browserTab.id);
   }, [openBrowserTab]);
@@ -1411,14 +1419,22 @@ export const PreviewProvider: React.FC<{ children: React.ReactNode }> = ({ child
     const stream = ipcBridge.conversation?.responseStream;
     if (!stream?.on) return;
 
+    // Show the browser when the agent starts a run of browser actions, not on every
+    // frame of it: a panel the user closes mid-run stays closed, and the active tab is
+    // not yanked away from the page the agent is driving.
+    let agentBrowsing = false;
     const unsubscribe = stream.on((message) => {
       if (isBrowserMcpActivity(message.type, message.data)) {
-        ensureBrowserPanelOpen();
+        if (!agentBrowsing) {
+          agentBrowsing = true;
+          ensureBrowserPanelOpen();
+        }
         markBrowserTabs(true);
         maybeNotifyFirstAgentBrowserUse();
         return;
       }
       if (isBrowserMcpSettled(message.type, message.data)) {
+        agentBrowsing = false;
         markBrowserTabs(false);
       }
     });

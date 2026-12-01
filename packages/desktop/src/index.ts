@@ -28,7 +28,7 @@ import { initializeProcess } from './process';
 import { startBackendOrExit } from './process/startup/backendStartup';
 import { assertStartupArchitectureCompatible } from './process/startup/architectureCompatibility';
 import { classifyBackendStartupFailure } from './process/startup/backendStartupFailure';
-import { installQuitCleanup } from './process/startup/quitCleanup';
+import { installQuitCleanup, quitAndRelaunch } from './process/startup/quitCleanup';
 import { flushPersistedWrites } from './process/utils/persistOnQuit';
 import { waitForWorkspaceDecision } from './process/startup/workspaceCloseConfirmation';
 import { shouldRegisterBackendStartup } from './process/startup/singleInstanceGating';
@@ -619,8 +619,7 @@ const createWindow = ({ showOnReady = true }: { showOnReady?: boolean } = {}): v
 
     if (action.kind === 'relaunch') {
       console.warn(`[Woody] renderer cannot be recovered in-place (reason=${details.reason}); relaunching app`);
-      app.relaunch();
-      app.quit();
+      quitAndRelaunch(app);
       return;
     }
 
@@ -1278,6 +1277,7 @@ app.on('activate', () => {
 
 installQuitCleanup({
   confirmQuit: confirmWorkspaceWindowClose,
+  relaunchApp: () => app.relaunch(),
   onBeforeQuit: (handler) => app.on('before-quit', (event) => handler(event)),
   quitApp: () => app.quit(),
   setIsQuitting,

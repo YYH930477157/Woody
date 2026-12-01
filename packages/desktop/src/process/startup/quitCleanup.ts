@@ -10,6 +10,8 @@ type BeforeQuitEvent = {
 
 type QuitCleanupDeps = {
   confirmQuit?: () => Promise<boolean>;
+  /** Electron's `app.relaunch()`, called only once a quit asked for by `quitAndRelaunch` is confirmed. */
+  relaunchApp?: () => void;
   onBeforeQuit: (handler: (event: BeforeQuitEvent) => void) => void;
   quitApp: () => void;
   setIsQuitting: (value: boolean) => void;
@@ -28,6 +30,17 @@ type QuitCleanupDeps = {
 const DEFAULT_QUIT_CLEANUP_TIMEOUT_MS = 10_000;
 
 const confirmedQuitTasks = new Set<() => Promise<void>>();
+let relaunchOnConfirmedQuit = false;
+
+/**
+ * Quit and start the app again, once the quit is confirmed. Arming Electron's
+ * `app.relaunch()` up front would leave it set when the user cancels the quit at the
+ * workspace save prompt, and the app would then restart after a later ordinary exit.
+ */
+export function quitAndRelaunch(app: { quit: () => void }): void {
+  relaunchOnConfirmedQuit = true;
+  app.quit();
+}
 
 /**
  * Run `task` once a quit is confirmed, before the backend stops. A `before-quit` listener runs too early for teardown:
@@ -103,7 +116,16 @@ export function installQuitCleanup(deps: QuitCleanupDeps): void {
     }
 
     cleanupStarted = true;
+    const cancel = (): void => {
+      cleanupStarted = false;
+      relaunchOnConfirmedQuit = false;
+      deps.setIsQuitting(false);
+    };
     const finish = (): void => {
+      if (relaunchOnConfirmedQuit) {
+        relaunchOnConfirmedQuit = false;
+        deps.relaunchApp?.();
+      }
       void runQuitCleanup(deps).finally(() => {
         cleanupCompleted = true;
         deps.quitApp();
@@ -114,15 +136,11 @@ export function installQuitCleanup(deps: QuitCleanupDeps): void {
         .confirmQuit()
         .then((confirmed) => {
           if (confirmed) finish();
-          else {
-            cleanupStarted = false;
-            deps.setIsQuitting(false);
-          }
+          else cancel();
         })
         .catch((error) => {
           // A rejection cancels the quit on purpose: an unanswered teardown must not discard unsaved work.
-          cleanupStarted = false;
-          deps.setIsQuitting(false);
+          cancel();
           deps.logError('[Workspace] Quit confirmation failed', error);
         });
     } else finish();

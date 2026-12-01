@@ -57,7 +57,6 @@ type CachedMessageList = {
 
 const MESSAGE_LIST_CACHE_MAX_ENTRIES = 12;
 const MESSAGE_LIST_CACHE_MAX_MESSAGES = 200;
-const MESSAGE_LIST_CACHE_FRESH_MS = 30_000;
 const messageListCache = new Map<string, CachedMessageList>();
 const messageListRequests = new Map<string, symbol>();
 let messageListCacheEpoch = 0;
@@ -1085,10 +1084,10 @@ export const useMessageLstCache = (key: string) => {
   useEffect(() => {
     if (!key) return;
     let cancelled = false;
+    // A cached page is shown at once (layout effect above) but always revalidated:
+    // nothing updates the cache while the conversation is closed, so replies that
+    // finished meanwhile (or a team member's new messages) would otherwise be missing.
     const cached = readCachedMessageList(key);
-    if (cached && Date.now() - cached.cachedAt <= MESSAGE_LIST_CACHE_FRESH_MS) {
-      return;
-    }
     if (!cached) {
       setLoading(true);
       setPagination({ ...EMPTY_MESSAGE_PAGINATION_STATE });

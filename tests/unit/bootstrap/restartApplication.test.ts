@@ -41,7 +41,8 @@ describe('restartApplication', () => {
       restarted: true,
       manualRestartRequired: false,
     });
-    expect(app.relaunch).toHaveBeenCalledTimes(1);
+    // The relaunch is armed by quit cleanup once the quit is confirmed, not up front.
+    expect(app.relaunch).not.toHaveBeenCalled();
     expect(app.quit).toHaveBeenCalledTimes(1);
     expect(app.exit).not.toHaveBeenCalled();
   });

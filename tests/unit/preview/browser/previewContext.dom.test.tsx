@@ -123,6 +123,39 @@ describe('PreviewContext browser tabs', () => {
     expect(ctx.activeTabId).toBe(browserTabId);
   });
 
+  it('does not reopen a panel the user closed while the agent keeps browsing', () => {
+    renderProvider();
+    const activity = {
+      type: 'tool_group',
+      data: [{ name: `${BUILTIN_BROWSER_MCP_NAME}__click`, status: 'Executing' }],
+    };
+    act(() => responseStreamHandler?.(activity));
+    expect(ctx.isOpen).toBe(true);
+
+    act(() => ctx.closePreview());
+    act(() => responseStreamHandler?.(activity));
+
+    expect(ctx.isOpen).toBe(false);
+  });
+
+  it('keeps the browser tab the agent is driving when there are several', () => {
+    renderProvider();
+    act(() => ctx.openBrowserTab('https://first.example'));
+    act(() => ctx.openBrowserTab('https://second.example'));
+    const driven = browserTabs()[1].id;
+    expect(ctx.activeTabId).toBe(driven);
+    act(() => ctx.openPreview('const value = 1;', 'code', { file_name: 'example.ts' }));
+
+    act(() => {
+      responseStreamHandler?.({
+        type: 'tool_group',
+        data: [{ name: `${BUILTIN_BROWSER_MCP_NAME}__click`, status: 'Executing' }],
+      });
+    });
+
+    expect(ctx.activeTabId).toBe(driven);
+  });
+
   it('stacks multiple blank browser tabs instead of merging them', () => {
     // 关键行为：两个新建 tab 内容和标题都相同，普通去重逻辑会把它们合成一个，
     // 用户点两次加号只会看到一个 tab。
