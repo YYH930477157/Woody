@@ -93,10 +93,10 @@
   "emptyState": {
     "subtitle": "Describe your goal and I'll get the team working on it",
     "suggestions": {
-      "debate": "Organize a debate with assistants taking different sides",
-      "interview": "Plan an in-depth interview between assistants",
-      "expert_review": "Have multiple experts analyze the same problem",
-      "add_member": "Help me add a member good at ___ to the team"
+      "learn_modules": "Have each expert learn the module it owns, complete its module card and report to you",
+      "business_overview": "Go through this project's meter business and write or update the overview .woody/business.md",
+      "assess_requirement": "Assess this requirement: ___. List the business functions, modules and owning experts it touches, and show me the plan first",
+      "joint_diagnosis": "Have the experts involved look into this problem together: ___. Each checks the module it owns, then sum up the findings"
     },
     "leaderGreeting": "Hi, I'm the Leader. I understand your goal and coordinate the team — describe what you want and I'll arrange it.",
     "memberGreeting": "Hi, I'm a team member. I take direction from the Leader and you."
@@ -260,7 +260,7 @@
     "onboardHint": "Experts whose card is not marked Learned check Woody's brief against the source, complete their card and report to the dispatcher before taking tasks that change code.",
     "onboardWithoutMemory": "This project has no codebase memory, so there is no brief: experts learn their modules by reading the source.",
     "onboardBusiness": "This project has no business overview yet: the dispatcher reads the project and writes .woody/business.md, showing where each meter business function lives and which expert owns it. When experts learn their modules, the dispatcher starts after them.",
-    "onboardMessage": "Please learn your module first: follow the \"Learning your module\" steps in your rules, verify every owned .c/.h file and the brief Woody generated in {{card}} against the source, trace the full lifecycle (not just one entry), and complete all module card sections after the generated block (file map, basis, entry/scheduling/lifecycle, core data structures and state machines, flows, parameters/defaults/factory-reset copies/NVM storage, protocol objects and access rights, data sources and external globals, outputs and public API contracts, active build switches, and index check/gaps), then report to the dispatcher. Do not change project code while you do this.",
+    "onboardMessage": "Please learn your module first: follow the \"Learning your module\" steps in your rules, verify every owned .c/.h file and the brief Woody generated in {{card}} against the source, trace the full lifecycle (not just one entry), and complete all module card sections after the generated block (file map, basis, entry/scheduling/lifecycle, core data structures and state machines, flows, parameters/defaults/factory-reset copies/NVM storage, protocol objects and access rights, data sources and external globals, outputs and public API contracts, active build switches, and index check/gaps), then report to the dispatcher. Do not change project code while you do this. Build the card first: write down any risk you notice on the way in the card and keep going, then report all of them together in your one report once the whole module is reviewed; do not send them to the dispatcher one by one.",
     "leadOnboardMessage": "Please learn this project's meter business: following sections 2 and 3 of the woody-meter-business skill, first read the architecture, expert list and feature cards in the knowledge folder and any reports the experts sent you, then find the object list and where each business function is implemented in the source, and write {{file}}. You can use the module facts in the cards and reports, but confirm in the source where each business function lives. Do not change project code while you do this. Then tell me the key points, which expert carries each function, the functions with no owner, and what you could not verify.",
     "leadOnboardExpertsDone": "The experts have finished learning their modules: {{names}}. Start from their reports and the cards they completed.",
     "leadOnboardEarly": "{{names}} have not finished learning yet; I am asking you to start anyway. Their cards may still be Woody's first draft, so check facts about those modules in the source yourself.",

@@ -82,7 +82,9 @@ describe('module expert team roles', () => {
     expect(dispatcher.skills).toEqual(['woody-meter-business']);
     expect(sensor.rules).toContain('look for callers the index misses with search_code');
     expect(sensor.rules).toContain('Write your part of .woody/features/sensor.md after the generated part');
-    expect(sensor.rules).toContain('Send the dispatcher a short report');
+    expect(sensor.rules).toContain(
+      'send the dispatcher one report with the team message tool, the only message of this pass'
+    );
     expect(sensor.rules).toContain('never edit between the woody:generated markers');
     // Without codebase memory there is no brief to quote.
     expect(sensor.rules).not.toContain('Module brief from the code index');
@@ -128,17 +130,54 @@ describe('module expert team roles', () => {
     expect(dispatcher.rules).toContain('never index columns by number or assume their order');
     expect(dispatcher.rules).toContain('a garbled or failed printout means the table is not read yet');
     expect(dispatcher.rules).toContain('put the column names to judge by in each expert task');
-    expect(dispatcher.rules).toContain('Before you report or plan on an expert’s verdict, check it');
-    // The team lead prompt leaves implementation to teammates; checking must not count as that.
-    expect(dispatcher.rules).toContain('checking is your own job, not implementation work to hand out');
-    expect(dispatcher.rules).toContain('every report that contradicts itself');
-    expect(dispatcher.rules).toContain('including the set handlers of the protocol objects');
-    expect(dispatcher.rules).toContain('Say in the report which verdicts you checked yourself.');
-    expect(dispatcher.rules).toContain('give each such verdict a "Checked" mark in the report');
-    expect(dispatcher.rules).toContain('code that is compiled out does not count');
     // Two live runs wrote summary counts that did not match the verdict table.
     expect(dispatcher.rules).toContain('only after the verdict table is written, by counting its rows one by one');
-    expect(expert.rules).not.toContain('Before you report or plan on an expert’s verdict');
+    expect(expert.rules).not.toContain('Checking expert verdicts is the verifier’s job');
+  });
+
+  it('hands verdict checks to the verifier so the dispatcher stays free', () => {
+    const roles = buildExpertTeamRoles(plan);
+    const dispatcher = roles[0];
+    const verifier = roles[roles.length - 1];
+    // The dispatcher's own searches made its turns long and reports queued behind it.
+    expect(dispatcher.rules).toContain('Checking expert verdicts is the verifier’s job, not yours');
+    expect(dispatcher.rules).toContain('give the verifier one check task with all of them at once');
+    expect(dispatcher.rules).toContain('every report that contradicts itself');
+    expect(dispatcher.rules).toContain('give each such verdict the verifier’s "Checked" mark');
+    expect(dispatcher.rules).not.toContain('checking is your own job');
+    expect(verifier.rules).toContain('Checking verdicts: check every verdict in the task in the source yourself');
+    expect(verifier.rules).toContain('including the set handlers of the protocol objects');
+    expect(verifier.rules).toContain('code that is compiled out does not count');
+    expect(verifier.rules).toContain('Send all results of the task in one message');
+    expect(verifier.rules).toContain('Never send findings one at a time.');
+  });
+
+  it('has experts verify in the source and send only finished conclusions', () => {
+    const expert = buildExpertTeamRoles(plan)[1];
+    // Unchecked, piecemeal messages kept the dispatcher and the verifier busy.
+    expect(expert.rules).toContain('Verify before you send.');
+    expect(expert.rules).toContain('carries finished, checked conclusions only');
+    expect(expert.rules).toContain('not from the card, the brief or memory');
+    expect(expert.rules).toContain('marked "unverified" with what you checked and what is missing');
+    expect(expert.rules).toContain('Do not message to think aloud, to report progress or to ask for a second look.');
+    expect(expert.rules).toContain('check it again in the source before you answer');
+    expect(expert.rules).toContain('using the card only as a map');
+    expect(expert.rules).toContain(
+      'send it to the dispatcher in one message, ask for the owning expert to check the effects in its module, and end your turn'
+    );
+  });
+
+  it('has a learning expert build its card first and report risks together at the end', () => {
+    const roles = buildExpertTeamRoles({ ...plan, onboarding: ['sensor'] });
+    const [dispatcher, expert] = roles;
+    // Risks sent one at a time during onboarding blocked the dispatcher.
+    expect(expert.rules).toContain('The aim of this pass is your feature card: build it first.');
+    expect(expert.rules).toContain('Risks found while learning');
+    expect(expert.rules).toContain(
+      'Only after the whole module is reviewed and the card is written, send the dispatcher one report'
+    );
+    expect(dispatcher.rules).toContain('do not ask it for progress meanwhile');
+    expect(dispatcher.rules).toContain('every risk, index problem and file list suggestion');
   });
 
   it('keeps experts to one report per turn and the dispatcher from acknowledging reports', () => {

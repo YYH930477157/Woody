@@ -22,16 +22,25 @@ type Props = {
   isLeader?: boolean;
 };
 
+/**
+ * Starter prompts for the leader, aimed at module expert teams on a firmware project:
+ * onboarding, the business overview, impact analysis and joint troubleshooting.
+ * `___` marks the part the user fills in after the prompt lands in the send box.
+ */
 const SUGGESTIONS = [
-  { key: 'debate', icon: '🎭' },
-  { key: 'add_member', icon: '➕' },
-  { key: 'expert_review', icon: '🧠' },
+  { key: 'learn_modules', icon: '📚' },
+  { key: 'business_overview', icon: '🧭' },
+  { key: 'assess_requirement', icon: '🧩' },
+  { key: 'joint_diagnosis', icon: '🩺' },
 ];
 
 const SUGGESTION_DEFAULTS: Record<string, string> = {
-  debate: 'Organize a debate with assistants taking different sides',
-  add_member: 'Help me add a member good at ___ to the team',
-  expert_review: 'Have multiple experts analyze the same problem',
+  learn_modules: 'Have each expert learn the module it owns, complete its module card and report to you',
+  business_overview: "Go through this project's meter business and write or update the overview .woody/business.md",
+  assess_requirement:
+    'Assess this requirement: ___. List the business functions, modules and owning experts it touches, and show me the plan first',
+  joint_diagnosis:
+    'Have the experts involved look into this problem together: ___. Each checks the module it owns, then sum up the findings',
 };
 
 type TeamDraftKind = 'acp' | 'aionrs';
