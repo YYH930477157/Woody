@@ -20,6 +20,7 @@ import { useTeamTabs } from '@/renderer/pages/team/hooks/TeamTabsContext';
 import { usePresetAssistantInfo } from '@/renderer/hooks/agent/usePresetAssistantInfo';
 import { resolveConversationBackend } from '@/renderer/pages/conversation/utils/conversationAssistantIdentity';
 import PendingMessagesPanel from '@/renderer/pages/team/pendingMail/PendingMessagesPanel';
+import { useTeamPendingMail } from '@/renderer/pages/team/pendingMail/PendingMailContext';
 import { TeammateDigestProvider } from '@/renderer/pages/team/pendingMail/TeammateDigestContext';
 import PendingQuestionBar from '@/renderer/pages/team/questions/PendingQuestionBar';
 import LeadOnboardingBar from '@/renderer/pages/team/WorkflowPresets/ModuleExperts/LeadOnboardingBar';
@@ -180,22 +181,31 @@ const TeamChatView: React.FC<TeamChatViewProps> = ({
     assistant_name
   );
   const slotWork = slot_id ? teamRunView.slotWorkBySlot[slot_id] : undefined;
+  // "N queued" counts the messages really waiting (the pending panel's basis), not
+  // the backend's work items, which also hold idle signals and mid-turn reads.
+  const pendingMail = useTeamPendingMail();
+  const queuedMessages = slot_id && pendingMail ? pendingMail.queuedCountOf(slot_id) : undefined;
   // Prefer the event-driven stopped flag so the prompt shows even when the stale
   // slot has no `blocked_reason`; fall back to slot-derived status text otherwise.
   const teamWorkStatusText = teamRunView.sessionStopped
     ? t('team.work.sessionStopped', { defaultValue: 'The team session has stopped.' })
-    : buildTeamWorkStatusText(slotWork, {
-        processing: () => t('conversation.chat.processing', { defaultValue: 'Processing…' }),
-        processingWithQueued: (count) =>
-          t('team.work.processingWithQueued', {
-            count,
-            defaultValue: `Processing… ${count} queued`,
-          }),
-        runtimeStarting: () => t('team.work.runtimeStarting', { defaultValue: 'Waiting for this assistant to start…' }),
-        runtimeFailed: () => t('team.work.runtimeFailed', { defaultValue: 'This assistant failed to start.' }),
-        removing: () => t('team.work.removing', { defaultValue: 'Removing this assistant…' }),
-        sessionStopped: () => t('team.work.sessionStopped', { defaultValue: 'The team session has stopped.' }),
-      });
+    : buildTeamWorkStatusText(
+        slotWork,
+        {
+          processing: () => t('conversation.chat.processing', { defaultValue: 'Processing…' }),
+          processingWithQueued: (count) =>
+            t('team.work.processingWithQueued', {
+              count,
+              defaultValue: `Processing… ${count} queued`,
+            }),
+          runtimeStarting: () =>
+            t('team.work.runtimeStarting', { defaultValue: 'Waiting for this assistant to start…' }),
+          runtimeFailed: () => t('team.work.runtimeFailed', { defaultValue: 'This assistant failed to start.' }),
+          removing: () => t('team.work.removing', { defaultValue: 'Removing this assistant…' }),
+          sessionStopped: () => t('team.work.sessionStopped', { defaultValue: 'The team session has stopped.' }),
+        },
+        queuedMessages
+      );
   const isRuntimeFailed = slot_id ? slotWork?.blocked_reason === 'runtime_failed' : false;
   const interruptAndSend =
     team_id && slot_id && !isLeader && slotWork?.active_turn_id

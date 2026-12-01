@@ -94,7 +94,9 @@ const isTeamWorkProcessing = (work?: ITeamSlotWork): boolean => {
 
 export const buildTeamWorkStatusText = (
   work: ITeamSlotWork | undefined,
-  format: TeamWorkStatusTextFormatters
+  format: TeamWorkStatusTextFormatters,
+  /** Messages actually waiting for this member; preferred over the backend's work item count. */
+  queuedMessages?: number
 ): string | undefined => {
   switch (work?.blocked_reason) {
     case 'runtime_starting':
@@ -113,7 +115,8 @@ export const buildTeamWorkStatusText = (
 
   const queuedCount = getTeamWorkQueuedCount(work);
   if (work?.state === 'starting' || work?.state === 'running') {
-    return queuedCount > 0 ? format.processingWithQueued(queuedCount) : undefined;
+    const shown = queuedMessages ?? queuedCount;
+    return shown > 0 ? format.processingWithQueued(shown) : undefined;
   }
 
   if (queuedCount > 0) {

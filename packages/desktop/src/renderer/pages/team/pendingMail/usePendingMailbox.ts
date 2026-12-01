@@ -9,7 +9,7 @@ import { Message } from '@arco-design/web-react';
 import { useTranslation } from 'react-i18next';
 import { ipcBridge } from '@/common';
 import type { ITeamMailboxMessage, TeamWithdrawOutcome } from '@/common/types/team/teamTypes';
-import { groupBySlot, isWithdrawableMessage } from './withdrawable';
+import { groupBySlot, isWaitingMessage, isWithdrawableMessage } from './withdrawable';
 
 /** Unread messages are recent; the team-wide list endpoint returns the newest first. */
 const MAILBOX_LOAD_LIMIT = 500;
@@ -17,6 +17,8 @@ const MAILBOX_LOAD_LIMIT = 500;
 export type PendingMailbox = {
   /** Withdrawable unread messages per recipient slot, oldest first. */
   bySlot: Record<string, ITeamMailboxMessage[]>;
+  /** Every unread ordinary message, the user's own included (for the queued count). */
+  waiting: ITeamMailboxMessage[];
   withdrawingIds: ReadonlySet<string>;
   /** Withdraws one message and reports the outcome with a toast. */
   withdraw: (message: ITeamMailboxMessage) => Promise<TeamWithdrawOutcome | undefined>;
@@ -50,7 +52,7 @@ export function usePendingMailbox(team_id: string, nameOf: (slotId: string) => s
       if (epoch !== epochRef.current) return;
       const next: Record<string, ITeamMailboxMessage> = {};
       for (const message of rows ?? []) {
-        if (isWithdrawableMessage(message)) next[message.id] = message;
+        if (isWaitingMessage(message)) next[message.id] = message;
       }
       setById(next);
     } catch (error) {
@@ -66,7 +68,7 @@ export function usePendingMailbox(team_id: string, nameOf: (slotId: string) => s
         if (event.team_id !== team_id) return;
         const message = event.message;
         setById((prev) =>
-          event.change === 'created' && isWithdrawableMessage(message)
+          event.change === 'created' && isWaitingMessage(message)
             ? { ...prev, [message.id]: message }
             : without(prev, message.id)
         );
@@ -107,6 +109,7 @@ export function usePendingMailbox(team_id: string, nameOf: (slotId: string) => s
     [nameOf, t, team_id]
   );
 
-  const bySlot = useMemo(() => groupBySlot(Object.values(byId)), [byId]);
-  return { bySlot, withdrawingIds, withdraw };
+  const waiting = useMemo(() => Object.values(byId), [byId]);
+  const bySlot = useMemo(() => groupBySlot(waiting.filter(isWithdrawableMessage)), [waiting]);
+  return { bySlot, waiting, withdrawingIds, withdraw };
 }

@@ -8,6 +8,7 @@ import type { ITeamMailboxMessage, ITeamSlotWork } from '@/common/types/team/tea
 import {
   collectActiveMessageIds,
   collectBusySlots,
+  countQueuedMessages,
   groupBySlot,
   isWithdrawableMessage,
 } from '@/renderer/pages/team/pendingMail/withdrawable';
@@ -65,6 +66,26 @@ describe('collectActiveMessageIds', () => {
   it('merges the ids of every running turn and skips slots without any', () => {
     const ids = collectActiveMessageIds([work(['a', 'b']), undefined, work(), work(['c'])]);
     expect([...ids].toSorted()).toEqual(['a', 'b', 'c']);
+  });
+});
+
+describe('countQueuedMessages', () => {
+  it("counts the messages still waiting for a member, the user's included", () => {
+    const rows = [
+      message({ id: 'a' }),
+      message({ id: 'b', from_agent_id: 'user' }),
+      message({ id: 'in-turn' }),
+      message({ id: 'idle', msg_type: 'idle_notification' }),
+      message({ id: 'read', read: true }),
+      message({ id: 'other', to_agent_id: 'worker-1' }),
+      message({ id: 'self', from_agent_id: 'lead-1' }),
+    ];
+    // Only a and b wait: the running turn took one; idle signals, read rows and a message to itself do not count.
+    expect(countQueuedMessages(rows, 'lead-1', new Set(['in-turn']))).toBe(2);
+  });
+
+  it('is zero when the running turn already has every message', () => {
+    expect(countQueuedMessages([message({ id: 'a' })], 'lead-1', new Set(['a']))).toBe(0);
   });
 });
 

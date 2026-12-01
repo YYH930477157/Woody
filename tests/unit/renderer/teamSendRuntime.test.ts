@@ -210,6 +210,20 @@ describe('buildTeamWorkStatusText', () => {
     expect(text(work({ state: 'queued', queued_foreground_count: 2 }))).toBe('processing');
   });
 
+  it('shows the messages really waiting when the caller counted them, not the work items', () => {
+    const running = work({ state: 'running', queued_background_count: 93, active_turn_id: 'turn-1' });
+    const format = {
+      processing: () => 'processing',
+      processingWithQueued: (count: number) => `processing + ${count} queued`,
+      runtimeStarting: () => 'runtime starting',
+      runtimeFailed: () => 'runtime failed',
+      removing: () => 'removing',
+      sessionStopped: () => 'session stopped',
+    };
+    expect(buildTeamWorkStatusText(running, format, 6)).toBe('processing + 6 queued');
+    expect(buildTeamWorkStatusText(running, format, 0)).toBeUndefined();
+  });
+
   it('does not label paused queued work as processing', () => {
     expect(text(work({ state: 'paused', queued_background_count: 2 }))).toBeUndefined();
   });

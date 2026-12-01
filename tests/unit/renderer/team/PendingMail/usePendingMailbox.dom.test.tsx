@@ -91,6 +91,18 @@ describe('usePendingMailbox loading', () => {
     expect(result.current.bySlot['worker-1']?.map((m) => m.id)).toEqual(['worker']);
   });
 
+  it("also keeps the user's own unread messages for the queued count, not for withdrawing", async () => {
+    h.listMailbox.mockResolvedValue([
+      message({ id: 'agent' }),
+      message({ id: 'mine', from_agent_id: 'user' }),
+      message({ id: 'idle', msg_type: 'idle_notification' }),
+      message({ id: 'read', read: true }),
+    ]);
+    const { result } = renderHook(() => usePendingMailbox('t1', nameOf));
+    await waitFor(() => expect(result.current.waiting.map((m) => m.id).sort()).toEqual(['agent', 'mine']));
+    expect(result.current.bySlot['lead-1']?.map((m) => m.id)).toEqual(['agent']);
+  });
+
   it('stays empty when the mailbox cannot be loaded', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     h.listMailbox.mockRejectedValue(new Error('offline'));
