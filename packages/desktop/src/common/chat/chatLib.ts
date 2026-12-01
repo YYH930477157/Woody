@@ -135,6 +135,11 @@ export type IMessageText = IMessage<
     senderAgentType?: string;
     /** Sender teammate's conversation id — lets the renderer resolve preset avatars via their conversation extras. */
     senderConversationId?: string;
+    /**
+     * Render-only: set on the first teammate message of a run that the lead's
+     * chat folds into one line (the run's senders and message count).
+     */
+    teammateDigest?: { senders: string[]; count: number };
   }
 >;
 

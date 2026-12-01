@@ -16,6 +16,7 @@ import {
   useUpdateMessageList,
 } from '@/renderer/pages/conversation/Messages/hooks';
 import MessageList from '@/renderer/pages/conversation/Messages/MessageList';
+import { TeammateDigestProvider } from '@/renderer/pages/team/pendingMail/TeammateDigestContext';
 
 const { parseDiffMock, useTeamPermissionMock } = vi.hoisted(() => ({
   parseDiffMock: vi.fn(),
@@ -169,6 +170,7 @@ vi.mock('@/renderer/pages/conversation/Messages/components/SelectionReplyButton'
 
 vi.mock('@icon-park/react', () => ({
   Down: () => <span>down</span>,
+  Mail: () => <span>mail</span>,
 }));
 
 function createTextMessage(): IMessageText {
@@ -765,5 +767,42 @@ describe('MessageList', () => {
     expect(screen.getByTestId('tool-summary')).toHaveTextContent(message.id);
     expect(screen.queryByTestId('file-changes')).not.toBeInTheDocument();
     expect(screen.queryByTestId('tool-group')).not.toBeInTheDocument();
+  });
+
+  describe('teammate messages in the lead chat', () => {
+    const named = (id: string, sender: string, created_at: number): TMessage =>
+      ({
+        id,
+        type: 'text',
+        position: 'left',
+        content: { content: id, teammateMessage: true, senderName: sender },
+        created_at,
+      }) as TMessage;
+    const user = (id: string, created_at: number): TMessage =>
+      ({ id, type: 'text', position: 'right', content: { content: id }, created_at }) as TMessage;
+
+    it('folds a run of member messages into one line naming the senders', () => {
+      const messages = [user('ask', 1), named('m1', 'Alarm expert', 2), named('m2', 'Profile expert', 3)];
+      render(
+        <TeammateDigestProvider collapse>
+          <MessageList />
+        </TeammateDigestProvider>,
+        { wrapper: ({ children }) => <Wrapper messages={messages}>{children}</Wrapper> }
+      );
+
+      expect(screen.getAllByTestId('teammate-digest-line')).toHaveLength(1);
+      expect(screen.getByTestId('teammate-digest-line')).toHaveTextContent('Alarm expert');
+      expect(screen.queryByTestId('msgtext-m1')).not.toBeInTheDocument();
+      expect(screen.getByTestId('msgtext-ask')).toBeInTheDocument();
+    });
+
+    it('keeps member bubbles in other chats', () => {
+      render(<MessageList />, {
+        wrapper: ({ children }) => <Wrapper messages={[named('m1', 'Lead', 1)]}>{children}</Wrapper>,
+      });
+
+      expect(screen.getByTestId('msgtext-m1')).toBeInTheDocument();
+      expect(screen.queryByTestId('teammate-digest-line')).not.toBeInTheDocument();
+    });
   });
 });

@@ -12,6 +12,7 @@ import type { ITeamMailboxMessage } from '@/common/types/team/teamTypes';
 import { ACTIVITY_USER_IDENTITY, isBroadcastMessage, isSystemMessageType } from './activityTypes';
 import { clampStyle, useIsClamped } from './useIsClamped';
 import { formatActivityTime } from './activityTime';
+import WithdrawMessageButton from '@/renderer/pages/team/pendingMail/WithdrawMessageButton';
 
 /** Resolves a member/identity display name and color for a slot id. */
 export type ActivityIdentityResolver = {
@@ -125,8 +126,9 @@ const MessageCard: React.FC<Props> = ({ message, identity }) => {
             </span>
           </Tooltip>
         )}
-        <span className='ms-auto shrink-0' title={time.full}>
-          {time.label}
+        <span className='ms-auto flex items-center gap-6px shrink-0'>
+          <WithdrawMessageButton message={message} />
+          <span title={time.full}>{time.label}</span>
         </span>
       </div>
     </div>

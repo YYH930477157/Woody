@@ -12,6 +12,7 @@ import { ipcBridge } from '@/common';
 import { ConversationProvider } from '@/renderer/hooks/context/ConversationContext';
 import MessageText, {
   parseTeamContextResetNotice,
+  parseTeamMessageWithdrawnNotice,
 } from '@/renderer/pages/conversation/Messages/components/MessageText';
 import { copyText } from '@/renderer/utils/ui/clipboard';
 
@@ -714,6 +715,31 @@ describe('MessageText team system notices', () => {
 
   it('rejects malformed context-reset notice payloads', () => {
     expect(parseTeamContextResetNotice('{"kind":"context_reset","runtime_status":"ready"}')).toBeNull();
+  });
+
+  it('renders a withdrawn-message notice through i18n instead of exposing the wire payload', () => {
+    const content = JSON.stringify({ kind: 'message_withdrawn', from_name: 'Alarm expert', preview: 'stale report' });
+    render(
+      <MessageText
+        message={{
+          id: 'notice-2',
+          msg_id: 'notice-2',
+          conversation_id: 'conv-1',
+          type: 'text',
+          position: 'left',
+          createdAt: Date.now(),
+          content: { content, teammateMessage: true, senderName: 'team_system' },
+        }}
+      />
+    );
+
+    expect(screen.getByTestId('message-text-content')).toHaveTextContent('team.systemNotice.messageWithdrawn');
+    expect(screen.queryByText(content)).not.toBeInTheDocument();
+  });
+
+  it('rejects withdrawn-message payloads without a sender name', () => {
+    expect(parseTeamMessageWithdrawnNotice('{"kind":"message_withdrawn","preview":"x"}')).toBeNull();
+    expect(parseTeamMessageWithdrawnNotice('plain text')).toBeNull();
   });
 });
 

@@ -199,6 +199,24 @@ describe('useTeamActivityFeed (single-cursor pagination)', () => {
     expect(result.current.messages[0].read).toBe(true);
   });
 
+  it('WS: drops a withdrawn message from the loaded window', async () => {
+    const { result } = renderHook(() => useTeamActivityFeed('t1', true, 'desc', 'all'));
+    await waitFor(() => expect(result.current.messages).toHaveLength(1));
+    act(() => h.mailboxHandlers.forEach((fn) => fn({ team_id: 't1', change: 'withdrawn', message: message() })));
+    expect(result.current.messages).toHaveLength(0);
+  });
+
+  it('WS: ignores a withdrawn message it never loaded', async () => {
+    const { result } = renderHook(() => useTeamActivityFeed('t1', true, 'desc', 'all'));
+    await waitFor(() => expect(result.current.messages).toHaveLength(1));
+    act(() =>
+      h.mailboxHandlers.forEach((fn) =>
+        fn({ team_id: 't1', change: 'withdrawn', message: message({ id: 'm9', created_at: 9000 }) })
+      )
+    );
+    expect(result.current.messages.map((m) => m.id)).toEqual(['m1']);
+  });
+
   it('WS: inserts a genuinely newer message (desc) but drops an older unknown task', async () => {
     const { result } = renderHook(() => useTeamActivityFeed('t1', true, 'desc', 'all'));
     await waitFor(() => expect(result.current.messages).toHaveLength(1)); // edge = m1@1000

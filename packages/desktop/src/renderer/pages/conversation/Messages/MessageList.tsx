@@ -56,6 +56,8 @@ import {
 import type { WriteFileResult } from './types';
 import { useAutoScroll } from './useAutoScroll';
 import SelectionReplyButton from './components/SelectionReplyButton';
+import { foldTeammateRuns, useTeammateDigest } from '@/renderer/pages/team/pendingMail/TeammateDigestContext';
+import TeammateDigestLine from '@/renderer/pages/team/pendingMail/TeammateDigestLine';
 
 type IMessageVO =
   | TMessage
@@ -291,6 +293,14 @@ const MessageItem: React.FC<{
       const { t } = useTranslation();
       switch (message.type) {
         case 'text':
+          if (message.content.teammateDigest) {
+            return (
+              <TeammateDigestLine
+                senders={message.content.teammateDigest.senders}
+                count={message.content.teammateDigest.count}
+              />
+            );
+          }
           return (
             <MessageText
               message={message}
@@ -350,7 +360,11 @@ const MessageItem: React.FC<{
 );
 
 const MessageList: React.FC<{ className?: string; emptySlot?: React.ReactNode }> = ({ emptySlot }) => {
-  const list = useMessageList();
+  const rawList = useMessageList();
+  // The team lead's chat folds what other members sent into one line per run;
+  // the messages themselves stay on the activity board.
+  const { collapse: collapseTeammates } = useTeammateDigest();
+  const list = useMemo(() => (collapseTeammates ? foldTeammateRuns(rawList) : rawList), [collapseTeammates, rawList]);
   const isMessageListLoading = useMessageListLoading();
   const pagination = useMessagePaginationState();
   const artifacts = useConversationArtifacts();

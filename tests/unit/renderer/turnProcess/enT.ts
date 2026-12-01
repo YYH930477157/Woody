@@ -11,10 +11,11 @@ const locales = path.join(process.cwd(), 'packages/desktop/src/renderer/services
 const namespaces: Record<string, unknown> = {
   common: JSON.parse(readFileSync(path.join(locales, 'common.json'), 'utf8')),
   conversation: JSON.parse(readFileSync(path.join(locales, 'conversation.json'), 'utf8')),
+  team: JSON.parse(readFileSync(path.join(locales, 'team.json'), 'utf8')),
 };
 
 /**
- * A `t` that reads the shipped en-US `common` and `conversation` strings and
+ * A `t` that reads the shipped en-US `common`, `conversation` and `team` strings and
  * fills `{{name}}` placeholders, so tests assert what an English reader sees.
  * Other keys fall back to `defaultValue`, then to the key itself.
  */

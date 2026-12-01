@@ -1,0 +1,174 @@
+/**
+ * @license
+ * Copyright 2025 AionUi (aionui.com)
+ * SPDX-License-Identifier: Apache-2.0
+ */
+import React from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type { ITeamQuestionChangedEvent, ITeamUserQuestion } from '@/common/types/team/teamTypes';
+
+const h = vi.hoisted(() => ({
+  questionHandlers: [] as Array<(e: ITeamQuestionChangedEvent) => void>,
+  listQuestions: vi.fn(),
+  answerQuestion: vi.fn(),
+  dismissQuestion: vi.fn(),
+  toast: { success: vi.fn(), info: vi.fn(), error: vi.fn() },
+}));
+
+vi.mock('@/common', () => ({
+  ipcBridge: {
+    team: {
+      listQuestions: { invoke: h.listQuestions },
+      answerQuestion: { invoke: h.answerQuestion },
+      dismissQuestion: { invoke: h.dismissQuestion },
+      questionChanged: {
+        on: (fn: (e: ITeamQuestionChangedEvent) => void) => {
+          h.questionHandlers.push(fn);
+          return () => {};
+        },
+      },
+    },
+    realtime: { reconnected: { on: () => () => {} } },
+  },
+}));
+
+// The app installs Arco's React 19 adapter in main.tsx; tests do not, so only
+// the global toast API is stubbed while the real components stay.
+vi.mock('@arco-design/web-react', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@arco-design/web-react')>()),
+  Message: h.toast,
+}));
+
+vi.mock('react-i18next', () => ({
+  useTranslation: () => ({
+    t: (key: string, options?: Record<string, unknown>) => (options?.name ? `${key}:${String(options.name)}` : key),
+  }),
+}));
+
+import { TeamQuestionProvider } from '@/renderer/pages/team/questions/TeamQuestionContext';
+import TeamQuestionDialog from '@/renderer/pages/team/questions/TeamQuestionDialog';
+import PendingQuestionBar from '@/renderer/pages/team/questions/PendingQuestionBar';
+
+const question = (over: Partial<ITeamUserQuestion> = {}): ITeamUserQuestion => ({
+  id: 'q1',
+  team_id: 't1',
+  slot_id: 'lead-1',
+  conversation_id: 'c1',
+  questions: [{ question: 'Which database?', options: [{ label: 'SQLite' }, { label: 'Postgres' }] }],
+  created_at: 1,
+  ...over,
+});
+
+const nameOf = (slotId: string) => (slotId === 'lead-1' ? 'Lead' : slotId);
+
+const renderDialog = () =>
+  render(
+    <TeamQuestionProvider team_id='t1' nameOf={nameOf}>
+      <TeamQuestionDialog />
+      <PendingQuestionBar slot_id='lead-1' />
+    </TeamQuestionProvider>
+  );
+
+beforeEach(() => {
+  h.questionHandlers.length = 0;
+  h.listQuestions.mockReset().mockResolvedValue([question()]);
+  h.answerQuestion.mockReset().mockResolvedValue(undefined);
+  h.dismissQuestion.mockReset().mockResolvedValue(undefined);
+});
+
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
+
+describe('TeamQuestionDialog', () => {
+  it('opens by itself for a pending question and names who asks', async () => {
+    renderDialog();
+    expect(await screen.findByText('team.question.dialogTitle:Lead')).toBeInTheDocument();
+    expect(screen.getByText('Which database?')).toBeInTheDocument();
+  });
+
+  it('sends a single-choice answer as soon as an option is clicked', async () => {
+    renderDialog();
+    fireEvent.click(await screen.findByText('Postgres'));
+    await waitFor(() =>
+      expect(h.answerQuestion).toHaveBeenCalledWith({ team_id: 't1', question_id: 'q1', answers: [['Postgres']] })
+    );
+    await waitFor(() => expect(screen.queryByText('Which database?')).not.toBeInTheDocument());
+  });
+
+  it('waits for Send when there are several questions, and adds typed text to the answer', async () => {
+    h.listQuestions.mockResolvedValue([
+      question({
+        questions: [
+          { question: 'Which database?', options: [{ label: 'SQLite' }] },
+          { question: 'Anything else?', options: [] },
+        ],
+      }),
+    ]);
+    renderDialog();
+    fireEvent.click(await screen.findByText('SQLite'));
+    expect(h.answerQuestion).not.toHaveBeenCalled();
+    fireEvent.change(
+      screen.getByTestId('team-question-custom-1').querySelector('textarea') ??
+        screen.getByTestId('team-question-custom-1'),
+      {
+        target: { value: 'Keep it local' },
+      }
+    );
+    fireEvent.click(screen.getByTestId('team-question-submit'));
+    await waitFor(() =>
+      expect(h.answerQuestion).toHaveBeenCalledWith({
+        team_id: 't1',
+        question_id: 'q1',
+        answers: [['SQLite'], ['Keep it local']],
+      })
+    );
+  });
+
+  it('keeps the dialog open and reports it when the answer does not arrive', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    h.answerQuestion.mockRejectedValue(new Error('offline'));
+    renderDialog();
+    fireEvent.click(await screen.findByText('SQLite'));
+    await waitFor(() => expect(h.toast.error).toHaveBeenCalledWith('team.question.answerFailed'));
+    expect(screen.getByText('Which database?')).toBeInTheDocument();
+  });
+
+  it('hides on "answer later" and comes back from the bar above the send box', async () => {
+    renderDialog();
+    fireEvent.click(await screen.findByTestId('team-question-later'));
+    await waitFor(() => expect(screen.queryByText('Which database?')).not.toBeInTheDocument());
+    expect(h.answerQuestion).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByTestId('team-pending-question-open'));
+    expect(await screen.findByText('Which database?')).toBeInTheDocument();
+  });
+
+  it('tells the member the user chose not to answer', async () => {
+    renderDialog();
+    fireEvent.click(await screen.findByTestId('team-question-dismiss'));
+    await waitFor(() => expect(h.dismissQuestion).toHaveBeenCalledWith({ team_id: 't1', question_id: 'q1' }));
+    await waitFor(() => expect(screen.queryByTestId('team-pending-question-bar')).not.toBeInTheDocument());
+  });
+
+  it('closes with a notice when the member withdraws the question', async () => {
+    renderDialog();
+    await screen.findByText('Which database?');
+    act(() => h.questionHandlers.forEach((fn) => fn({ team_id: 't1', question: question(), change: 'cancelled' })));
+    await waitFor(() => expect(screen.queryByText('Which database?')).not.toBeInTheDocument());
+    expect(h.toast.info).toHaveBeenCalledWith('team.question.cancelled:Lead');
+  });
+
+  it('shows a question asked while the page is open', async () => {
+    h.listQuestions.mockResolvedValue([]);
+    renderDialog();
+    await waitFor(() => expect(h.listQuestions).toHaveBeenCalled());
+    expect(screen.queryByTestId('team-question-dialog')).not.toBeInTheDocument();
+    act(() =>
+      h.questionHandlers.forEach((fn) => fn({ team_id: 't1', question: question({ id: 'q2' }), change: 'asked' }))
+    );
+    expect(await screen.findByText('Which database?')).toBeInTheDocument();
+  });
+});

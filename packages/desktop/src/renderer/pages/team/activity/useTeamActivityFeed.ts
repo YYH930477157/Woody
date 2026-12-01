@@ -171,6 +171,13 @@ export function useTeamActivityFeed(
         if (event.team_id !== team_id) return;
         const m = event.message;
         setMessagesById((prev) => {
+          if (event.change === 'withdrawn') {
+            // The row was deleted; drop it wherever it is.
+            if (!prev[m.id]) return prev;
+            const next = { ...prev };
+            delete next[m.id];
+            return next;
+          }
           if (prev[m.id]) return { ...prev, [m.id]: m }; // in-window update
           return shouldInsertNew(m.created_at, m.id) ? { ...prev, [m.id]: m } : prev;
         });

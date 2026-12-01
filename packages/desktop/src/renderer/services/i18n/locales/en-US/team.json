@@ -161,7 +161,8 @@
   "systemNotice": {
     "sender": "Team",
     "contextResetSuccess": "Started a new context for {{memberName}}.",
-    "contextResetRuntimeFailed": "The context was reset for {{memberName}}, but the agent failed to restart."
+    "contextResetRuntimeFailed": "The context was reset for {{memberName}}, but the agent failed to restart.",
+    "messageWithdrawn": "You withdrew the message from {{fromName}} (\"{{preview}}\"). The reply working on it was stopped; ignore it."
   },
   "activity": {
     "control": {
@@ -275,5 +276,36 @@
       "precheckRefused": "Woody reads this folder as encrypted, so the index was not built. Add the indexer codebase-memory-mcp.exe to the encryption software whitelist, then click Index anyway.",
       "indexAnyway": "Index anyway"
     }
+  },
+  "withdraw": {
+    "action": "Withdraw",
+    "panelTitle": "Waiting messages",
+    "processing": "Processing",
+    "queued": "Queued",
+    "confirmQueued": "Withdraw this message? {{name}} will not receive it.",
+    "confirmActive": "{{name}} is already working on this message. Withdrawing stops this reply, and the other messages it carried go back to the queue.",
+    "withdrawn": "Message withdrawn.",
+    "stopped": "Message withdrawn and the reply stopped.",
+    "alreadyHandled": "Too late: {{name}} has already handled this message.",
+    "failed": "Failed to withdraw the message. Please try again."
+  },
+  "teammateDigest": {
+    "received": "Received {{count}} message(s) from {{senders}}",
+    "separator": ", ",
+    "openBoard": "View on the board"
+  },
+  "question": {
+    "dialogTitle": "{{name}} needs your input",
+    "multipleHint": "Pick any that apply",
+    "clickHint": "Click an option to answer right away",
+    "customLabel": "Or write your own answer",
+    "customPlaceholder": "Type your answer… (Ctrl+Enter to send)",
+    "later": "Answer later",
+    "dismiss": "Don't answer",
+    "submit": "Send",
+    "barText": "{{name}} is waiting for your answer: {{question}}",
+    "barAction": "Answer",
+    "cancelled": "{{name}} withdrew the question.",
+    "answerFailed": "Your answer could not be delivered. Please try again."
   }
 }

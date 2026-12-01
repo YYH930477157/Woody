@@ -122,6 +122,9 @@ import type {
   ISendTeamMessageParams,
   ITeamTeammateMessageEvent,
   ITeamInterruptAgentResponse,
+  ITeamWithdrawMessageResponse,
+  ITeamQuestionChangedEvent,
+  ITeamUserQuestion,
   TTeam,
   TeamAssistant,
   TeamContextResetResponse,
@@ -2684,6 +2687,20 @@ export const team = {
       queued_policy: p.queued_policy ?? 'retain',
     })
   ),
+  /** Questions team members are waiting on (`team_ask_user`). */
+  listQuestions: httpGet<ITeamUserQuestion[], { team_id: string }>((p) => `/api/teams/${p.team_id}/questions`),
+  /** Answer a question set: one list of chosen labels or typed text per question, in order. */
+  answerQuestion: httpPost<void, { team_id: string; question_id: string; answers: string[][] }>(
+    (p) => `/api/teams/${p.team_id}/questions/${encodeURIComponent(p.question_id)}/answer`,
+    (p) => ({ answers: p.answers })
+  ),
+  dismissQuestion: httpPost<void, { team_id: string; question_id: string }>(
+    (p) => `/api/teams/${p.team_id}/questions/${encodeURIComponent(p.question_id)}/dismiss`
+  ),
+  /** Withdraw an unread agent message; stops the recipient's turn if it already carries it. */
+  withdrawMessage: httpPost<ITeamWithdrawMessageResponse, { team_id: string; message_id: string }>(
+    (p) => `/api/teams/${p.team_id}/mailbox/${encodeURIComponent(p.message_id)}/withdraw`
+  ),
   attachAgent: httpPost<void, { team_id: string; slot_id: string }>(
     (p) => `/api/teams/${p.team_id}/agents/${p.slot_id}/attach`
   ),
@@ -2731,6 +2748,7 @@ export const team = {
   sessionStatusChanged: wsEmitter<ITeamSessionStatusChangedEvent>('team.sessionStatusChanged'),
   taskChanged: wsEmitter<ITeamTaskChangedEvent>('team.taskChanged'),
   mailboxChanged: wsEmitter<ITeamMailboxChangedEvent>('team.mailboxChanged'),
+  questionChanged: wsEmitter<ITeamQuestionChangedEvent>('team.questionChanged'),
   sessionChanged: wsEmitter<ITeamSessionChangedEvent>('team.sessionChanged'),
   runAccepted: wsEmitter<ITeamRunEvent>('team.runAccepted'),
   runStarted: wsEmitter<ITeamRunEvent>('team.runStarted'),

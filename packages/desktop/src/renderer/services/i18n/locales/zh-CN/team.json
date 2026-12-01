@@ -161,7 +161,8 @@
   "systemNotice": {
     "sender": "团队",
     "contextResetSuccess": "已为 {{memberName}} 开始新上下文。",
-    "contextResetRuntimeFailed": "已为 {{memberName}} 重置上下文，但代理重新启动失败。"
+    "contextResetRuntimeFailed": "已为 {{memberName}} 重置上下文，但代理重新启动失败。",
+    "messageWithdrawn": "你撤回了 {{fromName}} 的消息（“{{preview}}”），正在处理它的这一轮回复已停止，请忽略它。"
   },
   "activity": {
     "control": {
@@ -275,5 +276,36 @@
       "precheckRefused": "这个文件夹的代码对 Woody 是加密的，所以没有建立索引。把索引程序 codebase-memory-mcp.exe 加入加密软件的白名单后，点“仍然建立索引”。",
       "indexAnyway": "仍然建立索引"
     }
+  },
+  "withdraw": {
+    "action": "撤回",
+    "panelTitle": "待处理消息",
+    "processing": "处理中",
+    "queued": "排队中",
+    "confirmQueued": "撤回这条消息？{{name}} 将不会收到它。",
+    "confirmActive": "{{name}} 已经在处理这条消息。撤回会停止这一轮回复，同批的其他消息重新排队。",
+    "withdrawn": "已撤回。",
+    "stopped": "已撤回，并停止了这一轮回复。",
+    "alreadyHandled": "来不及了：{{name}} 已经处理完这条消息。",
+    "failed": "撤回失败，请重试。"
+  },
+  "teammateDigest": {
+    "received": "收到 {{senders}} 的 {{count}} 条消息",
+    "separator": "、",
+    "openBoard": "在看板查看"
+  },
+  "question": {
+    "dialogTitle": "{{name}} 想听听你的意见",
+    "multipleHint": "可多选",
+    "clickHint": "点选一项即可直接回答",
+    "customLabel": "或者写下你的想法",
+    "customPlaceholder": "输入你的回答…（Ctrl+Enter 发送）",
+    "later": "稍后回答",
+    "dismiss": "不回答",
+    "submit": "发送",
+    "barText": "{{name}} 在等你回答：{{question}}",
+    "barAction": "回答",
+    "cancelled": "{{name}} 已收回问题。",
+    "answerFailed": "回答没有送达，请重试。"
   }
 }

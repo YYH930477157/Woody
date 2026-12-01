@@ -109,6 +109,8 @@ export type ITeamSlotWork = {
   active_turn_slow_threshold_ms: number | null;
   blocked_reason: TeamSlotBlockedReason | null;
   team_run_id: string | null;
+  /** Unread mailbox messages the running turn was given or has read (omitted when none). */
+  active_message_ids?: string[];
 };
 
 export type ITeamRunAck = {
@@ -122,6 +124,45 @@ export type ITeamInterruptAgentResponse = {
   interrupted_turn_id?: string;
   message_id: string;
   target: ITeamSlotWork;
+};
+
+/** One clickable choice of a question a team member asks the user. */
+export type ITeamQuestionOption = {
+  label: string;
+  description?: string;
+};
+
+/** One question of a `team_ask_user` call. */
+export type ITeamQuestionPrompt = {
+  question: string;
+  header?: string;
+  options: ITeamQuestionOption[];
+  multiple?: boolean;
+};
+
+/** A question set a team member is waiting on (its turn blocks until answered). */
+export type ITeamUserQuestion = {
+  id: string;
+  team_id: string;
+  slot_id: string;
+  conversation_id: string;
+  questions: ITeamQuestionPrompt[];
+  created_at: number;
+};
+
+/** IPC event pushed when a question is asked or leaves the pending list. */
+export type ITeamQuestionChangedEvent = {
+  team_id: string;
+  question: ITeamUserQuestion;
+  change: 'asked' | 'answered' | 'dismissed' | 'cancelled';
+};
+
+/** What withdrawing an unread mailbox message did. */
+export type TeamWithdrawOutcome = 'withdrawn' | 'stopped' | 'already_handled';
+
+export type ITeamWithdrawMessageResponse = {
+  message_id: string;
+  outcome: TeamWithdrawOutcome;
 };
 
 export type ICancelTeamRunParams = {
@@ -330,11 +371,11 @@ export type ITeamTaskChangedEvent = {
   change?: 'created' | 'updated';
 };
 
-/** IPC event pushed when a Team mailbox message is written or marked read. */
+/** IPC event pushed when a Team mailbox message is written, marked read or withdrawn (deleted). */
 export type ITeamMailboxChangedEvent = {
   team_id: string;
   message: ITeamMailboxMessage;
-  change: 'created' | 'read';
+  change: 'created' | 'read' | 'withdrawn';
 };
 
 /** IPC event pushed when Team session lifecycle changes */

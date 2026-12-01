@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { ipcBridge } from '@/common';
 import { isBackendHttpError } from '@/common/adapter/httpBridge';
 import type { ConversationCommandQueueRuntimeGate } from '@/renderer/pages/conversation/platforms/useConversationCommandQueue';
@@ -22,6 +23,8 @@ export type TeamSendBoxRuntime = {
   isActive?: boolean;
   /** Called when this slot's sendbox gains focus, to sync tab selection. */
   onFocus?: () => void;
+  /** Rendered above the send box: messages waiting for this member, which the user can withdraw. */
+  pendingPanel?: ReactNode;
 };
 
 /**

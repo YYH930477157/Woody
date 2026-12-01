@@ -33,6 +33,10 @@ import { useTeamViewMode } from './hooks/useTeamViewMode';
 import { useTeamWarmup, type TeamWarmupMemberState, type TeamWarmupPhase } from './hooks/useTeamWarmup';
 import { TeamTabsProvider, useTeamTabs } from './hooks/TeamTabsContext';
 import { TeamIdentityProvider } from './identity/TeamIdentityContext';
+import { PendingMailProvider } from './pendingMail/PendingMailContext';
+import { TeammateDigestProvider } from './pendingMail/TeammateDigestContext';
+import { TeamQuestionProvider } from './questions/TeamQuestionContext';
+import TeamQuestionDialog from './questions/TeamQuestionDialog';
 import { TeamPermissionProvider, useTeamPermission } from './hooks/TeamPermissionContext';
 import { useTeamSession } from './hooks/useTeamSession';
 import { useTeamRunView, type TeamRunViewState } from './hooks/useTeamRunView';
@@ -825,6 +829,19 @@ const TeamPageContent: React.FC<TeamPageContentProps> = ({
     return ids.size > 0 ? ids : undefined;
   }, [warmupPhase, warmupRuntimeStatus]);
 
+  // Display names for pending-mail senders and recipients (member slots plus
+  // the team system and user sender ids).
+  const memberNameOf = useCallback(
+    (slotId: string) => {
+      if (slotId === 'team_system') return t('team.systemNotice.sender');
+      if (slotId === 'user') return t('team.activity.userIdentity');
+      return assistants.find((assistant) => assistant.slot_id === slotId)?.assistant_name || slotId;
+    },
+    [assistants, t]
+  );
+
+  const openBoard = useCallback(() => setViewMode('board'), [setViewMode]);
+
   const tabsSlot = useMemo(
     () => (
       <TeamTabs
@@ -846,158 +863,171 @@ const TeamPageContent: React.FC<TeamPageContentProps> = ({
       runtimeStartingConversationIds={runtimeStartingConversationIds}
     >
       <TeamIdentityProvider colorOfConversation={colorOfConversation}>
-        {messageContext}
-        <ChatLayout
-          title={team.name}
-          siderTitle={siderTitle}
-          sider={sider}
-          workspaceEnabled={workspaceEnabled}
-          previewHosted={Boolean(teamProjectId)}
-          tabsSlot={tabsSlot}
-          conversation_id={activeAssistant?.conversation_id}
-          agent_name={undefined}
-          workspacePath={effectiveWorkspace}
-          isTemporaryWorkspace={isTeamWorkspaceTemporary}
-          workspacePreferenceKey={team.id}
-          onRenameTitle={onRenameTeam}
-          headerExtra={assistants.length > 1 ? <TeamViewToggle value={viewMode} onChange={setViewMode} /> : undefined}
-          headerLeading={
-            <span className='inline-flex w-16px h-16px items-center justify-center shrink-0 leading-none text-t-primary'>
-              <Peoples theme='outline' size='16' fill='currentColor' style={{ lineHeight: 0 }} />
-            </span>
-          }
-        >
-          <div className='relative flex h-full'>
-            <TeamWarmupOverlay
-              phase={warmupPhase}
-              assistants={assistants}
-              runtimeStatus={warmupRuntimeStatus}
-              colorOf={colorOf}
-              onRetry={onRetryWarmup}
-            />
-            {viewMode === 'board' ? (
-              // 看板视图：只读展现全队 mailbox 与 task-board。
-              <div className='flex-1 h-full min-w-0'>
-                <TeamActivityView team={team} />
-              </div>
-            ) : isSingleView ? (
-              // 单聊视图：全屏显示当前选中成员（activeSlotId），找不到时回退到 Leader。
-              (() => {
-                const assistant =
-                  assistants.find((candidate) => candidate.slot_id === activeSlotId) ?? leadAssistant ?? assistants[0];
-                if (!assistant) return null;
-                const isLeaderSlot = assistant.slot_id === leadAssistant?.slot_id;
-                return (
-                  <div className='flex-1 h-full'>
-                    <AssistantChatSlot
-                      assistant={assistant}
-                      team_id={team.id}
-                      isLeader={isLeaderSlot}
-                      color={colorOf(assistant.slot_id)}
-                      isFullscreen
-                      onToggleFullscreen={() => setViewMode('parallel')}
-                      teamRunView={teamRun.state}
-                      onTeamRunAck={teamRun.applyAck}
-                      onTeamSlotPaused={teamRun.applyLocalPause}
-                      onRunStateStale={teamRun.reconcile}
-                      warmupStatus={warmupRuntimeStatus.get(assistant.slot_id)?.status}
-                      fallbackAvailability={
-                        isLeaderSlot ? teamWarmupPhaseAvailability(warmupPhase) : assistant.context_reset.availability
-                      }
-                      warmupDisabled={isWarmingUp}
-                    />
-                  </div>
-                );
-              })()
-            ) : (
-              <>
-                {showLeftArrow && (
-                  <div
-                    className='absolute start-0 top-0 bottom-0 w-48px z-20 flex items-center justify-center cursor-pointer opacity-80 hover:opacity-100 transition-opacity'
-                    style={{ background: 'linear-gradient(90deg, var(--color-bg-1) 40%, transparent)' }}
-                    onClick={scrollToPrev}
-                  >
-                    <div
-                      className='w-32px h-32px rd-full flex items-center justify-center'
-                      style={{ background: 'rgba(0,0,0,0.5)', lineHeight: 0 }}
-                    >
-                      <Left size='24' fill='#fff' />
+        <PendingMailProvider team_id={team.id} nameOf={memberNameOf} slotWorkBySlot={teamRun.state.slotWorkBySlot}>
+          <TeammateDigestProvider openBoard={assistants.length > 1 ? openBoard : undefined}>
+            <TeamQuestionProvider team_id={team.id} nameOf={memberNameOf}>
+              <TeamQuestionDialog />
+              {messageContext}
+              <ChatLayout
+                title={team.name}
+                siderTitle={siderTitle}
+                sider={sider}
+                workspaceEnabled={workspaceEnabled}
+                previewHosted={Boolean(teamProjectId)}
+                tabsSlot={tabsSlot}
+                conversation_id={activeAssistant?.conversation_id}
+                agent_name={undefined}
+                workspacePath={effectiveWorkspace}
+                isTemporaryWorkspace={isTeamWorkspaceTemporary}
+                workspacePreferenceKey={team.id}
+                onRenameTitle={onRenameTeam}
+                headerExtra={
+                  assistants.length > 1 ? <TeamViewToggle value={viewMode} onChange={setViewMode} /> : undefined
+                }
+                headerLeading={
+                  <span className='inline-flex w-16px h-16px items-center justify-center shrink-0 leading-none text-t-primary'>
+                    <Peoples theme='outline' size='16' fill='currentColor' style={{ lineHeight: 0 }} />
+                  </span>
+                }
+              >
+                <div className='relative flex h-full'>
+                  <TeamWarmupOverlay
+                    phase={warmupPhase}
+                    assistants={assistants}
+                    runtimeStatus={warmupRuntimeStatus}
+                    colorOf={colorOf}
+                    onRetry={onRetryWarmup}
+                  />
+                  {viewMode === 'board' ? (
+                    // 看板视图：只读展现全队 mailbox 与 task-board。
+                    <div className='flex-1 h-full min-w-0'>
+                      <TeamActivityView team={team} />
                     </div>
-                  </div>
-                )}
-                <div
-                  ref={scrollContainerRef}
-                  className='flex h-full w-full overflow-x-auto overflow-y-hidden [scrollbar-width:none]'
-                  style={{ scrollSnapType: 'x proximity' }}
-                >
-                  {assistants.map((assistant, index) => {
-                    const isSingle = assistants.length <= 2;
-                    const isLeaderSlot = assistant.slot_id === leadAssistant?.slot_id;
-                    const isLastColumn = index === assistants.length - 1;
-                    return (
+                  ) : isSingleView ? (
+                    // 单聊视图：全屏显示当前选中成员（activeSlotId），找不到时回退到 Leader。
+                    (() => {
+                      const assistant =
+                        assistants.find((candidate) => candidate.slot_id === activeSlotId) ??
+                        leadAssistant ??
+                        assistants[0];
+                      if (!assistant) return null;
+                      const isLeaderSlot = assistant.slot_id === leadAssistant?.slot_id;
+                      return (
+                        <div className='flex-1 h-full'>
+                          <AssistantChatSlot
+                            assistant={assistant}
+                            team_id={team.id}
+                            isLeader={isLeaderSlot}
+                            color={colorOf(assistant.slot_id)}
+                            isFullscreen
+                            onToggleFullscreen={() => setViewMode('parallel')}
+                            teamRunView={teamRun.state}
+                            onTeamRunAck={teamRun.applyAck}
+                            onTeamSlotPaused={teamRun.applyLocalPause}
+                            onRunStateStale={teamRun.reconcile}
+                            warmupStatus={warmupRuntimeStatus.get(assistant.slot_id)?.status}
+                            fallbackAvailability={
+                              isLeaderSlot
+                                ? teamWarmupPhaseAvailability(warmupPhase)
+                                : assistant.context_reset.availability
+                            }
+                            warmupDisabled={isWarmingUp}
+                          />
+                        </div>
+                      );
+                    })()
+                  ) : (
+                    <>
+                      {showLeftArrow && (
+                        <div
+                          className='absolute start-0 top-0 bottom-0 w-48px z-20 flex items-center justify-center cursor-pointer opacity-80 hover:opacity-100 transition-opacity'
+                          style={{ background: 'linear-gradient(90deg, var(--color-bg-1) 40%, transparent)' }}
+                          onClick={scrollToPrev}
+                        >
+                          <div
+                            className='w-32px h-32px rd-full flex items-center justify-center'
+                            style={{ background: 'rgba(0,0,0,0.5)', lineHeight: 0 }}
+                          >
+                            <Left size='24' fill='#fff' />
+                          </div>
+                        </div>
+                      )}
                       <div
-                        key={assistant.slot_id}
-                        ref={(el) => {
-                          assistantRefs.current[assistant.slot_id] = el;
-                        }}
-                        data-slot-id={assistant.slot_id}
-                        data-role={isLeaderSlot ? 'leader' : 'member'}
-                        // 列间灰色隔离线：除最后一列外，右侧加一条分隔线，避免多列浅底粘连看不清边界。
-                        className={`relative h-full ${isLastColumn ? '' : 'border-e border-solid border-[color:var(--border-base)]'}`}
-                        style={{
-                          // Always flex-grow to fill available space; each slot starts at 400px
-                          // basis so the layout is stable, but spare room is distributed evenly
-                          // instead of leaving empty gaps to the right. When the team is wider
-                          // than the viewport we preserve the 400px floor (prevents shrinking
-                          // into unreadable cards) so horizontal scroll kicks in naturally.
-                          flex: '1 1 400px',
-                          minWidth: isSingle ? '240px' : '400px',
-                          scrollSnapAlign: 'start',
-                        }}
+                        ref={scrollContainerRef}
+                        className='flex h-full w-full overflow-x-auto overflow-y-hidden [scrollbar-width:none]'
+                        style={{ scrollSnapType: 'x proximity' }}
                       >
-                        <AssistantChatSlot
-                          assistant={assistant}
-                          team_id={team.id}
-                          isLeader={isLeaderSlot}
-                          color={colorOf(assistant.slot_id)}
-                          onToggleFullscreen={() => {
-                            switchTab(assistant.slot_id);
-                            setViewMode('single');
-                          }}
-                          teamRunView={teamRun.state}
-                          onTeamRunAck={teamRun.applyAck}
-                          onTeamSlotPaused={teamRun.applyLocalPause}
-                          onRunStateStale={teamRun.reconcile}
-                          warmupStatus={warmupRuntimeStatus.get(assistant.slot_id)?.status}
-                          fallbackAvailability={
-                            isLeaderSlot
-                              ? teamWarmupPhaseAvailability(warmupPhase)
-                              : assistant.context_reset.availability
-                          }
-                          warmupDisabled={isWarmingUp}
-                        />
+                        {assistants.map((assistant, index) => {
+                          const isSingle = assistants.length <= 2;
+                          const isLeaderSlot = assistant.slot_id === leadAssistant?.slot_id;
+                          const isLastColumn = index === assistants.length - 1;
+                          return (
+                            <div
+                              key={assistant.slot_id}
+                              ref={(el) => {
+                                assistantRefs.current[assistant.slot_id] = el;
+                              }}
+                              data-slot-id={assistant.slot_id}
+                              data-role={isLeaderSlot ? 'leader' : 'member'}
+                              // 列间灰色隔离线：除最后一列外，右侧加一条分隔线，避免多列浅底粘连看不清边界。
+                              className={`relative h-full ${isLastColumn ? '' : 'border-e border-solid border-[color:var(--border-base)]'}`}
+                              style={{
+                                // Always flex-grow to fill available space; each slot starts at 400px
+                                // basis so the layout is stable, but spare room is distributed evenly
+                                // instead of leaving empty gaps to the right. When the team is wider
+                                // than the viewport we preserve the 400px floor (prevents shrinking
+                                // into unreadable cards) so horizontal scroll kicks in naturally.
+                                flex: '1 1 400px',
+                                minWidth: isSingle ? '240px' : '400px',
+                                scrollSnapAlign: 'start',
+                              }}
+                            >
+                              <AssistantChatSlot
+                                assistant={assistant}
+                                team_id={team.id}
+                                isLeader={isLeaderSlot}
+                                color={colorOf(assistant.slot_id)}
+                                onToggleFullscreen={() => {
+                                  switchTab(assistant.slot_id);
+                                  setViewMode('single');
+                                }}
+                                teamRunView={teamRun.state}
+                                onTeamRunAck={teamRun.applyAck}
+                                onTeamSlotPaused={teamRun.applyLocalPause}
+                                onRunStateStale={teamRun.reconcile}
+                                warmupStatus={warmupRuntimeStatus.get(assistant.slot_id)?.status}
+                                fallbackAvailability={
+                                  isLeaderSlot
+                                    ? teamWarmupPhaseAvailability(warmupPhase)
+                                    : assistant.context_reset.availability
+                                }
+                                warmupDisabled={isWarmingUp}
+                              />
+                            </div>
+                          );
+                        })}
                       </div>
-                    );
-                  })}
+                      {showRightArrow && (
+                        <div
+                          className='absolute end-0 top-0 bottom-0 w-48px z-20 flex items-center justify-center cursor-pointer opacity-80 hover:opacity-100 transition-opacity'
+                          style={{ background: 'linear-gradient(270deg, var(--color-bg-1) 40%, transparent)' }}
+                          onClick={scrollToNext}
+                        >
+                          <div
+                            className='w-32px h-32px rd-full flex items-center justify-center'
+                            style={{ background: 'rgba(0,0,0,0.5)', lineHeight: 0 }}
+                          >
+                            <Right size='24' fill='#fff' />
+                          </div>
+                        </div>
+                      )}
+                    </>
+                  )}
                 </div>
-                {showRightArrow && (
-                  <div
-                    className='absolute end-0 top-0 bottom-0 w-48px z-20 flex items-center justify-center cursor-pointer opacity-80 hover:opacity-100 transition-opacity'
-                    style={{ background: 'linear-gradient(270deg, var(--color-bg-1) 40%, transparent)' }}
-                    onClick={scrollToNext}
-                  >
-                    <div
-                      className='w-32px h-32px rd-full flex items-center justify-center'
-                      style={{ background: 'rgba(0,0,0,0.5)', lineHeight: 0 }}
-                    >
-                      <Right size='24' fill='#fff' />
-                    </div>
-                  </div>
-                )}
-              </>
-            )}
-          </div>
-        </ChatLayout>
+              </ChatLayout>
+            </TeamQuestionProvider>
+          </TeammateDigestProvider>
+        </PendingMailProvider>
       </TeamIdentityProvider>
     </TeamPermissionProvider>
   );

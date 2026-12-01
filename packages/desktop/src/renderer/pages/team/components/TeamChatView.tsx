@@ -19,6 +19,9 @@ import TeamChatEmptyState from './TeamChatEmptyState';
 import { useTeamTabs } from '@/renderer/pages/team/hooks/TeamTabsContext';
 import { usePresetAssistantInfo } from '@/renderer/hooks/agent/usePresetAssistantInfo';
 import { resolveConversationBackend } from '@/renderer/pages/conversation/utils/conversationAssistantIdentity';
+import PendingMessagesPanel from '@/renderer/pages/team/pendingMail/PendingMessagesPanel';
+import { TeammateDigestProvider } from '@/renderer/pages/team/pendingMail/TeammateDigestContext';
+import PendingQuestionBar from '@/renderer/pages/team/questions/PendingQuestionBar';
 
 const AcpChat = React.lazy(() => import('@/renderer/pages/conversation/platforms/acp/AcpChat'));
 const AionrsChat = React.lazy(() => import('@/renderer/pages/conversation/platforms/aionrs/AionrsChat'));
@@ -242,6 +245,12 @@ const TeamChatView: React.FC<TeamChatViewProps> = ({
           // and focusing that sendbox syncs the active tab back.
           isActive: slot_id === activeSlotId,
           onFocus: () => switchTab(slot_id),
+          pendingPanel: (
+            <>
+              <PendingQuestionBar slot_id={slot_id} />
+              <PendingMessagesPanel slot_id={slot_id} />
+            </>
+          ),
         }
       : undefined;
   const content = (() => {
@@ -292,7 +301,12 @@ const TeamChatView: React.FC<TeamChatViewProps> = ({
     }
   })();
 
-  return <Suspense fallback={<Spin loading className='flex flex-1 items-center justify-center' />}>{content}</Suspense>;
+  const view = (
+    <Suspense fallback={<Spin loading className='flex flex-1 items-center justify-center' />}>{content}</Suspense>
+  );
+  // The user talks to the lead; what members send it is folded into one line
+  // per run there and read in full on the activity board.
+  return isLeader ? <TeammateDigestProvider collapse>{view}</TeammateDigestProvider> : view;
 };
 
 export default TeamChatView;

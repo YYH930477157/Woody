@@ -80,6 +80,28 @@ export const parseTeamContextResetNotice = (content: string): TeamContextResetNo
   return null;
 };
 
+type TeamMessageWithdrawnNotice = {
+  kind: 'message_withdrawn';
+  from_name: string;
+  preview: string;
+};
+
+export const parseTeamMessageWithdrawnNotice = (content: string): TeamMessageWithdrawnNotice | null => {
+  try {
+    const value = JSON.parse(content) as Record<string, unknown>;
+    if (
+      value.kind === 'message_withdrawn' &&
+      typeof value.from_name === 'string' &&
+      typeof value.preview === 'string'
+    ) {
+      return value as TeamMessageWithdrawnNotice;
+    }
+  } catch {
+    // Ordinary teammate/system text is not a semantic notice.
+  }
+  return null;
+};
+
 const useFormatContent = (content: string) => {
   return useMemo(() => {
     try {
@@ -159,6 +181,10 @@ const MessageText: React.FC<{
     () => (isTeammateMessage && senderName === 'team_system' ? parseTeamContextResetNotice(text) : null),
     [isTeammateMessage, senderName, text]
   );
+  const withdrawnNotice = useMemo(
+    () => (isTeammateMessage && senderName === 'team_system' ? parseTeamMessageWithdrawnNotice(text) : null),
+    [isTeammateMessage, senderName, text]
+  );
   const renderedText = contextResetNotice
     ? t(
         contextResetNotice.runtime_status === 'ready'
@@ -166,9 +192,14 @@ const MessageText: React.FC<{
           : 'team.systemNotice.contextResetRuntimeFailed',
         { memberName: contextResetNotice.member_name }
       )
-    : visibleText;
+    : withdrawnNotice
+      ? t('team.systemNotice.messageWithdrawn', {
+          fromName: withdrawnNotice.from_name,
+          preview: withdrawnNotice.preview,
+        })
+      : visibleText;
   const { data, json } = useFormatContent(renderedText);
-  const shouldRenderPlainText = isUserMessage || Boolean(contextResetNotice);
+  const shouldRenderPlainText = isUserMessage || Boolean(contextResetNotice) || Boolean(withdrawnNotice);
   const conversationContext = useConversationContextSafe();
   const forkConversation = useForkConversation(conversationContext?.conversation_id);
   const layout = useLayoutContext();

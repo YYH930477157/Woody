@@ -84,6 +84,13 @@ vi.mock('@/common', () => ({
       childTurnCancelled: makeTeamEventChannel('childTurnCancelled'),
       slotWorkChanged: makeTeamEventChannel('slotWorkChanged'),
       listChanged: makeTeamEventChannel('listChanged'),
+      listMailbox: { invoke: vi.fn(async () => []) },
+      withdrawMessage: { invoke: vi.fn() },
+      mailboxChanged: makeTeamEventChannel('mailboxChanged'),
+      listQuestions: { invoke: vi.fn(async () => []) },
+      answerQuestion: { invoke: vi.fn() },
+      dismissQuestion: { invoke: vi.fn() },
+      questionChanged: makeTeamEventChannel('questionChanged'),
     },
     cron: {
       removeJob: { invoke: vi.fn() },

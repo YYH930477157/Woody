@@ -780,6 +780,7 @@ Please check your local CLI tool authentication status`,
 
   return (
     <div className={`${sendBoxWidthClass} flex flex-col mt-auto mb-16px`}>
+      {teamRuntime?.pendingPanel}
       <CommandQueuePanel
         items={queuedCommands}
         mode={queueMode}

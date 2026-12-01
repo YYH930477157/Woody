@@ -747,6 +747,7 @@ const AionrsSendBox: React.FC<{
 
   return (
     <div className={`${sendBoxWidthClass} flex flex-col mt-auto mb-16px`}>
+      {teamRuntime?.pendingPanel}
       <CommandQueuePanel
         items={queuedCommands}
         mode={queueMode}
