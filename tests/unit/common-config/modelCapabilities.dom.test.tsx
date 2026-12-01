@@ -10,6 +10,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { IProvider } from '@/common/config/storage';
 
 const mocks = vi.hoisted(() => ({
+  arcoMessageError: vi.fn(),
+  arcoMessageSuccess: vi.fn(),
+  checkProviderHealth: vi.fn(),
   close: vi.fn(),
   contextLimits: undefined as Record<string, number> | undefined,
   createProvider: vi.fn(),
@@ -19,11 +22,18 @@ const mocks = vi.hoisted(() => ({
     { label: 'GPT 5.6 Sol', value: 'gpt-5.6-sol' },
     { label: 'Claude Sonnet 4', value: 'claude-sonnet-4' },
   ],
+  listProviders: vi.fn(),
+  messageError: vi.fn(),
+  messageInfo: vi.fn(),
+  messageSuccess: vi.fn(),
+  messageWarning: vi.fn(),
   modelListAsArray: false,
   modelListUnavailable: false,
   mutate: vi.fn(),
   onSubmit: vi.fn(),
   providerMutate: vi.fn(),
+  providerError: undefined as Error | undefined,
+  providersLoading: false,
   providers: [] as IProvider[],
   protocolReset: vi.fn(),
   singleModelValue: false,
@@ -78,6 +88,11 @@ vi.mock('@icon-park/react', () => ({
 
 vi.mock('@/common', () => ({
   ipcBridge: {
+    acpConversation: {
+      checkProviderHealth: {
+        invoke: mocks.checkProviderHealth,
+      },
+    },
     mode: {
       createProvider: {
         invoke: mocks.createProvider,
@@ -89,7 +104,7 @@ vi.mock('@/common', () => ({
         invoke: vi.fn(),
       },
       listProviders: {
-        invoke: vi.fn(),
+        invoke: mocks.listProviders,
       },
       updateProvider: {
         invoke: mocks.updateProvider,
@@ -116,7 +131,12 @@ vi.mock('@renderer/hooks/agent/useModeModeList', () => ({
 }));
 
 vi.mock('@/renderer/hooks/agent/useModelProviderList', () => ({
-  useProvidersQuery: () => ({ data: mocks.providers, mutate: mocks.providerMutate }),
+  useProvidersQuery: () => ({
+    data: mocks.providers,
+    mutate: mocks.providerMutate,
+    error: mocks.providerError,
+    isLoading: mocks.providersLoading,
+  }),
 }));
 
 vi.mock('@/renderer/components/settings/SettingsModal/settingsViewContext', () => ({
@@ -237,14 +257,14 @@ vi.mock('@arco-design/web-react', async (importOriginal) => {
     }),
     Divider: () => <hr />,
     Message: {
-      error: vi.fn(),
-      success: vi.fn(),
+      error: mocks.arcoMessageError,
+      success: mocks.arcoMessageSuccess,
       useMessage: () => [
         {
-          error: vi.fn(),
-          info: vi.fn(),
-          success: vi.fn(),
-          warning: vi.fn(),
+          error: mocks.messageError,
+          info: mocks.messageInfo,
+          success: mocks.messageSuccess,
+          warning: mocks.messageWarning,
         },
         null,
       ],
@@ -829,6 +849,27 @@ describe('configured model list', () => {
   beforeEach(() => {
     mocks.providers.splice(0, mocks.providers.length, configuredProvider);
     mocks.updateProvider.mockResolvedValue(configuredProvider);
+    mocks.providerError = undefined;
+    mocks.providersLoading = false;
+    mocks.providerMutate.mockResolvedValue(undefined);
+  });
+
+  it('shows a load error and retry instead of claiming no models are configured', async () => {
+    mocks.providers.splice(0);
+    mocks.providerError = new Error('offline');
+    render(<ModelModalContent />);
+    expect(screen.getByText('settings.loadModelConfigFailed')).toBeInTheDocument();
+    expect(screen.queryByText('settings.noConfiguredModels')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'common.retry' }));
+    await waitFor(() => expect(mocks.providerMutate).toHaveBeenCalled());
+  });
+
+  it('shows loading instead of an empty configuration during the initial request', () => {
+    mocks.providers.splice(0);
+    mocks.providersLoading = true;
+    render(<ModelModalContent />);
+    expect(screen.getByText('common.loading')).toBeInTheDocument();
+    expect(screen.queryByText('settings.noConfiguredModels')).not.toBeInTheDocument();
   });
 
   it('shows explicit and automatic Vision and API mode states', () => {
@@ -887,5 +928,288 @@ describe('configured model list', () => {
         })
       );
     });
+  });
+
+  it('checks health of every configured model when clicking "check all health"', async () => {
+    mocks.checkProviderHealth.mockClear();
+    mocks.updateProvider.mockClear();
+    mocks.listProviders.mockClear();
+    mocks.messageSuccess.mockClear();
+    mocks.checkProviderHealth.mockResolvedValue({ elapsed_ms: 12, status: 'healthy' });
+    mocks.listProviders.mockResolvedValue([configuredProvider]);
+
+    render(<ModelModalContent />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'settings.checkAllHealth' }));
+
+    await waitFor(() => {
+      expect(mocks.checkProviderHealth).toHaveBeenCalledTimes(4);
+      expect(mocks.updateProvider).toHaveBeenCalledTimes(4);
+    });
+
+    expect(mocks.messageSuccess).toHaveBeenCalledWith('settings.healthCheckAllSummary');
+
+    expect(mocks.checkProviderHealth).toHaveBeenNthCalledWith(1, {
+      model: 'gpt-responses',
+      provider_id: 'provider-1',
+    });
+    expect(mocks.checkProviderHealth).toHaveBeenNthCalledWith(4, {
+      model: 'claude-direct',
+      provider_id: 'provider-1',
+    });
+
+    const written: Record<string, string> = {};
+    for (const [args] of mocks.updateProvider.mock.calls) {
+      for (const [model, health] of Object.entries(args.model_health ?? {})) {
+        if ((health as { last_check?: number })?.last_check !== undefined) {
+          written[model] = (health as { status: string }).status;
+        }
+      }
+    }
+    expect(written).toEqual({
+      'claude-direct': 'healthy',
+      'gpt-auto': 'healthy',
+      'gpt-chat': 'healthy',
+      'gpt-responses': 'healthy',
+    });
+  });
+
+  it('keeps checking remaining models when a single model is unhealthy', async () => {
+    mocks.checkProviderHealth.mockClear();
+    mocks.updateProvider.mockClear();
+    mocks.listProviders.mockClear();
+    mocks.messageSuccess.mockClear();
+    mocks.checkProviderHealth.mockImplementation(({ model }: { model: string }) =>
+      Promise.resolve(
+        model === 'gpt-chat'
+          ? { elapsed_ms: 5, message: 'boom', status: 'unhealthy' }
+          : { elapsed_ms: 12, status: 'healthy' }
+      )
+    );
+    mocks.listProviders.mockResolvedValue([configuredProvider]);
+
+    render(<ModelModalContent />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'settings.checkAllHealth' }));
+
+    await waitFor(() => {
+      expect(mocks.checkProviderHealth).toHaveBeenCalledTimes(4);
+      expect(mocks.updateProvider).toHaveBeenCalledTimes(4);
+    });
+
+    expect(mocks.messageSuccess).toHaveBeenCalledWith('settings.healthCheckAllSummary');
+
+    const written: Record<string, string> = {};
+    for (const [args] of mocks.updateProvider.mock.calls) {
+      for (const [model, health] of Object.entries(args.model_health ?? {})) {
+        if ((health as { last_check?: number })?.last_check !== undefined) {
+          written[model] = (health as { status: string }).status;
+        }
+      }
+    }
+    expect(written).toEqual({
+      'claude-direct': 'healthy',
+      'gpt-auto': 'healthy',
+      'gpt-chat': 'unhealthy',
+      'gpt-responses': 'healthy',
+    });
+  });
+
+  it('shows a success toast when checking a single model health', async () => {
+    mocks.checkProviderHealth.mockClear();
+    mocks.updateProvider.mockClear();
+    mocks.listProviders.mockClear();
+    mocks.arcoMessageSuccess.mockClear();
+    mocks.checkProviderHealth.mockResolvedValue({ elapsed_ms: 12, status: 'healthy' });
+    mocks.listProviders.mockResolvedValue([configuredProvider]);
+
+    render(<ModelModalContent />);
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'health' })[0]);
+
+    await waitFor(() => {
+      expect(mocks.arcoMessageSuccess).toHaveBeenCalled();
+    });
+    expect(mocks.checkProviderHealth).toHaveBeenCalledTimes(1);
+    expect(mocks.checkProviderHealth).toHaveBeenCalledWith({
+      model: 'gpt-responses',
+      provider_id: 'provider-1',
+    });
+  });
+
+  it('shows an error toast when a single model health check reports unhealthy', async () => {
+    mocks.checkProviderHealth.mockClear();
+    mocks.updateProvider.mockClear();
+    mocks.listProviders.mockClear();
+    mocks.arcoMessageError.mockClear();
+    mocks.checkProviderHealth.mockResolvedValue({ elapsed_ms: 5, message: 'boom', status: 'unhealthy' });
+    mocks.listProviders.mockResolvedValue([configuredProvider]);
+
+    render(<ModelModalContent />);
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'health' })[0]);
+
+    await waitFor(() => {
+      expect(mocks.arcoMessageError).toHaveBeenCalledWith(
+        expect.objectContaining({ content: expect.stringContaining('boom') })
+      );
+    });
+    expect(mocks.updateProvider).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: 'provider-1',
+        model_health: expect.objectContaining({
+          'gpt-responses': expect.objectContaining({ error: 'boom', status: 'unhealthy' }),
+        }),
+      })
+    );
+  });
+
+  it('marks a model unhealthy and shows an error toast when a single health check rejects', async () => {
+    mocks.checkProviderHealth.mockClear();
+    mocks.updateProvider.mockClear();
+    mocks.listProviders.mockClear();
+    mocks.arcoMessageError.mockClear();
+    mocks.checkProviderHealth.mockRejectedValue(new Error('network down'));
+    mocks.listProviders.mockResolvedValue([configuredProvider]);
+
+    render(<ModelModalContent />);
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'health' })[0]);
+
+    await waitFor(() => {
+      expect(mocks.updateProvider).toHaveBeenCalledTimes(1);
+    });
+    expect(mocks.arcoMessageError).toHaveBeenCalledWith(
+      expect.objectContaining({ content: expect.stringContaining('network down') })
+    );
+    expect(mocks.updateProvider).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: 'provider-1',
+        model_health: expect.objectContaining({
+          'gpt-responses': expect.objectContaining({ error: 'network down', status: 'unhealthy' }),
+        }),
+      })
+    );
+  });
+
+  it('shows a save-failed toast when persisting a health result fails', async () => {
+    mocks.checkProviderHealth.mockClear();
+    mocks.updateProvider.mockClear();
+    mocks.listProviders.mockClear();
+    mocks.arcoMessageError.mockClear();
+    mocks.checkProviderHealth.mockResolvedValue({ elapsed_ms: 12, status: 'healthy' });
+    mocks.listProviders.mockResolvedValue([configuredProvider]);
+    mocks.updateProvider.mockRejectedValue(new Error('save failed'));
+
+    render(<ModelModalContent />);
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'health' })[0]);
+
+    await waitFor(() => {
+      expect(mocks.arcoMessageError).toHaveBeenCalledWith(
+        expect.objectContaining({ content: 'settings.saveModelConfigFailed' })
+      );
+    });
+  });
+
+  it('shows an info message when no models are configured', async () => {
+    mocks.messageInfo.mockClear();
+    mocks.providers.splice(0, mocks.providers.length, { ...configuredProvider, models: [] });
+
+    render(<ModelModalContent />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'settings.checkAllHealth' }));
+
+    await waitFor(() => {
+      expect(mocks.messageInfo).toHaveBeenCalledWith('settings.noConfiguredModels');
+    });
+  });
+
+  it('skips the batch check when provider data is not loaded', async () => {
+    mocks.checkProviderHealth.mockClear();
+    mocks.providers = undefined as unknown as IProvider[];
+    try {
+      render(<ModelModalContent />);
+
+      fireEvent.click(screen.getByRole('button', { name: 'settings.checkAllHealth' }));
+
+      expect(mocks.checkProviderHealth).not.toHaveBeenCalled();
+    } finally {
+      mocks.providers = [configuredProvider];
+    }
+  });
+
+  it('ignores repeated clicks while a batch check is running', async () => {
+    mocks.checkProviderHealth.mockClear();
+    mocks.updateProvider.mockClear();
+    mocks.listProviders.mockClear();
+    mocks.checkProviderHealth.mockImplementation(() => new Promise(() => {}));
+
+    render(<ModelModalContent />);
+
+    const button = screen.getByRole('button', { name: 'settings.checkAllHealth' });
+    fireEvent.click(button);
+
+    await waitFor(() => {
+      expect(mocks.checkProviderHealth).toHaveBeenCalledTimes(1);
+    });
+
+    fireEvent.click(button);
+
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(mocks.checkProviderHealth).toHaveBeenCalledTimes(1);
+  });
+
+  it('skips the batch loop when a provider omits its models list', async () => {
+    mocks.messageInfo.mockClear();
+    mocks.providers.splice(0, mocks.providers.length, { ...configuredProvider, models: undefined });
+
+    render(<ModelModalContent />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'settings.checkAllHealth' }));
+
+    await waitFor(() => {
+      expect(mocks.messageInfo).toHaveBeenCalledWith('settings.noConfiguredModels');
+    });
+  });
+
+  it('handles a failing batch check without per-model error toasts', async () => {
+    mocks.checkProviderHealth.mockClear();
+    mocks.updateProvider.mockClear();
+    mocks.listProviders.mockClear();
+    mocks.arcoMessageError.mockClear();
+    mocks.checkProviderHealth.mockRejectedValue(new Error('network down'));
+    mocks.listProviders.mockResolvedValue([configuredProvider]);
+
+    render(<ModelModalContent />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'settings.checkAllHealth' }));
+
+    await waitFor(() => {
+      expect(mocks.updateProvider).toHaveBeenCalledTimes(4);
+    });
+    // Batch mode suppresses per-model toasts and only reports the summary.
+    expect(mocks.arcoMessageError).not.toHaveBeenCalled();
+    expect(mocks.messageSuccess).toHaveBeenCalledWith('settings.healthCheckAllSummary');
+  });
+
+  it('handles a save failure during batch check without per-model error toasts', async () => {
+    mocks.checkProviderHealth.mockClear();
+    mocks.updateProvider.mockClear();
+    mocks.listProviders.mockClear();
+    mocks.arcoMessageError.mockClear();
+    mocks.checkProviderHealth.mockResolvedValue({ elapsed_ms: 12, status: 'healthy' });
+    mocks.listProviders.mockResolvedValue([configuredProvider]);
+    mocks.updateProvider.mockRejectedValue(new Error('save failed'));
+
+    render(<ModelModalContent />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'settings.checkAllHealth' }));
+
+    await waitFor(() => {
+      expect(mocks.checkProviderHealth).toHaveBeenCalledTimes(4);
+    });
+    expect(mocks.arcoMessageError).not.toHaveBeenCalled();
+    expect(mocks.messageSuccess).toHaveBeenCalledWith('settings.healthCheckAllSummary');
   });
 });

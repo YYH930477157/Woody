@@ -9,7 +9,11 @@ import { ipcBridge } from '@/common';
 import useModeModeList from '@renderer/hooks/agent/useModeModeList';
 import { getProviderLogo } from '@/renderer/utils/model/modelPlatforms';
 import { ProviderLogo } from '@/renderer/components/agent/ThemedLogo';
-import { mergeReportedReasoningCapabilities } from '@/common/utils/modelCapabilities';
+import {
+  isValidContextLimit,
+  mergeReportedReasoningCapabilities,
+  normalizeContextLimit,
+} from '@/common/utils/modelCapabilities';
 
 const EditModeModal = ModalHOC<{ data?: IProvider; onChange(data: IProvider): void }>(
   ({ modalProps, modalCtrl, ...props }) => {
@@ -148,9 +152,11 @@ const EditModeModal = ModalHOC<{ data?: IProvider; onChange(data: IProvider): vo
         onOk={async () => {
           try {
             const values = await form.validate();
+            const contextLimit = normalizeContextLimit(values.context_limit);
             const updatedProvider: IProvider & Pick<UpdateProviderRequest, 'reported_reasoning_capabilities'> = {
               ...data,
               ...values,
+              context_limit: contextLimit ?? data?.context_limit,
               // Ensure models is always an array
               models: Array.isArray(values.model) ? values.model : [values.model],
               reported_reasoning_capabilities: modelListState.data?.reported_reasoning_capabilities,
@@ -307,6 +313,24 @@ const EditModeModal = ModalHOC<{ data?: IProvider; onChange(data: IProvider): vo
               extra={t('settings.bedrock.profileHint')}
             >
               <Input placeholder='default' />
+            </Form.Item>
+
+            {/* 上下文窗口（可选）/ Context window (optional)
+                The backend sizes its automatic context compaction from this
+                value; without it a small-window model keeps getting asked for
+                more history than it accepts. */}
+            <Form.Item
+              label={t('settings.contextLimit')}
+              field={'context_limit'}
+              extra={<span className='text-11px text-t-secondary'>{t('settings.contextLimitEditTip')}</span>}
+              rules={[
+                {
+                  validator: (value, callback) =>
+                    isValidContextLimit(value) ? callback() : callback(t('settings.contextLimitInvalid')),
+                },
+              ]}
+            >
+              <Input type='number' placeholder='128000' allowClear />
             </Form.Item>
 
             {/* Model Selection */}

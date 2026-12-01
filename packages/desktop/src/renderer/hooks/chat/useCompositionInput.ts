@@ -1,4 +1,13 @@
-import { useRef, useState } from 'react';
+import { configService } from '@/common/config/configService';
+import { useEffect, useRef, useState } from 'react';
+
+// Touch-first devices (phones, tablets) have no practical Shift+Enter on the
+// on-screen keyboard, so Enter must insert a newline there; the send button sends.
+// Viewport width is deliberately not used: narrow desktop windows keep Enter-to-send.
+const isTouchPrimaryInput = (): boolean =>
+  typeof window !== 'undefined' &&
+  typeof window.matchMedia === 'function' &&
+  window.matchMedia('(hover: none) and (pointer: coarse)').matches;
 
 /**
  * 共享的输入法合成事件处理hook
@@ -7,6 +16,14 @@ import { useRef, useState } from 'react';
 export const useCompositionInput = () => {
   const isComposing = useRef(false);
   const [isComposingState, setIsComposingState] = useState(false);
+  const sendKeyModifierRef = useRef(configService.get('input.sendKey') === 'modifier');
+
+  useEffect(() => {
+    sendKeyModifierRef.current = configService.get('input.sendKey') === 'modifier';
+    return configService.subscribe('input.sendKey', (value) => {
+      sendKeyModifierRef.current = value === 'modifier';
+    });
+  }, []);
 
   const compositionHandlers = {
     onCompositionStartCapture: () => {
@@ -19,11 +36,22 @@ export const useCompositionInput = () => {
     },
   };
 
-  const createKeyDownHandler = (onEnterPress: () => void, onKeyDownIntercept?: (e: React.KeyboardEvent) => boolean) => {
+  const createKeyDownHandler = (
+    onEnterPress: () => void,
+    onKeyDownIntercept?: (e: React.KeyboardEvent) => boolean,
+    sendKeyModifier?: boolean
+  ) => {
     return (e: React.KeyboardEvent) => {
-      if (isComposing.current) return;
+      // Safari can dispatch compositionend before the keydown that confirms
+      // the IME candidate, so the ref may already be false at this point.
+      if (isComposing.current || e.nativeEvent?.isComposing || e.nativeEvent?.keyCode === 229) return;
       if (onKeyDownIntercept?.(e)) return;
-      if (e.key === 'Enter' && !e.shiftKey) {
+      if (e.key !== 'Enter' || e.shiftKey) return;
+      if (isTouchPrimaryInput()) return;
+
+      const hasModifier = Boolean(e.metaKey || e.ctrlKey);
+      const useModifier = sendKeyModifier ?? sendKeyModifierRef.current;
+      if (useModifier ? hasModifier : !hasModifier) {
         e.preventDefault();
         onEnterPress();
       }

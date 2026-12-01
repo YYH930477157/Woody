@@ -23,11 +23,13 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { initMainAdapterWithWindow } from './common/adapter/main';
 import { ipcBridge } from './common';
+import { bridge } from './common/platform/bridge';
 import { initializeProcess } from './process';
 import { startBackendOrExit } from './process/startup/backendStartup';
 import { assertStartupArchitectureCompatible } from './process/startup/architectureCompatibility';
 import { classifyBackendStartupFailure } from './process/startup/backendStartupFailure';
 import { installQuitCleanup } from './process/startup/quitCleanup';
+import { flushPersistedWrites } from './process/utils/persistOnQuit';
 import { waitForWorkspaceDecision } from './process/startup/workspaceCloseConfirmation';
 import { shouldRegisterBackendStartup } from './process/startup/singleInstanceGating';
 import { ProcessConfig } from './process/utils/initStorage';
@@ -76,6 +78,7 @@ import {
   refreshTrayMenu,
   setCloseToTrayEnabled,
   setIsQuitting,
+  shouldShowMainWindowOnReady,
 } from './process/utils/tray';
 import { readCloseToTraySetting } from './process/utils/closeToTraySetting';
 // @ts-expect-error - electron-squirrel-startup doesn't have types
@@ -515,7 +518,7 @@ const createWindow = ({ showOnReady = true }: { showOnReady?: boolean } = {}): v
   // combined with 'did-finish-load' as belt-and-suspenders approach.
   if (showOnReady) {
     const showWindow = () => {
-      if (!mainWindow.isDestroyed() && !mainWindow.isVisible()) {
+      if (!mainWindow.isDestroyed() && shouldShowMainWindowOnReady(mainWindow.isVisible(), mainWindow.isMinimized())) {
         console.log('[Woody] Showing main window');
         mainWindow.show();
         mainWindow.focus();
@@ -617,7 +620,7 @@ const createWindow = ({ showOnReady = true }: { showOnReady?: boolean } = {}): v
     if (action.kind === 'relaunch') {
       console.warn(`[Woody] renderer cannot be recovered in-place (reason=${details.reason}); relaunching app`);
       app.relaunch();
-      app.exit(0);
+      app.quit();
       return;
     }
 
@@ -817,12 +820,17 @@ const handleAppReady = async (): Promise<void> => {
     try {
       const { startCdpBridge } = await import('./process/resources/builtinMcp/cdpBridge');
       const { setCdpBridgeHandle } = await import('./process/utils/cdpBridgeRegistry');
-      const bridge = await startCdpBridge({
+      const cdpBridge = await startCdpBridge({
         // The browser MCP's saved-login tools; loaded on first use, after the app is ready.
         savedLogin: async (action) =>
           (await import('./process/services/websitePasswords/runtime')).savedLoginForAgent(action),
+        requestBrowserPanelOpen: () =>
+          bridge.emit('preview.open', {
+            content: 'about:blank',
+            content_type: 'browser',
+          }),
       });
-      setCdpBridgeHandle(bridge);
+      setCdpBridgeHandle(cdpBridge);
       /**
        * 回填真实端口，让设置页显示的是「连得上的地址」。
        * 以前这里显示的是 9230 段那个预留号，而通道走 listen(0) —— 用户照着复制的
@@ -832,12 +840,12 @@ const handleAppReady = async (): Promise<void> => {
        * display the reserved 9230-range number while the bridge listened on listen(0), so
        * any MCP config the user copied from there could never connect.
        */
-      setActiveCdpPort(bridge.port);
-      process.env.AIONUI_CDP_ACTIVE_PORT = String(bridge.port);
-      process.env.AIONUI_CDP_BRIDGE_TOKEN = bridge.token;
-      console.log(`[CDP] Single-target bridge listening on 127.0.0.1:${bridge.port} (token required)`);
+      setActiveCdpPort(cdpBridge.port);
+      process.env.AIONUI_CDP_ACTIVE_PORT = String(cdpBridge.port);
+      process.env.AIONUI_CDP_BRIDGE_TOKEN = cdpBridge.token;
+      console.log(`[CDP] Single-target bridge listening on 127.0.0.1:${cdpBridge.port} (token required)`);
       app.once('will-quit', () => {
-        void bridge.close();
+        void cdpBridge.close();
         setCdpBridgeHandle(null);
         setActiveCdpPort(null);
       });
@@ -1283,6 +1291,7 @@ installQuitCleanup({
   },
   // Stop aioncore subprocess — backend shutdown kills all agent children
   // transitively (no separate frontend workerTaskManager remains).
+  flushPendingWrites: flushPersistedWrites,
   stopBackend: async () => {
     const { closeTerminalRuntime } = await import('./process/services/terminal/runtime');
     const { closeCmakeRuntime } = await import('./process/services/cmake/runtime');
