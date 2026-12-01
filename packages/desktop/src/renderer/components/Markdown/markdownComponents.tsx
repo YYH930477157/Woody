@@ -20,6 +20,9 @@ import remarkMath from 'remark-math';
  */
 export const MARKDOWN_REMARK_PLUGINS = [remarkGfm, remarkMath, remarkBreaks];
 
+/** Windows drive letters, which URL parsing reads as the protocol of `C:/path`. */
+const DRIVE_LETTER_PROTOCOLS = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
+
 /**
  * Rehype pipeline for surfaces that render raw HTML embedded in semi-trusted
  * document content (the file preview panel reads arbitrary local/agent-authored
@@ -43,12 +46,13 @@ export const SANITIZED_HTML_REHYPE_PLUGINS: ReactMarkdownOptions['rehypePlugins'
       ...defaultSchema,
       protocols: {
         ...defaultSchema.protocols,
-        src: [...(defaultSchema.protocols?.src || []), 'data', 'file'],
+        // Local images (E:/shot.png) render through LocalImageView, so keep drive-letter sources.
+        src: [...(defaultSchema.protocols?.src || []), 'data', 'file', ...DRIVE_LETTER_PROTOCOLS],
         href: [
           ...(defaultSchema.protocols?.href || []),
           'file',
           // Allow Windows drive letter paths (e.g. C:/path) parsed as protocols
-          ...'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ'.split(''),
+          ...DRIVE_LETTER_PROTOCOLS,
         ],
       },
     },
@@ -56,13 +60,46 @@ export const SANITIZED_HTML_REHYPE_PLUGINS: ReactMarkdownOptions['rehypePlugins'
   rehypeKatex,
 ];
 
+type HastChild = { type: string; value?: string; children?: HastChild[] };
+
+const KBD_OPEN = /^<kbd>$/i;
+const KBD_CLOSE = /^<\/kbd>$/i;
+const isRawTag = (node: HastChild | undefined, tag: RegExp): boolean =>
+  node?.type === 'raw' && typeof node.value === 'string' && tag.test(node.value.trim());
+
+function liftKbd(node: HastChild): void {
+  if (!node.children) return;
+  const next: HastChild[] = [];
+  for (let index = 0; index < node.children.length; index++) {
+    const child = node.children[index];
+    if (isRawTag(child, KBD_OPEN)) {
+      const close = node.children.findIndex((candidate, at) => at > index && isRawTag(candidate, KBD_CLOSE));
+      const inner = close === -1 ? [] : node.children.slice(index + 1, close);
+      if (close !== -1 && inner.every((item) => item.type === 'text')) {
+        next.push({ type: 'element', tagName: 'kbd', properties: {}, children: inner } as HastChild);
+        index = close;
+        continue;
+      }
+    }
+    liftKbd(child);
+    next.push(child);
+  }
+  node.children = next;
+}
+
 /**
- * Default rehype pipeline for chat and standard markdown surfaces.
- * Uses rehype-raw with sanitized HTML tags (rehypeSanitize) followed by KaTeX.
- * This allows benign tags like `<kbd>` while stripping dangerous
- * markup (`<script>`, `<iframe>`, inline event handlers, etc.).
+ * Turns `<kbd>Ctrl</kbd>` written in chat into a real key element, and nothing
+ * else: every other raw HTML (`Vec<String>`, `<your-api-key>`) stays literal text,
+ * as react-markdown shows raw HTML when no HTML parser runs.
  */
-export const DEFAULT_REHYPE_PLUGINS = SANITIZED_HTML_REHYPE_PLUGINS;
+export const rehypeKbdOnly = () => (tree: HastChild) => liftKbd(tree);
+
+/**
+ * Default rehype pipeline for chat and standard markdown surfaces: model replies
+ * are not parsed as HTML (angle-bracket text must survive), only `<kbd>` pairs
+ * become elements, then KaTeX.
+ */
+export const DEFAULT_REHYPE_PLUGINS: ReactMarkdownOptions['rehypePlugins'] = [rehypeKbdOnly, rehypeKatex];
 
 /** Table override shared by the chat and preview renderers: horizontal scroll + collapsed borders. */
 export const MarkdownTable = ({ node: _node, ...rest }: Record<string, unknown>) => (

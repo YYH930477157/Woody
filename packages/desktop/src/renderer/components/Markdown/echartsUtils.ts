@@ -56,42 +56,30 @@ export const isEChartsOptionObject = (obj: unknown): obj is Record<string, unkno
 };
 
 /**
- * Safely parses ECharts configuration string using JSON5 (with fallback).
+ * Parses an ECharts configuration as data (JSON5), never as code.
+ *
+ * The text comes from model replies, which can carry prompt-injected content, so
+ * it is never evaluated: an option that only parses as JavaScript (for example
+ * one with formatter functions) is not rendered, and the block shows its source.
  */
 export const parseEChartsOption = (code: string): Record<string, unknown> | null => {
   if (!code || typeof code !== 'string') return null;
 
   const cleaned = stripEChartsAssignment(code);
+  const candidates = [cleaned];
+  // Text around the object (a stray sentence, a trailing call) is tolerated by
+  // retrying with the outermost object literal alone.
+  const firstBrace = cleaned.indexOf('{');
+  const lastBrace = cleaned.lastIndexOf('}');
+  if (firstBrace !== -1 && lastBrace > firstBrace) candidates.push(cleaned.slice(firstBrace, lastBrace + 1));
 
-  try {
-    const parsed = JSON5.parse(cleaned);
-    if (isEChartsOptionObject(parsed)) {
-      return parsed;
-    }
-  } catch {
-    // If strict JSON5 fails, try to extract first object literal or evaluate safely
+  for (const candidate of candidates) {
     try {
-      const firstBrace = cleaned.indexOf('{');
-      const lastBrace = cleaned.lastIndexOf('}');
-      if (firstBrace !== -1 && lastBrace !== -1 && lastBrace > firstBrace) {
-        const objectSubstring = cleaned.slice(firstBrace, lastBrace + 1);
-        try {
-          const parsedSub = JSON5.parse(objectSubstring);
-          if (isEChartsOptionObject(parsedSub)) {
-            return parsedSub;
-          }
-        } catch {
-          const fn = new Function(`"use strict"; return (${objectSubstring});`);
-          const evaluated = fn();
-          if (isEChartsOptionObject(evaluated)) {
-            return evaluated;
-          }
-        }
-      }
+      const parsed: unknown = JSON5.parse(candidate);
+      if (isEChartsOptionObject(parsed)) return parsed;
     } catch {
-      return null;
+      // Not data; try the next candidate.
     }
   }
-
   return null;
 };

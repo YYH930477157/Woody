@@ -205,4 +205,15 @@ describe('MarkdownView local file links', () => {
     expect(image).toHaveAttribute('src', 'https://example.com/generated.png');
     expect(image).toHaveAttribute('alt', '');
   });
+
+  it('shows a local Windows image from a chat reply', () => {
+    const { container } = render(<MarkdownView>{'![screenshot](E:/work/out/shot.png)'}</MarkdownView>);
+    expect(container.querySelector('img')).toHaveAttribute('src', 'E:/work/out/shot.png');
+  });
+
+  it('keeps angle-bracket text in a chat reply and renders kbd keys', () => {
+    const { container } = render(<MarkdownView>{'returns Vec<String>; press <kbd>Ctrl</kbd>'}</MarkdownView>);
+    expect(container.textContent).toContain('returns Vec<String>;');
+    expect(container.querySelector('kbd')?.textContent).toBe('Ctrl');
+  });
 });

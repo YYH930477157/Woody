@@ -84,6 +84,21 @@ describe('parseEChartsOption', () => {
     expect(parsed?.series).toHaveLength(1);
   });
 
+  it('never runs option text as code, even when it only parses as JavaScript', () => {
+    const marker = vi.fn();
+    (globalThis as Record<string, unknown>).__echartsProbe = marker;
+    const option = parseEChartsOption('{ series: [], x: (() => { globalThis.__echartsProbe(); return 1; })() }');
+    delete (globalThis as Record<string, unknown>).__echartsProbe;
+    expect(option).toBeNull();
+    expect(marker).not.toHaveBeenCalled();
+  });
+
+  it('reads the object out of surrounding text without evaluating it', () => {
+    expect(parseEChartsOption('Here is the chart: { series: [{ type: "bar" }] } enjoy')).toEqual({
+      series: [{ type: 'bar' }],
+    });
+  });
+
   it('returns null for non-chart json', () => {
     const code = '{"name": "test", "version": "1.0.0"}';
     const parsed = parseEChartsOption(code);

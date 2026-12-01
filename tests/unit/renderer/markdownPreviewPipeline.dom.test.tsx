@@ -91,6 +91,31 @@ describe('preview markdown pipeline — raw HTML sanitization', () => {
     expect(chatKbds[1].textContent).toBe('K');
   });
 
+  it('keeps angle-bracket text in chat replies instead of parsing it as HTML', () => {
+    const { container } = render(
+      <ReactMarkdown remarkPlugins={MARKDOWN_REMARK_PLUGINS} rehypePlugins={DEFAULT_REHYPE_PLUGINS}>
+        {'returns Vec<String> here; set <your-api-key> first; <b>not bold</b>'}
+      </ReactMarkdown>
+    );
+    expect(container.textContent).toContain('returns Vec<String> here');
+    expect(container.textContent).toContain('set <your-api-key> first');
+    expect(container.querySelector('b')).toBeNull();
+  });
+
+  it('lets a Windows drive path through sanitize as an image source', () => {
+    // The surfaces pass their own urlTransform for local paths; isolate the sanitize step.
+    const { container } = render(
+      <ReactMarkdown
+        remarkPlugins={MARKDOWN_REMARK_PLUGINS}
+        rehypePlugins={SANITIZED_HTML_REHYPE_PLUGINS}
+        urlTransform={(url) => url}
+      >
+        {'![shot](E:/work/out/shot.png)'}
+      </ReactMarkdown>
+    );
+    expect(container.querySelector('img')?.getAttribute('src')).toBe('E:/work/out/shot.png');
+  });
+
   it('preserves language-* class on code fences for highlighting', () => {
     const c = renderPreviewMarkdown('```ts\nconst a = 1;\n```');
     expect(c.querySelector('code')?.className).toContain('language-ts');
