@@ -170,6 +170,9 @@ describe('TeamPage cron job manager', () => {
     vi.mocked(ipcBridge.cron.removeJob.invoke).mockResolvedValue(undefined);
     vi.mocked(ipcBridge.team.removeAgent.invoke).mockResolvedValue(undefined);
     localStorage.clear();
+    // The member header lives in the member chat view, not in the default overview.
+    localStorage.setItem('team-view-mode-team-1', 'single');
+    localStorage.setItem('team-active-slot-team-1', 'member-slot');
   });
 
   it('renders CronJobManager in the team member header when the member conversation has a cron job', async () => {

@@ -183,6 +183,9 @@ async function runAdvance(team_id: string, force: boolean): Promise<LeadOnboardi
       learning = [...(current().learning[team_id] ?? record.experts.map((expert) => expert.slot_id))];
     }
     if (learning.length && !force) return 'waiting';
+    if (force) {
+      await ipcBridge.team.releaseOnboardingBarrier?.invoke({ team_id }).catch((): void => undefined);
+    }
 
     const slot_id = await currentLeadSlot(record);
     const ack = await ipcBridge.team.sendMessageToAgent.invoke({

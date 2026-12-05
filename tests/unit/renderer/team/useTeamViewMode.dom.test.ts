@@ -20,3 +20,14 @@ test('persists board selection', () => {
   act(() => result.current[1]('board'));
   expect(localStorage.getItem('team-view-mode-t1')).toBe('board');
 });
+
+test('opens the overview by default', () => {
+  const { result } = renderHook(() => useTeamViewMode('t1'));
+  expect(result.current[0]).toBe('overview');
+});
+
+test('maps the removed side-by-side view to the overview', () => {
+  localStorage.setItem('team-view-mode-t1', 'parallel');
+  const { result } = renderHook(() => useTeamViewMode('t1'));
+  expect(result.current[0]).toBe('overview');
+});

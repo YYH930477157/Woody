@@ -1,5 +1,6 @@
 import type { SpeechToTextConfig } from '@/common/types/provider/speech';
 import type { IMcpServer, TProviderWithModel } from '@/common/config/storage';
+import type { TeamGuardrails } from '@/common/types/team/governance';
 
 export type GoogleClientSetting = {
   proxy?: string;
@@ -29,6 +30,11 @@ export type ClientBusinessSettingMap = {
    * distinct from any number the user could enter.
    */
   'preview.textSizeLimitMb': number | undefined;
+  /**
+   * Settings → Team: the guardrails every new team starts with. `undefined` means the
+   * user never saved any, so the built-in `DEFAULT_EXPERT_GUARDRAILS` apply.
+   */
+  'team.defaults': TeamGuardrails | undefined;
 };
 
 export type ClientBusinessSettingKey = keyof ClientBusinessSettingMap;

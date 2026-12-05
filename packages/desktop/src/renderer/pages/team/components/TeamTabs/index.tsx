@@ -1,8 +1,8 @@
-import { Dropdown, Menu } from '@arco-design/web-react';
+import { Dropdown, Menu, Tooltip } from '@arco-design/web-react';
 import { DndContext, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
 import { SortableContext, horizontalListSortingStrategy, useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { CloseSmall, Drag, Edit, Plus } from '@icon-park/react';
+import { CloseSmall, Drag, Edit, Plus, Shield } from '@icon-park/react';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TeammateStatus } from '@/common/types/team/teamTypes';
@@ -30,6 +30,8 @@ type TeamTabViewProps = {
   color: string;
   /** Number of pending permission confirmations for this agent */
   pendingCount?: number;
+  /** Active governance / guardrail alert level on this member slot. */
+  governanceAlert?: 'warning' | 'tripped';
   /** A drag is in progress somewhere in the bar: freeze hover affordances so pills don't reflow mid-drag. */
   dragActive: boolean;
   onSwitch: (slot_id: string) => void;
@@ -50,6 +52,7 @@ const TeamTabView: React.FC<TeamTabViewProps> = ({
   warmupFailed = false,
   color,
   pendingCount = 0,
+  governanceAlert,
   dragActive,
   onSwitch,
   onRename,
@@ -181,6 +184,25 @@ const TeamTabView: React.FC<TeamTabViewProps> = ({
               ‼️
             </span>
           )}
+          {governanceAlert && (
+            <Tooltip
+              content={
+                governanceAlert === 'tripped'
+                  ? t('team.governance.capsuleAlertTripped')
+                  : t('team.governance.capsuleAlertWarning')
+              }
+            >
+              <span
+                data-testid={`team-tab-governance-${slot_id}`}
+                data-level={governanceAlert}
+                className={`shrink-0 inline-flex items-center ${
+                  governanceAlert === 'tripped' ? 'text-danger-6' : 'text-warning'
+                }`}
+              >
+                <Shield theme='outline' size='12' fill='currentColor' />
+              </span>
+            </Tooltip>
+          )}
           <TeamAgentIdentity
             assistant_name={assistant_name}
             assistant_backend={assistant_backend}
@@ -249,13 +271,21 @@ type TeamTabsProps = {
   warmingUp?: boolean;
   /** warmup 失败的成员 slot：胶囊头像标红提示，引导用户移除/换模型自救。 */
   failedSlotIds?: Set<string>;
+  /** Active governance / guardrail alert level per member slot. */
+  governanceAlertBySlot?: ReadonlyMap<string, 'warning' | 'tripped'>;
 };
 
 /**
  * Tab bar for team mode showing assistant tabs with status badges.
  * Supports scroll overflow with fade indicators.
  */
-const TeamTabs: React.FC<TeamTabsProps> = ({ onTabClick, pendingCounts, warmingUp = false, failedSlotIds }) => {
+const TeamTabs: React.FC<TeamTabsProps> = ({
+  onTabClick,
+  pendingCounts,
+  warmingUp = false,
+  failedSlotIds,
+  governanceAlertBySlot,
+}) => {
   const { t } = useTranslation();
   const {
     assistants,
@@ -384,6 +414,7 @@ const TeamTabs: React.FC<TeamTabsProps> = ({ onTabClick, pendingCounts, warmingU
                     warmupFailed={failedSlotIds?.has(assistant.slot_id) ?? false}
                     color={colorOf(assistant.slot_id)}
                     pendingCount={pendingCounts?.get(assistant.slot_id) ?? 0}
+                    governanceAlert={governanceAlertBySlot?.get(assistant.slot_id)}
                     dragActive={dragActive}
                     onSwitch={(slot_id) => {
                       switchTab(slot_id);

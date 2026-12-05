@@ -30,6 +30,7 @@ const ModeSettings = React.lazy(() => import('@renderer/pages/settings/ModeSetti
 const SystemSettings = React.lazy(() => import('@renderer/pages/settings/SystemSettings'));
 const WebuiSettings = React.lazy(() => import('@renderer/pages/settings/WebuiSettings'));
 const PetSettings = React.lazy(() => import('@renderer/pages/settings/PetSettings'));
+const TeamSettings = React.lazy(() => import('@renderer/pages/team/WorkflowPresets/Governance/TeamSettings'));
 const ArchivedSettings = React.lazy(() => import('@renderer/pages/settings/ArchivedSettings'));
 const ExtensionSettingsPage = React.lazy(() => import('@renderer/pages/settings/ExtensionSettingsPage'));
 const LoginPage = React.lazy(() => import('@renderer/pages/login'));
@@ -125,6 +126,7 @@ const PanelRoute: React.FC<{ layout: React.ReactElement }> = ({ layout }) => {
             <Route path='/settings/skills/import-history' element={withRouteFallback(SkillsSettings)} />
             <Route path='/settings/skills/detail/:skillName' element={withRouteFallback(SkillDetailPage)} />
             <Route path='/settings/tools' element={withRouteFallback(ToolsSettings)} />
+            <Route path='/settings/team' element={withRouteFallback(TeamSettings)} />
             {/* Legacy routes — the previous combined "Capabilities" page is now two pages. */}
             <Route path='/settings/capabilities' element={<CapabilitiesRedirect />} />
             <Route

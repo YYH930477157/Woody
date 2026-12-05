@@ -208,4 +208,70 @@ describe('ipcBridge team adapter', () => {
 
     expect(httpBridgeMocks.calls.at(-1)?.body).toMatchObject({ name: 'Alpha', member_extras });
   });
+
+  it('team.create includes guardrails when provided and governance routes target canonical endpoints', async () => {
+    const { team } = await import('@/common/adapter/ipcBridge');
+    const guardrails = { enforce_write_scope: true, max_steps_per_turn: 40, ping_pong_watchdog: false };
+
+    await team.create.invoke({
+      user_id: 'user-1',
+      name: 'Experts',
+      workspace: '/tmp/ws',
+      workspace_mode: 'shared',
+      agents: [
+        {
+          role: 'leader',
+          assistant_name: 'Dispatcher',
+          assistant_id: 'assistant-lead',
+          model: 'm',
+          write_policy: { mode: 'readonly', auxiliary_writable_paths: ['.woody/business.md'] },
+        },
+      ],
+      guardrails,
+    });
+
+    expect(httpBridgeMocks.calls.at(-1)?.body).toMatchObject({
+      name: 'Experts',
+      guardrails,
+      agents: [{ name: 'Dispatcher', write_policy: { mode: 'readonly' } }],
+    });
+
+    await team.updateGuardrails.invoke({ team_id: 'team-1', guardrails: { max_steps_per_turn: 60 } });
+    expect(httpBridgeMocks.calls.at(-1)).toEqual({
+      method: 'PATCH',
+      path: '/api/teams/team-1/guardrails',
+      body: { max_steps_per_turn: 60 },
+    });
+
+    await team.grantSharedWrite.invoke({
+      team_id: 'team-1',
+      slot_id: 'slot-alarm',
+      paths: ['src/task_table.c'],
+      task_id: 'tk-1',
+    });
+    expect(httpBridgeMocks.calls.at(-1)).toEqual({
+      method: 'POST',
+      path: '/api/teams/team-1/agents/slot-alarm/write-grants',
+      body: { paths: ['src/task_table.c'], task_id: 'tk-1' },
+    });
+  });
+
+  it('exposes Phase 3 batch list and onboarding barrier release routes', async () => {
+    const { team } = await import('@/common/adapter/ipcBridge');
+    httpBridgeMocks.setNextResponse({ batches: [] });
+
+    await team.listBatches.invoke({ team_id: 'team-1' });
+    expect(httpBridgeMocks.calls.at(-1)).toEqual({
+      method: 'GET',
+      path: '/api/teams/team-1/batches',
+      body: undefined,
+    });
+
+    await team.releaseOnboardingBarrier.invoke({ team_id: 'team-1', reason: 'manual_skip' });
+    expect(httpBridgeMocks.calls.at(-1)).toEqual({
+      method: 'POST',
+      path: '/api/teams/team-1/onboarding/release',
+      body: { reason: 'manual_skip' },
+    });
+  });
 });

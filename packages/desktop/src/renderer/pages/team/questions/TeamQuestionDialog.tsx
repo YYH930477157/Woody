@@ -26,19 +26,29 @@ const QuestionBlock: React.FC<{
   draft: QuestionDraft;
   disabled: boolean;
   instant: boolean;
+  /** Requirements this question confirms (only on the last question of a confirmation). */
+  confirms?: string[];
   onPick: (label: string) => void;
   onPickMany: (labels: string[]) => void;
   onCustom: (text: string) => void;
   onSubmitShortcut: () => void;
-}> = ({ prompt, index, draft, disabled, instant, onPick, onPickMany, onCustom, onSubmitShortcut }) => {
+}> = ({ prompt, index, draft, disabled, instant, confirms, onPick, onPickMany, onCustom, onSubmitShortcut }) => {
   const { t } = useTranslation();
   return (
     <div className={own.questionBlock} data-testid={`team-question-item-${index}`}>
       <div className='flex items-center gap-6px mb-4px'>
         {prompt.header ? <Tag size='small'>{prompt.header}</Tag> : null}
+        {confirms?.length ? (
+          <Tag size='small' color='green' data-testid='team-question-confirms'>
+            {t('team.question.confirmTag', { keys: confirms.join(', ') })}
+          </Tag>
+        ) : null}
         {prompt.multiple ? <span className='text-12px text-t-secondary'>{t('team.question.multipleHint')}</span> : null}
       </div>
       <div className={own.question}>{prompt.question}</div>
+      {confirms?.length ? (
+        <div className='mb-4px text-12px text-t-secondary'>{t('team.question.confirmHint')}</div>
+      ) : null}
       {prompt.options.length > 0 &&
         (prompt.multiple ? (
           <Checkbox.Group
@@ -164,6 +174,7 @@ const QuestionDialogBody: React.FC<{ context: TeamQuestionContextValue; shown: I
             draft={drafts[index]}
             disabled={sending}
             instant={instant}
+            confirms={index === shown.questions.length - 1 ? shown.confirm_requirements : undefined}
             onPick={(label) => {
               const next = update(index, (draft) => togglePick(prompt, draft, label));
               setDrafts(next);

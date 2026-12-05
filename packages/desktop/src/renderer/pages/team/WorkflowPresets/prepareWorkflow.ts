@@ -5,6 +5,7 @@ import type {
   AssistantDetail,
   CreateAssistantRequest,
 } from '@/common/types/agent/assistantTypes';
+import type { TeamMemberWritePolicy } from '@/common/types/team/governance';
 import { resolveDefaultTeamAgentModel } from '../components/teamCreateModelResolver';
 import type { TeamAssistantOption } from '../components/assistantSelectUtils';
 import { resolveCodebaseMemoryAccess, type CodebaseMemoryAccess } from './codebaseMemoryAccess';
@@ -23,9 +24,10 @@ type RoleSettings = Pick<CreateAssistantRequest, 'enabled_skills' | 'disabled_bu
 
 /**
  * A role of a team made from a template: its name in the team, the rules appended to the
- * base assistant's, and skills this role has on top of the base assistant's.
+ * base assistant's, skills this role has on top of the base assistant's, and an optional
+ * file write-scope policy enforced by AionCore `TeamWriteGuard`.
  */
-export type RoleSpec = { name: string; rules: string; skills?: string[] };
+export type RoleSpec = { name: string; rules: string; skills?: string[]; writePolicy?: TeamMemberWritePolicy };
 
 /** A fixed setting keeps its value; an auto one takes the last-used value, or stays auto without one. */
 function fixedScalar(setting: AssistantDefaultScalar, last: string | undefined): AssistantDefaultScalar {
@@ -121,6 +123,7 @@ export async function prepareRoles(params: {
         assistant_name: role.name,
         assistant_id: assistant.id,
         model,
+        ...(role.writePolicy ? { write_policy: role.writePolicy } : {}),
       });
     }
     /* eslint-enable no-await-in-loop */

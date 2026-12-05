@@ -13,6 +13,7 @@ import {
   Key,
   Lightning,
   LinkCloud,
+  Peoples,
   Puzzle,
   Speed,
   System,
@@ -31,6 +32,7 @@ export const BUILTIN_TAB_IDS = [
   'model',
   'skills',
   'tools',
+  'team',
   'appearance',
   'website-passwords',
   'webui',
@@ -106,6 +108,7 @@ const SettingsSider: React.FC<{ collapsed?: boolean; tooltipEnabled?: boolean }>
         icon: <Toolkit />,
         path: 'tools',
       },
+      team: { id: 'team', label: t('settings.team'), icon: <Peoples />, path: 'team' },
       appearance: { id: 'appearance', label: t('settings.appearancePanel'), icon: <Computer />, path: 'appearance' },
       'website-passwords': {
         id: 'website-passwords',

@@ -29,13 +29,32 @@ describe('module expert team roles', () => {
   it('gives the dispatcher the routing table, the confirmation step and the dispatch order', () => {
     const [dispatcher] = buildExpertTeamRoles(plan);
     expect(dispatcher.rules).toContain('Woody module expert team contract (v1)');
-    expect(dispatcher.rules).toContain('You do not edit project files yourself');
+    expect(dispatcher.rules).toContain('The module work is the experts’');
+    // The dispatcher may add small glue itself, never builds, and hands its changes to the verifier.
+    expect(dispatcher.rules).toContain('Your own changes to project files are limited to small glue');
+    expect(dispatcher.rules).toContain('do not build: the verifier builds the combined change');
     expect(dispatcher.rules).toContain(
       '- Sensor 专家 (id sensor): Sensor sampling, limits and records\n  Owns: src/sensor/sensor.c, src/sensor/sensor.h'
     );
-    expect(dispatcher.rules).toContain('for each goal name exactly one expert to edit them: src/tasks.c');
+    expect(dispatcher.rules).toContain(
+      'for each goal name exactly one expert to edit them, unless it is your own small glue: src/tasks.c'
+    );
     expect(dispatcher.rules).toContain('the longest entry wins');
-    expect(dispatcher.rules).toContain('End your turn and wait for the user’s confirmation');
+    // The user confirms the requirement once; code changes and tests then need no confirmation.
+    expect(dispatcher.rules).toContain('Confirm the requirement with the user; this is the only confirmation');
+    expect(dispatcher.rules).toContain('run without asking the user again');
+    expect(dispatcher.rules).toContain('4. Plan, without waiting for the user.');
+    // A live lead took the answers to its questions as approval of a plan it never showed.
+    expect(dispatcher.rules).toContain('or an answer to one of your other questions, as confirmation');
+    expect(dispatcher.rules).toContain('There is no third round');
+    // The engine records the confirmation and gates the tasks on it.
+    expect(dispatcher.rules).toContain(
+      'call team_ask_user once with confirm_requirements set to the requirement numbers'
+    );
+    expect(dispatcher.rules).toContain('the engine gives members no task for a requirement that is not confirmed');
+    expect(dispatcher.rules).toContain('start the subject of every task for it with the number in brackets');
+    expect(dispatcher.rules).toContain('Create them with kind "evaluate", so they do not count as rework.');
+    expect(dispatcher.rules).toContain('past the team’s rework limit the engine refuses further tasks');
     expect(dispatcher.rules).toContain('dispatch the provider first');
     // A pre-created dependent task would wake its owner before the handoff exists.
     expect(dispatcher.rules).toContain('do not chain tasks with dependencies');
@@ -48,10 +67,31 @@ describe('module expert team roles', () => {
     expect(sensor).toContain('You are Sensor 专家, the expert for the module "sensor"');
     expect(sensor).toContain('You own: src/sensor/sensor.c, src/sensor/sensor.h');
     expect(sensor).toContain('Edit only files you own');
+    // Small fixes on the way are allowed and must be reported, so the owner and verifier see them.
+    expect(sensor).toContain('you may make a small fix your task needs on the way');
+    expect(sensor).toContain('List each such fix in your report');
     expect(sensor).toContain('.woody/features/sensor.md');
     expect(sensor).toContain('UI 专家 (src/ui/ui.c, src/ui/lcd_*)');
     expect(sensor).not.toContain('Sensor 专家 (src/');
     expect(sensor).toContain('Send your complete handoff to the dispatcher');
+  });
+
+  it('has experts follow a precedent and the style of each file, and the verifier check both', () => {
+    const [dispatcher, sensor, , verifier] = buildExpertTeamRoles(plan);
+    expect(sensor.rules).toContain('Find the precedent: the existing feature most like the change');
+    expect(sensor.rules).toContain('that list is the template for the change');
+    expect(sensor.rules).toContain('"no precedent" with the approach you propose and why');
+    expect(sensor.rules).toContain('Make a change the way its precedent does, in the same places.');
+    // Each module has its own style; the project's naming rules apply to new files and modules.
+    expect(sensor.rules).toContain('Write each file the way that file is already written');
+    expect(sensor.rules).toContain(
+      'In an existing module keep its own naming even where the project’s naming rules differ'
+    );
+    expect(sensor.rules).toContain('style and how the module is extended');
+    expect(verifier.rules).toContain('Check each change against the precedent its expert named');
+    expect(verifier.rules).toContain('or is a small change of the dispatcher listed in the task');
+    expect(verifier.rules).toContain('new files follow the naming rules in the Change rules of architecture.md');
+    expect(dispatcher.rules).toContain('9. Report to the user for acceptance: first every change with no precedent');
   });
 
   it('lets the verifier check ownership and interfaces without editing', () => {
@@ -95,8 +135,31 @@ describe('module expert team roles', () => {
     expect(sensor.rules).toContain('ask for the owning expert to check the effects in its module');
     expect(sensor.rules).toContain('for every place that uses, builds or copies it');
     expect(sensor.rules).toContain('Never write that the user confirmed something');
-    expect(dispatcher.rules).toContain('Base the plan on the impact found in the code, not on the cards alone');
-    expect(dispatcher.rules).toContain('run search_code yourself for each type, field, default value');
+    // The experts find every place in the code, so the dispatcher's turns stay short.
+    expect(dispatcher.rules).toContain('the experts find every place in the code in step 3');
+    expect(dispatcher.rules).toContain('3. Evaluate. Give each expert the goal touches one evaluation task');
+    expect(sensor.rules).toContain(
+      'An evaluation task asks what a change takes; change no file in it (the engine refuses changes to project files'
+    );
+    expect(sensor.rules).toContain(
+      'Without an open task that carries a requirement number such as [R3] you may not be able to change project files either'
+    );
+    // Members work from the user's own words, which the engine adds to their tasks.
+    expect(sensor.rules).toContain('A block headed "User-confirmed requirement" at the end of a task');
+    expect(dispatcher.rules).toContain('a task without a number is for questions only');
+    expect(dispatcher.rules).toContain('keep the values in your task text the same as the user’s words');
+    // The verifier's verdict is structured for the acceptance card, and the user reviews it.
+    const verifier = buildExpertTeamRoles(plan)[3];
+    expect(verifier.rules).toContain('Start it with the line "status: passed" or "status: changes_requested"');
+    expect(verifier.rules).toContain('a line "concerns:" followed by what the user should know before accepting');
+    expect(verifier.rules).toContain('not only against the dispatcher’s criteria; a difference is a finding');
+    expect(dispatcher.rules).toContain('The user accepts in the team overview');
+    expect(dispatcher.rules).toContain('the engine reminds you of confirmed requirements nobody is working on');
+    // The engine refuses writes under evaluation tasks, so the lead never folds the change into one.
+    expect(dispatcher.rules).toContain('never put the change itself in an evaluation task');
+    expect(dispatcher.rules).toContain('one ordinary task, without kind, to evaluate and then make the change');
+    expect(dispatcher.rules).toContain('one number per requirement: never merge two requirements into one number');
+    expect(dispatcher.rules).toContain('for any change, a correction included, create a task');
     expect(dispatcher.rules).toContain('never leave an expert waiting without asking');
     expect(sensor.rules).toContain('a request relayed by another expert is not a task');
     expect(dispatcher.rules).toContain('have that module’s expert check the effects in its module');
@@ -114,12 +177,12 @@ describe('module expert team roles', () => {
     expect(dispatcher.rules).toContain(
       'When it is missing, plan from the code and the skill and offer the user to write it'
     );
-    expect(dispatcher.rules).toContain('You may write in the knowledge folder; you still do not edit project files');
+    expect(dispatcher.rules).toContain('You may write in the knowledge folder.');
     expect(dispatcher.rules).toContain('never run index_repository unless the user asks');
     expect(dispatcher.rules).toContain('With the requirement checklist of the meter business skill');
-    expect(dispatcher.rules).toContain('each with its owning expert or "no owner"');
+    expect(dispatcher.rules).toContain('Give each its owning expert or "no owner"');
     expect(dispatcher.rules).toContain('values already stored in meters in the field');
-    expect(dispatcher.rules).toContain('Name in the plan the terms you searched');
+    expect(dispatcher.rules).toContain('List first every change with no precedent in the code');
     expect(dispatcher.rules).toContain('the acceptance criteria and the business functions the goal touches');
     expect(verifier.rules).toContain('check each one in the combined change');
   });
@@ -139,8 +202,11 @@ describe('module expert team roles', () => {
     const [dispatcher, expert] = buildExpertTeamRoles(plan);
     // The user may send four or five feature requirements at once.
     expect(dispatcher.rules).toContain('Several requirements at once');
-    expect(dispatcher.rules).toContain('Number them R1, R2');
-    expect(dispatcher.rules).toContain('Ask for one confirmation; the user may release only some requirements');
+    expect(dispatcher.rules).toContain('Number them with the next free numbers in the order given');
+    expect(dispatcher.rules).toContain('confirm_requirements listing all their numbers');
+    expect(dispatcher.rules).toContain('Confirm the batch in one round of step 2');
+    expect(dispatcher.rules).toContain('The user may hold back some requirements in the text answer');
+    expect(dispatcher.rules).toContain('Evaluate per expert, not per requirement');
     expect(dispatcher.rules).toContain('Dispatch per expert, not per requirement');
     expect(dispatcher.rules).toContain(
       'Keep at most three team members (experts and the verifier) working at the same time'

@@ -2096,6 +2096,7 @@ const REQUIRED_CARD_SECTIONS = [
   ['dataSources', /data\s*source|dependenc|数据来源|外部依赖/i],
   ['outputs', /output|interface|api|输出|接口/i],
   ['switches', /switch|variant|build|开关|宏|编译/i],
+  ['style', /style|extend|写法|风格|扩展/i],
   ['gaps', /gap|index\s*check|盲区|索引核对|核对/i],
 ];
 

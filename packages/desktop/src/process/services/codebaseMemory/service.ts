@@ -6,7 +6,9 @@ import type {
   ModuleCards,
   ModuleCardsRequest,
 } from '@/common/types/codebaseMemory/types';
+import type { ExpertPackManifest, ExpertPacksState } from '@/common/types/team/expertPack';
 import type { ModuleExpertsFile, ModuleExpertsState } from '@/common/types/team/moduleExperts';
+import { createExpertPacksStore } from './expertPacks';
 import { createExpertsStore } from './experts';
 import { createLensManager, type LensProject } from './lens';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
@@ -16,6 +18,7 @@ export type CodebaseMemoryServiceOptions = {
   adapterPath: string;
   cacheRoot: string;
   skillPath: string;
+  userPacksDir?: string;
   openExternal?: (url: string) => Promise<void>;
 };
 
@@ -40,6 +43,9 @@ export type CodebaseMemoryService = {
   /** The module experts saved in the project's `.woody/experts.json`, and its feature card ids. */
   experts(repoPath: string): Promise<ModuleExpertsState>;
   saveExperts(repoPath: string, file: ModuleExpertsFile): Promise<ModuleExpertsState>;
+  /** Built-in, user-global, and project-local (`.woody/pack.json`) domain expert packs. */
+  expertPacks(repoPath: string): Promise<ExpertPacksState>;
+  saveExpertPack(repoPath: string, manifest: ExpertPackManifest): Promise<ExpertPacksState>;
   /** State of each expert's feature card, and the detected modules; can write missing briefs first. */
   moduleCards(repoPath: string, options?: ModuleCardsRequest): Promise<ModuleCards>;
   dispose(): Promise<void>;
@@ -65,6 +71,12 @@ export function createCodebaseMemoryService(options: CodebaseMemoryServiceOption
     canonical: shared.canonical,
     looksLikeText: shared.looksLikeText,
     plainReader: powerShell ? (file) => shared.readFileThroughPowerShellSync(powerShell, file) : undefined,
+  });
+  const expertPacks = createExpertPacksStore({
+    canonical: shared.canonical,
+    looksLikeText: shared.looksLikeText,
+    plainReader: powerShell ? (file) => shared.readFileThroughPowerShellSync(powerShell, file) : undefined,
+    userPacksDir: options.userPacksDir,
   });
   const lenses = createLensManager({
     binaryPath: options.binaryPath,
@@ -108,6 +120,12 @@ export function createCodebaseMemoryService(options: CodebaseMemoryServiceOption
     },
     async saveExperts(repoPath, file) {
       return experts.save(repoPath, file);
+    },
+    async expertPacks(repoPath) {
+      return expertPacks.list(repoPath);
+    },
+    async saveExpertPack(repoPath, manifest) {
+      return expertPacks.saveProjectPack(repoPath, manifest);
     },
     async dispose() {
       runtime.dispose();

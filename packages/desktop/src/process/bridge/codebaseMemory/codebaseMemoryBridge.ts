@@ -12,6 +12,7 @@ export function initCodebaseMemoryBridge(): void {
       localAppData: process.platform === 'win32' ? process.env.LOCALAPPDATA : undefined,
       userData: app.getPath('userData'),
     }),
+    userPacksDir: path.join(app.getPath('userData'), 'expert-packs'),
     openExternal: (url) => shell.openExternal(url),
   });
   codebaseMemory.get.provider(({ repoPath }) => service.get(repoPath));
@@ -26,6 +27,8 @@ export function initCodebaseMemoryBridge(): void {
   codebaseMemory.openLens.provider(({ repoPath }) => service.openLens(repoPath));
   codebaseMemory.experts.provider(({ repoPath }) => service.experts(repoPath));
   codebaseMemory.saveExperts.provider(({ repoPath, file }) => service.saveExperts(repoPath, file));
+  codebaseMemory.expertPacks.provider(({ repoPath }) => service.expertPacks(repoPath));
+  codebaseMemory.saveExpertPack.provider(({ repoPath, manifest }) => service.saveExpertPack(repoPath, manifest));
   codebaseMemory.moduleCards.provider(({ repoPath, refresh, ids, language }) =>
     service.moduleCards(repoPath, { refresh: refresh === true, ids, language })
   );

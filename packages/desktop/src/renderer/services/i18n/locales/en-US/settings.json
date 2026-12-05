@@ -557,6 +557,7 @@
   "agent": "Agent",
   "skills": "Skills",
   "tools": "Tools",
+  "team": "Team",
   "toolsDescription": "Configure MCP servers and built-in tools like image generation. Image generation must be enabled after configuring an image-capable model on the Model page.",
   "modelDescription": "Configure LLM providers and API keys for use across all assistants. Only Woody supports custom models; other agents use their own built-in models.",
   "capabilities": "Capabilities",

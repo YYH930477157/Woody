@@ -99,7 +99,7 @@ describe('usePendingMailbox loading', () => {
       message({ id: 'read', read: true }),
     ]);
     const { result } = renderHook(() => usePendingMailbox('t1', nameOf));
-    await waitFor(() => expect(result.current.waiting.map((m) => m.id).sort()).toEqual(['agent', 'mine']));
+    await waitFor(() => expect(result.current.waiting.map((m) => m.id).toSorted()).toEqual(['agent', 'mine']));
     expect(result.current.bySlot['lead-1']?.map((m) => m.id)).toEqual(['agent']);
   });
 

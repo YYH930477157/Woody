@@ -1043,6 +1043,7 @@ describe('expert brief', () => {
       'dataSources',
       'outputs',
       'switches',
+      'style',
       'gaps',
     ]);
 
@@ -1055,6 +1056,7 @@ describe('expert brief', () => {
       '## 数据来源与外部依赖',
       '## 输出与对外接口',
       '## 编译开关',
+      '## 写法与扩展方式',
       '## 索引核对与盲区',
       '## 用户更正',
     ].join('\n');

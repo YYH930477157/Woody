@@ -246,7 +246,15 @@ beforeEach(() => {
   getConfigOptionsMock.mockReset().mockRejectedValue(new Error('TEAM_RUNTIME_NOT_READY'));
   aionrsSelectorProps.current = undefined;
   localStorage.clear();
+  // Member headers live in the member chat view, not in the default overview; most tests read the teammate's.
+  openMemberChat('member-slot');
 });
+
+/** Opens one member's chat, as clicking its tab would. */
+function openMemberChat(slotId: string): void {
+  localStorage.setItem('team-view-mode-team-1', 'single');
+  localStorage.setItem('team-active-slot-team-1', slotId);
+}
 
 describe('TeamPage teammate warmup wiring', () => {
   it('wakes a dormant aionrs member when its model menu opens, then shows its thinking level', async () => {
@@ -384,7 +392,6 @@ describe('TeamPage teammate warmup wiring', () => {
     );
 
     await waitFor(() => expect(acpSelectorPropsBySlot.get('member-conv')?.status).toBe('ready'));
-    expect(restartPropsBySlot.get('leader-conv')).toMatchObject({ availability: 'ready', disabled: false });
 
     await user.click(screen.getByRole('button', { name: 'team.agentActions.label' }));
     const contextResetTitle = await screen.findByText('team.agentActions.contextReset.title');
@@ -392,6 +399,7 @@ describe('TeamPage teammate warmup wiring', () => {
   });
 
   it('keeps the leader reconnect visible but disabled after idle cleanup', async () => {
+    openMemberChat('leader-slot');
     ensureSessionMock.mockResolvedValue(undefined);
 
     render(
@@ -440,6 +448,7 @@ describe('TeamPage teammate warmup wiring', () => {
   });
 
   it('re-enables the leader reconnect after the idle-cleaned session recovers', async () => {
+    openMemberChat('leader-slot');
     ensureSessionMock.mockResolvedValue(undefined);
 
     render(
@@ -490,7 +499,6 @@ describe('TeamPage teammate warmup wiring', () => {
     });
     await waitFor(() => expect(acpSelectorPropsBySlot.get('member-conv')?.status).toBe('ready'));
 
-    expect(screen.getByTestId('runtime-restart-leader-conv')).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: 'team.agentActions.label' })).toHaveLength(1);
     await user.click(screen.getByRole('button', { name: 'team.agentActions.label' }));
     const contextResetTitle = await screen.findByText('team.agentActions.contextReset.title');
@@ -578,7 +586,6 @@ describe('TeamPage teammate warmup wiring', () => {
     );
 
     expect(await screen.findByRole('button', { name: 'team.agentActions.label' })).toBeInTheDocument();
-    expect(screen.getByTestId('runtime-restart-leader-conv')).toBeInTheDocument();
     expect(screen.queryByTestId('acp-model-selector-member-conv')).not.toBeInTheDocument();
   });
 });

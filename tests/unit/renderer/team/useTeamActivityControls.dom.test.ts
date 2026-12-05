@@ -16,6 +16,7 @@ describe('useTeamActivityControls', () => {
   it('defaults when nothing stored', () => {
     const { result } = renderHook(() => useTeamActivityControls(KEY, ['a1', 'a2']));
     expect(result.current[0]).toEqual({
+      boardLayout: 'members',
       sortDirection: 'desc',
       contentFilter: 'all',
       selectedMembers: [],
@@ -26,9 +27,17 @@ describe('useTeamActivityControls', () => {
 
   it('persists and reloads', () => {
     const { result, unmount } = renderHook(() => useTeamActivityControls(KEY, ['a1']));
-    act(() => result.current[1]({ ...result.current[0], sortDirection: 'asc', showSystemMessages: true }));
+    act(() =>
+      result.current[1]({
+        ...result.current[0],
+        boardLayout: 'delivery',
+        sortDirection: 'asc',
+        showSystemMessages: true,
+      })
+    );
     unmount();
     const { result: r2 } = renderHook(() => useTeamActivityControls(KEY, ['a1']));
+    expect(r2.current[0].boardLayout).toBe('delivery');
     expect(r2.current[0].sortDirection).toBe('asc');
     expect(r2.current[0].showSystemMessages).toBe(true);
   });
@@ -55,9 +64,10 @@ describe('useTeamActivityControls', () => {
 
     localStorage.setItem(
       `team-activity-controls-${KEY}`,
-      JSON.stringify({ sortDirection: 'sideways', contentFilter: 'nope' })
+      JSON.stringify({ boardLayout: 'kanban', sortDirection: 'sideways', contentFilter: 'nope' })
     );
     const { result: r2 } = renderHook(() => useTeamActivityControls(KEY, ['a1']));
+    expect(r2.current[0].boardLayout).toBe('members');
     expect(r2.current[0].sortDirection).toBe('desc');
     expect(r2.current[0].contentFilter).toBe('all');
   });

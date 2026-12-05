@@ -89,6 +89,24 @@ describe('TeamQuestionDialog', () => {
     expect(screen.getByText('Which database?')).toBeInTheDocument();
   });
 
+  it('marks the last question as the confirmation of the listed requirements', async () => {
+    h.listQuestions.mockResolvedValue([
+      question({
+        questions: [
+          { question: 'Which database?', options: [{ label: 'SQLite' }, { label: 'Postgres' }] },
+          { question: 'Is this understanding right?', options: [{ label: 'Confirmed, go ahead' }] },
+        ],
+        confirm_requirements: ['R1', 'R2'],
+      }),
+    ]);
+    renderDialog();
+    const tags = await screen.findAllByTestId('team-question-confirms');
+    expect(tags).toHaveLength(1);
+    expect(screen.getByTestId('team-question-item-1')).toContainElement(tags[0]);
+    expect(screen.getByTestId('team-question-item-1')).toHaveTextContent('team.question.confirmHint');
+    expect(screen.getByTestId('team-question-item-0')).not.toHaveTextContent('team.question.confirmHint');
+  });
+
   it('sends a single-choice answer as soon as an option is clicked', async () => {
     renderDialog();
     fireEvent.click(await screen.findByText('Postgres'));

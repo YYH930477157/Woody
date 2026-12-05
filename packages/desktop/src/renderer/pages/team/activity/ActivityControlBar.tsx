@@ -9,11 +9,14 @@ import { Radio, Select, Switch } from '@arco-design/web-react';
 import { useTranslation } from 'react-i18next';
 import { ACTIVITY_FALLBACK_LANE, type ActivitySortDirection } from './activityTypes';
 
+export type ActivityBoardMode = 'members' | 'delivery';
+
 export type ActivityContentFilter = 'all' | 'messages' | 'tasks';
 
 export type ActivityMemberOption = { slotId: string; name: string };
 
 export type ActivityControlsState = {
+  boardLayout: ActivityBoardMode;
   sortDirection: ActivitySortDirection;
   contentFilter: ActivityContentFilter;
   /** Selected member lane ids. Empty array means "all members" (default). */
@@ -31,12 +34,24 @@ type Props = {
 const ActivityControlBar: React.FC<Props> = ({ value, onChange, members }) => {
   const { t } = useTranslation();
   const patch = (partial: Partial<ActivityControlsState>) => onChange({ ...value, ...partial });
+  const isDelivery = value.boardLayout === 'delivery';
 
   return (
     <div
       className='flex flex-wrap items-center gap-12px px-12px py-8px border-b border-solid border-[color:var(--border-base)] bg-2'
       data-testid='activity-control-bar'
     >
+      <Radio.Group
+        type='button'
+        size='small'
+        value={value.boardLayout}
+        onChange={(v: ActivityBoardMode) => patch({ boardLayout: v })}
+        data-testid='activity-layout'
+      >
+        <Radio value='members'>{t('team.activity.control.layoutMembers', { defaultValue: 'By member' })}</Radio>
+        <Radio value='delivery'>{t('team.activity.control.layoutDelivery', { defaultValue: 'By delivery' })}</Radio>
+      </Radio.Group>
+
       <Radio.Group
         type='button'
         size='small'
@@ -48,17 +63,19 @@ const ActivityControlBar: React.FC<Props> = ({ value, onChange, members }) => {
         <Radio value='asc'>{t('team.activity.control.sortOldest', { defaultValue: 'Oldest' })}</Radio>
       </Radio.Group>
 
-      <Radio.Group
-        type='button'
-        size='small'
-        value={value.contentFilter}
-        onChange={(v: ActivityContentFilter) => patch({ contentFilter: v })}
-        data-testid='activity-filter'
-      >
-        <Radio value='all'>{t('team.activity.control.filterAll', { defaultValue: 'All' })}</Radio>
-        <Radio value='messages'>{t('team.activity.control.filterMessages', { defaultValue: 'Messages' })}</Radio>
-        <Radio value='tasks'>{t('team.activity.control.filterTasks', { defaultValue: 'Tasks' })}</Radio>
-      </Radio.Group>
+      {!isDelivery && (
+        <Radio.Group
+          type='button'
+          size='small'
+          value={value.contentFilter}
+          onChange={(v: ActivityContentFilter) => patch({ contentFilter: v })}
+          data-testid='activity-filter'
+        >
+          <Radio value='all'>{t('team.activity.control.filterAll', { defaultValue: 'All' })}</Radio>
+          <Radio value='messages'>{t('team.activity.control.filterMessages', { defaultValue: 'Messages' })}</Radio>
+          <Radio value='tasks'>{t('team.activity.control.filterTasks', { defaultValue: 'Tasks' })}</Radio>
+        </Radio.Group>
+      )}
 
       <Select
         mode='multiple'
@@ -76,30 +93,36 @@ const ActivityControlBar: React.FC<Props> = ({ value, onChange, members }) => {
             {m.name}
           </Select.Option>
         ))}
-        <Select.Option key={ACTIVITY_FALLBACK_LANE} value={ACTIVITY_FALLBACK_LANE}>
-          {t('team.activity.fallbackLane', { defaultValue: 'Unassigned / external' })}
-        </Select.Option>
+        {!isDelivery && (
+          <Select.Option key={ACTIVITY_FALLBACK_LANE} value={ACTIVITY_FALLBACK_LANE}>
+            {t('team.activity.fallbackLane', { defaultValue: 'Unassigned / external' })}
+          </Select.Option>
+        )}
       </Select>
 
-      <label className='flex items-center gap-6px text-12px text-[color:var(--color-text-2)] select-none'>
-        <Switch
-          size='small'
-          checked={value.showSystemMessages}
-          onChange={(checked) => patch({ showSystemMessages: checked })}
-          data-testid='activity-show-system'
-        />
-        {t('team.activity.control.showSystem', { defaultValue: 'System messages' })}
-      </label>
+      {!isDelivery && (
+        <>
+          <label className='flex items-center gap-6px text-12px text-[color:var(--color-text-2)] select-none'>
+            <Switch
+              size='small'
+              checked={value.showSystemMessages}
+              onChange={(checked) => patch({ showSystemMessages: checked })}
+              data-testid='activity-show-system'
+            />
+            {t('team.activity.control.showSystem', { defaultValue: 'System messages' })}
+          </label>
 
-      <label className='flex items-center gap-6px text-12px text-[color:var(--color-text-2)] select-none'>
-        <Switch
-          size='small'
-          checked={value.showTerminalTasks}
-          onChange={(checked) => patch({ showTerminalTasks: checked })}
-          data-testid='activity-show-terminal'
-        />
-        {t('team.activity.control.showTerminal', { defaultValue: 'Finished tasks' })}
-      </label>
+          <label className='flex items-center gap-6px text-12px text-[color:var(--color-text-2)] select-none'>
+            <Switch
+              size='small'
+              checked={value.showTerminalTasks}
+              onChange={(checked) => patch({ showTerminalTasks: checked })}
+              data-testid='activity-show-terminal'
+            />
+            {t('team.activity.control.showTerminal', { defaultValue: 'Finished tasks' })}
+          </label>
+        </>
+      )}
     </div>
   );
 };

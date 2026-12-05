@@ -6,6 +6,7 @@ import type {
   ModuleCards,
   ModuleCardsRequest,
 } from '@/common/types/codebaseMemory/types';
+import type { ExpertPackManifest, ExpertPacksState } from '@/common/types/team/expertPack';
 import type { ModuleExpertsFile, ModuleExpertsState } from '@/common/types/team/moduleExperts';
 
 type Reply<T> = { ok: true; value: T } | { ok: false; error: string };
@@ -46,6 +47,10 @@ export const codebaseMemory = {
   experts: provider<ModuleExpertsState, ProjectRequest>('codebase-memory.experts'),
   saveExperts: provider<ModuleExpertsState, ProjectRequest & { file: ModuleExpertsFile }>(
     'codebase-memory.save-experts'
+  ),
+  expertPacks: provider<ExpertPacksState, ProjectRequest>('codebase-memory.expert-packs'),
+  saveExpertPack: provider<ExpertPacksState, ProjectRequest & { manifest: ExpertPackManifest }>(
+    'codebase-memory.save-expert-pack'
   ),
   moduleCards: provider<ModuleCards, ProjectRequest & ModuleCardsRequest>('codebase-memory.module-cards'),
 };

@@ -3,6 +3,30 @@
 // Renderer code should import from here instead of @process/team/types.
 
 import type { ChatFileRef } from '@/common/types/chatFile';
+import type { TeamGuardrails, TeamMemberWritePolicy } from './governance';
+import type { ITeamStructuredHandoff, TeamRequirementStage } from './orchestration';
+
+export type {
+  ITeamGrantWriteParams,
+  ITeamGuardrailEvent,
+  ITeamPolicyViolationEvent,
+  TeamGuardrailMetric,
+  TeamGuardrails,
+  TeamMemberWritePolicy,
+  TeamPolicyViolationReason,
+  TeamProtectedRegion,
+} from './governance';
+
+export type {
+  ITeamBatchState,
+  ITeamOnboardingBarrierState,
+  ITeamRequirementItem,
+  ITeamStructuredHandoff,
+  ITeamWatchdogAlertEvent,
+  TeamHandoffStatus,
+  TeamRequirementStage,
+  TeamWatchdogAlertKind,
+} from './orchestration';
 
 /** Role of a teammate within a team */
 export type TeammateRole = 'leader' | 'teammate';
@@ -52,6 +76,8 @@ export type TeamAssistant = {
   model?: string;
   pending_confirmations?: number;
   context_reset: TeamContextResetCapability;
+  /** Optional write-scope policy enforced by AionCore `TeamWriteGuard`. */
+  write_policy?: TeamMemberWritePolicy;
 };
 
 /** Persisted team record (stored in SQLite `teams` table) */
@@ -69,6 +95,8 @@ export type TTeam = {
   agents?: TeamAssistant[];
   /** Current session permission mode (e.g. 'plan', 'auto'). Persisted so newly spawned assistants inherit it. */
   session_mode?: string;
+  /** Optional team-level FinOps and execution circuit-breaker guardrails. */
+  guardrails?: TeamGuardrails;
   created_at: number;
   updated_at: number;
 };
@@ -111,6 +139,12 @@ export type ITeamSlotWork = {
   team_run_id: string | null;
   /** Unread mailbox messages the running turn was given or has read (omitted when none). */
   active_message_ids?: string[];
+  /** Optional per-turn step counter reported by AionCore for guardrail enforcement. */
+  turn_step_count?: number | null;
+  /** Optional cumulative session input tokens reported by AionCore. */
+  session_input_tokens?: number | null;
+  /** Optional cumulative session output tokens reported by AionCore. */
+  session_output_tokens?: number | null;
 };
 
 export type ITeamRunAck = {
@@ -147,6 +181,8 @@ export type ITeamUserQuestion = {
   slot_id: string;
   conversation_id: string;
   questions: ITeamQuestionPrompt[];
+  /** Requirements (`R1`, …) the last question confirms when the user picks its only option. */
+  confirm_requirements?: string[];
   created_at: number;
 };
 
@@ -345,6 +381,20 @@ export type ITeamTaskItem = {
   blocks: string[];
   created_at: number;
   updated_at: number;
+  /** Optional Phase 3 Convoy batch identifier. */
+  batch_id?: string;
+  /** Optional Phase 3 requirement key (e.g. 'R1'). */
+  requirement_key?: string;
+  /** `evaluate` for a read-only evaluation before a change; unset for ordinary tasks. */
+  kind?: 'evaluate';
+  /** Optional Phase 3 authoritative delivery stage. */
+  delivery_stage?: TeamRequirementStage;
+  /** Optional Phase 3 atomic structured handoff submitted on completion. */
+  handoff?: ITeamStructuredHandoff;
+  /** Optional Phase 3 exclusive resource locks (e.g. 'hardware:flash', 'hardware:serial'). */
+  resource_locks?: string[];
+  /** Optional Phase 2 task-scoped shared file write grants. */
+  extra_writable_paths?: string[];
 };
 
 /** One entry of the unified team activity feed (matches backend TeamActivityItemResponse). */

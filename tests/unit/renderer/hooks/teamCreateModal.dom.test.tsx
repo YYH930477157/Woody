@@ -6,6 +6,7 @@
 
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import React from 'react';
+import { SWRConfig } from 'swr';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Assistant } from '@/common/types/agent/assistantTypes';
 
@@ -126,6 +127,17 @@ const expertsMocks = vi.hoisted(() => ({
   startIndex: vi.fn(),
 }));
 vi.mock('@renderer/utils/platform', () => ({ isElectronDesktop: () => true }));
+const navigateMock = vi.hoisted(() => vi.fn());
+vi.mock('react-router-dom', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('react-router-dom')>()),
+  useNavigate: () => navigateMock,
+}));
+// New-team guardrail defaults come from Settings → Team (client settings in the backend).
+const teamDefaultsMock = vi.hoisted(() => vi.fn());
+vi.mock('@/renderer/services/clientBusinessSettings', () => ({
+  getClientBusinessSetting: teamDefaultsMock,
+  setClientBusinessSetting: vi.fn(),
+}));
 
 vi.mock('@/common', () => ({
   ipcBridge: {
@@ -174,6 +186,7 @@ const renderMobile = (ui: React.ReactElement) =>
 
 describe('TeamCreateModal', () => {
   beforeEach(() => {
+    extraAssistants = [];
     createTeamInvokeMock.mockReset();
     createTeamInvokeMock.mockResolvedValue({ id: 'team-1', assistants: [], agents: [] });
     deleteAssistantInvokeMock.mockReset();
@@ -261,6 +274,73 @@ describe('TeamCreateModal', () => {
       workspace: 'D:\\work\\project',
       agents: [{ role: 'leader', assistant_id: 'dispatcher-copy', assistant_name: '总管', model: 'configured-model' }],
     });
+  });
+
+  it('starts the team with the Settings → Team defaults and only shows them in the dialog', async () => {
+    teamDefaultsMock.mockReset();
+    teamDefaultsMock.mockResolvedValue({
+      enforce_write_scope: false,
+      max_concurrent_workers: 2,
+      ping_pong_watchdog: true,
+    });
+    expertsMocks.experts.mockResolvedValue({
+      file: EXPERTS_FILE,
+      saved: { version: 1, experts: [sensor], shared: [] },
+      cards: [],
+      business: true,
+    });
+    const onClose = vi.fn();
+    render(
+      <SWRConfig value={{ provider: () => new Map() }}>
+        <TeamCreateModal visible onClose={onClose} onCreated={vi.fn()} />
+      </SWRConfig>
+    );
+    fireEvent.click(screen.getByLabelText('team.workflow.label'));
+    fireEvent.click(await screen.findByText('team.workflow.experts'));
+    fireEvent.click(screen.getByLabelText('team.workflow.baseAssistant'));
+    fireEvent.click(await screen.findByText('Aion 命令行'));
+    fireEvent.change(screen.getByTestId('team-create-name-input'), { target: { value: 'Demo' } });
+    fireEvent.click(screen.getByTestId('workspace-folder-select'));
+    await screen.findByTestId('team-expert-sensor');
+
+    // The dialog has no guardrail inputs any more, only the summary of the saved defaults.
+    await waitFor(() =>
+      expect(screen.getByTestId('team-experts-write-scope-tag')).toHaveTextContent('team.defaultsPanel.writeScopeOff')
+    );
+    expect(screen.queryByTestId('team-experts-guardrails-fields')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm Create' }));
+    await waitFor(() => expect(createTeamInvokeMock).toHaveBeenCalledTimes(1));
+    expect(createTeamInvokeMock.mock.calls[0][0].guardrails).toEqual({
+      enforce_write_scope: false,
+      max_steps_per_turn: null,
+      token_budget: null,
+      max_rework_cycles: 2,
+      max_concurrent_workers: 2,
+      ping_pong_watchdog: true,
+      require_requirement_confirmation: true,
+    });
+    // Write protection off in Settings means no member is restricted.
+    const { roles } = prepareRolesMock.mock.calls[0][0];
+    expect(roles[1].writePolicy).toEqual({ mode: 'unrestricted' });
+  });
+
+  it('closes the dialog and opens Settings → Team from the defaults line', async () => {
+    expertsMocks.experts.mockResolvedValue({
+      file: EXPERTS_FILE,
+      saved: { version: 1, experts: [sensor], shared: [] },
+      cards: [],
+      business: true,
+    });
+    navigateMock.mockReset();
+    const onClose = vi.fn();
+    render(<TeamCreateModal visible onClose={onClose} onCreated={vi.fn()} />);
+    fireEvent.click(screen.getByLabelText('team.workflow.label'));
+    fireEvent.click(await screen.findByText('team.workflow.experts'));
+    fireEvent.click(screen.getByTestId('workspace-folder-select'));
+    fireEvent.click(await screen.findByTestId('team-experts-open-team-settings'));
+    expect(onClose).toHaveBeenCalled();
+    expect(navigateMock).toHaveBeenCalledWith('/settings/team');
   });
 
   it('passes the main workspace to prepareRoles while creating an isolated worktree team', async () => {
@@ -1005,6 +1085,40 @@ describe('TeamCreateModal', () => {
     expect(screen.getByRole('button', { name: 'Confirm Create' })).toHaveClass('!h-38px', '!text-13px');
   });
 
+  it('gives a hand-picked team led by the meter lead only the confirmation gate and its rework limit', async () => {
+    extraAssistants = [meterLead()];
+    teamDefaultsMock.mockReset();
+    teamDefaultsMock.mockResolvedValue({ max_rework_cycles: 3, enforce_write_scope: true, max_concurrent_workers: 2 });
+    render(
+      <SWRConfig value={{ provider: () => new Map() }}>
+        <TeamCreateModal visible onClose={vi.fn()} onCreated={vi.fn()} />
+      </SWRConfig>
+    );
+    fireEvent.change(screen.getByTestId('team-create-name-input'), { target: { value: 'Meter' } });
+    fireEvent.click(screen.getByTestId('team-create-agent-option-woody-meter-lead'));
+    fireEvent.click(screen.getByTestId('team-create-agent-option-bare-aionrs'));
+    await waitFor(() => expect(teamDefaultsMock).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm Create' }));
+    await waitFor(() => expect(createTeamInvokeMock).toHaveBeenCalledTimes(1));
+
+    expect(createTeamInvokeMock.mock.calls[0][0].guardrails).toEqual({
+      require_requirement_confirmation: true,
+      max_rework_cycles: 3,
+    });
+  });
+
+  it('gives a hand-picked team led by another assistant no guardrails', async () => {
+    extraAssistants = [meterLead()];
+    render(<TeamCreateModal visible onClose={vi.fn()} onCreated={vi.fn()} />);
+    fireEvent.change(screen.getByTestId('team-create-name-input'), { target: { value: 'Plain' } });
+    fireEvent.click(screen.getByTestId('team-create-agent-option-bare-aionrs'));
+    fireEvent.click(screen.getByTestId('team-create-agent-option-woody-meter-lead'));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm Create' }));
+    await waitFor(() => expect(createTeamInvokeMock).toHaveBeenCalledTimes(1));
+
+    expect(createTeamInvokeMock.mock.calls[0][0]).not.toHaveProperty('guardrails');
+  });
+
   it('passes assistant identity through when creating a team with an assistant leader', async () => {
     render(<TeamCreateModal visible onClose={vi.fn()} onCreated={vi.fn()} />);
 
@@ -1160,6 +1274,7 @@ describe('TeamCreateModal', () => {
 
 describe('TeamCreateModal · mobile (narrow screen)', () => {
   beforeEach(() => {
+    extraAssistants = [];
     createTeamInvokeMock.mockReset();
     createTeamInvokeMock.mockResolvedValue({ id: 'team-1', assistants: [], agents: [] });
     deleteAssistantInvokeMock.mockReset();
@@ -1260,7 +1375,22 @@ function assistants(): Assistant[] {
       agent: { type: 'remote', source: 'custom' },
       team_selectable: true,
     }),
+    ...extraAssistants,
   ];
+}
+
+/** Assistants a single test adds to the catalog; cleared before each test. */
+let extraAssistants: Assistant[] = [];
+
+function meterLead(): Assistant {
+  return assistant({
+    id: 'woody-meter-lead',
+    name: 'Meter lead',
+    source: 'builtin',
+    agent_id: 'agent-aionrs',
+    agent: { type: 'aionrs', source: 'internal' },
+    team_selectable: true,
+  });
 }
 
 function assistant(overrides: Partial<Assistant> & Pick<Assistant, 'id' | 'name' | 'source' | 'agent_id'>): Assistant {

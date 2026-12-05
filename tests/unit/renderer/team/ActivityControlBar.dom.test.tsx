@@ -15,6 +15,7 @@ vi.mock('react-i18next', () => ({
 import ActivityControlBar, { type ActivityControlsState } from '@/renderer/pages/team/activity/ActivityControlBar';
 
 const base: ActivityControlsState = {
+  boardLayout: 'members',
   sortDirection: 'desc',
   contentFilter: 'all',
   selectedMembers: [],
@@ -72,5 +73,27 @@ describe('ActivityControlBar', () => {
     // Open the Arco multi-select popup.
     await userEvent.click(screen.getByTestId('activity-members').querySelector('.arco-select-view') as Element);
     expect(await screen.findByText('Unassigned / external')).toBeInTheDocument();
+  });
+
+  it('switches to delivery layout and hides member-lane-only filters', async () => {
+    const onChange = vi.fn();
+    const { rerender } = render(
+      <ActivityControlBar value={base} onChange={onChange} members={[{ slotId: 'a1', name: 'Alice' }]} />
+    );
+    await userEvent.click(screen.getByText('By delivery'));
+    expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ boardLayout: 'delivery' }));
+
+    rerender(
+      <ActivityControlBar
+        value={{ ...base, boardLayout: 'delivery' }}
+        onChange={onChange}
+        members={[{ slotId: 'a1', name: 'Alice' }]}
+      />
+    );
+    expect(screen.queryByTestId('activity-filter')).toBeNull();
+    expect(screen.queryByTestId('activity-show-system')).toBeNull();
+    expect(screen.queryByTestId('activity-show-terminal')).toBeNull();
+    expect(screen.getByTestId('activity-sort')).toBeInTheDocument();
+    expect(screen.getByTestId('activity-members')).toBeInTheDocument();
   });
 });

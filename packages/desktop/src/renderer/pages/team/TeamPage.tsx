@@ -1,6 +1,6 @@
 import { Button, Dropdown, Menu, Message, Modal, Spin, Tooltip } from '@arco-design/web-react';
-import { FullScreen, Left, MoreOne, OffScreen, Peoples, Right } from '@icon-park/react';
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { FullScreen, MoreOne, OffScreen, Peoples } from '@icon-park/react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import useSWR, { useSWRConfig } from 'swr';
 import { useAuth } from '@renderer/hooks/context/AuthContext';
@@ -25,11 +25,13 @@ import { CronJobManager } from '@/renderer/pages/cron';
 import { resolveCronJobId } from '@/renderer/pages/cron/cronUtils';
 import TeamTabs from './components/TeamTabs';
 import TeamLeadSettingsControl from './components/TeamTabs/TeamLeadSettingsControl';
+import { TeamGovernanceBanner, TeamGovernanceControl, useTeamGovernance } from './WorkflowPresets/Governance';
 import { executeLeadTransferWithBusyRecovery, type LeadTransferBusyMember } from './utils/confirmLeadTransfer';
 import TeamChatView from './components/TeamChatView';
 import TeamAgentIdentity from './components/TeamAgentIdentity';
 import TeamViewToggle from './components/TeamViewToggle';
 import TeamActivityView from './activity/TeamActivityView';
+import TeamOverview from './activity/Delivery/Overview';
 import TeamWarmupOverlay from './components/TeamWarmupOverlay';
 import { useTeamViewMode } from './hooks/useTeamViewMode';
 import { useTeamWarmup, type TeamWarmupMemberState, type TeamWarmupPhase } from './hooks/useTeamWarmup';
@@ -603,10 +605,6 @@ const TeamPageContent: React.FC<TeamPageContentProps> = ({
   } = useTeamTabs();
   const [, messageContext] = Message.useMessage({ maxCount: 1 });
 
-  const scrollContainerRef = useRef<HTMLDivElement>(null);
-  const assistantRefs = useRef<Record<string, HTMLDivElement | null>>({});
-  const [showLeftArrow, setShowLeftArrow] = useState(false);
-  const [showRightArrow, setShowRightArrow] = useState(false);
   // 视图模式（并行/单聊），按团队记忆。单聊 = 全屏当前选中成员。
   const [viewMode, setViewMode] = useTeamViewMode(team.id);
   const isSingleView = viewMode === 'single';
@@ -614,6 +612,12 @@ const TeamPageContent: React.FC<TeamPageContentProps> = ({
   const activeAssistant = assistants.find((assistant) => assistant.slot_id === activeSlotId);
   const leadAssistant = assistants.find((assistant) => assistant.role === 'leader');
   const teamRun = useTeamRunView(team.id);
+  const [governanceOpen, setGovernanceOpen] = useState(false);
+  const governance = useTeamGovernance({
+    team,
+    slotWorkBySlot: teamRun.state.slotWorkBySlot,
+    onSlotPaused: teamRun.applyLocalPause,
+  });
 
   // 进团队 warmup：以团队会话整体就绪为闸门（ensureSession resolve = 全员成功）。遮罩覆盖对话区。
   // runtimeStatus 是各成员逐个的真实唤醒信号，用于遮罩头像的「唤醒中→点亮」及失败态定位。
@@ -721,99 +725,22 @@ const TeamPageContent: React.FC<TeamPageContentProps> = ({
     return <ChatSlider conversation={dispatchConversation} />;
   }, [workspaceEnabled, dispatchConversation]);
 
-  const updateScrollArrows = useCallback(() => {
-    const container = scrollContainerRef.current;
-    if (!container) return;
-    const hasOverflow = container.scrollWidth > container.clientWidth + 1;
-    setShowLeftArrow(hasOverflow && container.scrollLeft > 10);
-    setShowRightArrow(hasOverflow && container.scrollLeft + container.clientWidth < container.scrollWidth - 10);
-  }, []);
-
-  useEffect(() => {
-    const container = scrollContainerRef.current;
-    if (!container) return;
-    container.addEventListener('scroll', updateScrollArrows, { passive: true });
-    window.addEventListener('resize', updateScrollArrows);
-    const observer = new ResizeObserver(updateScrollArrows);
-    observer.observe(container);
-    updateScrollArrows();
-    return () => {
-      container.removeEventListener('scroll', updateScrollArrows);
-      window.removeEventListener('resize', updateScrollArrows);
-      observer.disconnect();
-    };
-  }, [updateScrollArrows]);
-
+  // A member tab opens that member's chat from the overview; the other views keep their layout.
   const handleTabClick = useCallback(
     (slot_id: string) => {
       switchTab(slot_id);
-      // 单聊视图只显示选中成员，无需滚动定位/闪动；并行视图滚动到对应列并闪一下。
-      if (isSingleView) return;
-      requestAnimationFrame(() => {
-        const el = assistantRefs.current[slot_id];
-        if (el) {
-          el.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'start' });
-          // Flash: opacity 1→0→1
-          setTimeout(() => {
-            el.style.transition = 'opacity 150ms ease-out';
-            el.style.opacity = '0';
-            setTimeout(() => {
-              el.style.transition = 'opacity 150ms ease-in';
-              el.style.opacity = '1';
-              setTimeout(() => {
-                el.style.transition = '';
-              }, 200);
-            }, 150);
-          }, 200);
-        }
-      });
+      if (viewMode === 'overview') setViewMode('single');
     },
-    [switchTab, isSingleView]
+    [switchTab, viewMode, setViewMode]
   );
 
-  const scrollToPrev = useCallback(() => {
-    const idx = assistants.findIndex((assistant) => assistant.slot_id === activeSlotId);
-    const target = idx > 0 ? idx - 1 : 0;
-    if (assistants[target]) handleTabClick(assistants[target].slot_id);
-  }, [assistants, activeSlotId, handleTabClick]);
-
-  const scrollToNext = useCallback(() => {
-    const idx = assistants.findIndex((assistant) => assistant.slot_id === activeSlotId);
-    const target = idx >= 0 && idx < assistants.length - 1 ? idx + 1 : 0;
-    if (assistants[target]) handleTabClick(assistants[target].slot_id);
-  }, [assistants, activeSlotId, handleTabClick]);
-
-  // Every time the page mounts, scroll + flash the active tab
-  useEffect(() => {
-    if (activeSlotId && assistants.length > 0) {
-      const timer = setTimeout(() => {
-        const el = assistantRefs.current[activeSlotId];
-        if (el) {
-          el.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'start' });
-          setTimeout(() => {
-            el.style.transition = 'opacity 150ms ease-out';
-            el.style.opacity = '0';
-            setTimeout(() => {
-              el.style.transition = 'opacity 150ms ease-in';
-              el.style.opacity = '1';
-              setTimeout(() => {
-                el.style.transition = '';
-              }, 200);
-            }, 150);
-          }, 200);
-        }
-      }, 100);
-      return () => clearTimeout(timer);
-    }
-  }, []); // empty deps = only on mount
-
-  // 并行视图下：当 activeSlotId 因程序化切换而变化（如「告诉 Leader」切到 Leader），
-  // 把对应列滚动到可视区，避免选中的成员列不在画面中。
-  useEffect(() => {
-    if (isSingleView || !activeSlotId) return;
-    const el = assistantRefs.current[activeSlotId];
-    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'start' });
-  }, [activeSlotId, isSingleView]);
+  const openMemberChat = useCallback(
+    (slot_id: string) => {
+      switchTab(slot_id);
+      setViewMode('single');
+    },
+    [switchTab, setViewMode]
+  );
 
   // Track pending permission confirmation counts per assistant (requirements 5, 6, 7, 8)
   const { pendingCounts } = useTeamPendingPermissions(team.id, allConversationIds);
@@ -859,9 +786,10 @@ const TeamPageContent: React.FC<TeamPageContentProps> = ({
         pendingCounts={slotPendingCounts}
         warmingUp={isWarmingUp}
         failedSlotIds={warmupFailedSlotIds}
+        governanceAlertBySlot={governance.alertLevelBySlot}
       />
     ),
-    [handleTabClick, slotPendingCounts, isWarmingUp, warmupFailedSlotIds]
+    [handleTabClick, slotPendingCounts, isWarmingUp, warmupFailedSlotIds, governance.alertLevelBySlot]
   );
 
   return (
@@ -894,6 +822,15 @@ const TeamPageContent: React.FC<TeamPageContentProps> = ({
                 headerExtra={
                   assistants.length > 1 ? (
                     <div className='flex items-center gap-8px'>
+                      <TeamGovernanceControl
+                        assistants={assistants}
+                        colorOf={colorOf}
+                        slotWorkBySlot={teamRun.state.slotWorkBySlot}
+                        governance={governance}
+                        visible={governanceOpen}
+                        onVisibleChange={setGovernanceOpen}
+                        disabled={isWarmingUp}
+                      />
                       {setLeadAssistant && (
                         <TeamLeadSettingsControl
                           assistants={assistants}
@@ -911,139 +848,84 @@ const TeamPageContent: React.FC<TeamPageContentProps> = ({
                   </span>
                 }
               >
-                <div className='relative flex h-full'>
-                  <TeamWarmupOverlay
-                    phase={warmupPhase}
-                    assistants={assistants}
-                    runtimeStatus={warmupRuntimeStatus}
-                    colorOf={colorOf}
-                    onRetry={onRetryWarmup}
+                <div className='relative flex flex-col h-full'>
+                  <TeamGovernanceBanner
+                    governance={governance}
+                    nameOf={memberNameOf}
+                    onOpenSettings={() => setGovernanceOpen(true)}
                   />
-                  {viewMode === 'board' ? (
-                    // 看板视图：只读展现全队 mailbox 与 task-board。
-                    <div className='flex-1 h-full min-w-0'>
-                      <TeamActivityView team={team} />
-                    </div>
-                  ) : isSingleView ? (
-                    // 单聊视图：全屏显示当前选中成员（activeSlotId），找不到时回退到 Leader。
-                    (() => {
-                      const assistant =
-                        assistants.find((candidate) => candidate.slot_id === activeSlotId) ??
-                        leadAssistant ??
-                        assistants[0];
-                      if (!assistant) return null;
-                      const isLeaderSlot = assistant.slot_id === leadAssistant?.slot_id;
-                      return (
-                        <div className='flex-1 h-full'>
-                          <AssistantChatSlot
-                            assistant={assistant}
-                            team_id={team.id}
-                            isLeader={isLeaderSlot}
-                            color={colorOf(assistant.slot_id)}
-                            isFullscreen
-                            onToggleFullscreen={() => setViewMode('parallel')}
-                            teamRunView={teamRun.state}
-                            onTeamRunAck={teamRun.applyAck}
-                            onTeamSlotPaused={teamRun.applyLocalPause}
-                            onRunStateStale={teamRun.reconcile}
-                            warmupStatus={warmupRuntimeStatus.get(assistant.slot_id)?.status}
-                            fallbackAvailability={
-                              isLeaderSlot
-                                ? teamWarmupPhaseAvailability(warmupPhase)
-                                : assistant.context_reset.availability
-                            }
-                            warmupDisabled={isWarmingUp}
-                          />
-                        </div>
-                      );
-                    })()
-                  ) : (
-                    <>
-                      {showLeftArrow && (
-                        <div
-                          className='absolute start-0 top-0 bottom-0 w-48px z-20 flex items-center justify-center cursor-pointer opacity-80 hover:opacity-100 transition-opacity'
-                          style={{ background: 'linear-gradient(90deg, var(--color-bg-1) 40%, transparent)' }}
-                          onClick={scrollToPrev}
-                        >
-                          <div
-                            className='w-32px h-32px rd-full flex items-center justify-center'
-                            style={{ background: 'rgba(0,0,0,0.5)', lineHeight: 0 }}
-                          >
-                            <Left size='24' fill='#fff' />
-                          </div>
-                        </div>
-                      )}
-                      <div
-                        ref={scrollContainerRef}
-                        className='flex h-full w-full overflow-x-auto overflow-y-hidden [scrollbar-width:none]'
-                        style={{ scrollSnapType: 'x proximity' }}
-                      >
-                        {assistants.map((assistant, index) => {
-                          const isSingle = assistants.length <= 2;
-                          const isLeaderSlot = assistant.slot_id === leadAssistant?.slot_id;
-                          const isLastColumn = index === assistants.length - 1;
-                          return (
-                            <div
-                              key={assistant.slot_id}
-                              ref={(el) => {
-                                assistantRefs.current[assistant.slot_id] = el;
-                              }}
-                              data-slot-id={assistant.slot_id}
-                              data-role={isLeaderSlot ? 'leader' : 'member'}
-                              // 列间灰色隔离线：除最后一列外，右侧加一条分隔线，避免多列浅底粘连看不清边界。
-                              className={`relative h-full ${isLastColumn ? '' : 'border-e border-solid border-[color:var(--border-base)]'}`}
-                              style={{
-                                // Always flex-grow to fill available space; each slot starts at 400px
-                                // basis so the layout is stable, but spare room is distributed evenly
-                                // instead of leaving empty gaps to the right. When the team is wider
-                                // than the viewport we preserve the 400px floor (prevents shrinking
-                                // into unreadable cards) so horizontal scroll kicks in naturally.
-                                flex: '1 1 400px',
-                                minWidth: isSingle ? '240px' : '400px',
-                                scrollSnapAlign: 'start',
-                              }}
-                            >
-                              <AssistantChatSlot
-                                assistant={assistant}
-                                team_id={team.id}
-                                isLeader={isLeaderSlot}
-                                color={colorOf(assistant.slot_id)}
-                                onToggleFullscreen={() => {
-                                  switchTab(assistant.slot_id);
-                                  setViewMode('single');
-                                }}
-                                teamRunView={teamRun.state}
-                                onTeamRunAck={teamRun.applyAck}
-                                onTeamSlotPaused={teamRun.applyLocalPause}
-                                onRunStateStale={teamRun.reconcile}
-                                warmupStatus={warmupRuntimeStatus.get(assistant.slot_id)?.status}
-                                fallbackAvailability={
-                                  isLeaderSlot
-                                    ? teamWarmupPhaseAvailability(warmupPhase)
-                                    : assistant.context_reset.availability
-                                }
-                                warmupDisabled={isWarmingUp}
-                              />
-                            </div>
-                          );
-                        })}
+                  <div className='relative flex flex-1 min-h-0'>
+                    <TeamWarmupOverlay
+                      phase={warmupPhase}
+                      assistants={assistants}
+                      runtimeStatus={warmupRuntimeStatus}
+                      colorOf={colorOf}
+                      onRetry={onRetryWarmup}
+                    />
+                    {viewMode === 'board' ? (
+                      // 看板视图：支持按成员泳道与按需求交付切换。
+                      <div className='flex-1 h-full min-w-0'>
+                        <TeamActivityView
+                          team={team}
+                          projectId={teamProjectId}
+                          violations={governance.violations}
+                          onFocusMember={(slotId) => {
+                            switchTab(slotId);
+                            setViewMode('single');
+                          }}
+                          onGrantViolation={(violation) => {
+                            void governance.grantWriteAccess(violation).then((ok) => {
+                              if (ok) Message.success(t('team.governance.grantSuccess', { path: violation.path }));
+                              else Message.error(t('team.governance.grantFailed'));
+                            });
+                          }}
+                        />
                       </div>
-                      {showRightArrow && (
-                        <div
-                          className='absolute end-0 top-0 bottom-0 w-48px z-20 flex items-center justify-center cursor-pointer opacity-80 hover:opacity-100 transition-opacity'
-                          style={{ background: 'linear-gradient(270deg, var(--color-bg-1) 40%, transparent)' }}
-                          onClick={scrollToNext}
-                        >
-                          <div
-                            className='w-32px h-32px rd-full flex items-center justify-center'
-                            style={{ background: 'rgba(0,0,0,0.5)', lineHeight: 0 }}
-                          >
-                            <Right size='24' fill='#fff' />
+                    ) : isSingleView ? (
+                      // 单聊视图：全屏显示当前选中成员（activeSlotId），找不到时回退到 Leader。
+                      (() => {
+                        const assistant =
+                          assistants.find((candidate) => candidate.slot_id === activeSlotId) ??
+                          leadAssistant ??
+                          assistants[0];
+                        if (!assistant) return null;
+                        const isLeaderSlot = assistant.slot_id === leadAssistant?.slot_id;
+                        return (
+                          <div className='flex-1 h-full'>
+                            <AssistantChatSlot
+                              assistant={assistant}
+                              team_id={team.id}
+                              isLeader={isLeaderSlot}
+                              color={colorOf(assistant.slot_id)}
+                              isFullscreen
+                              onToggleFullscreen={() => setViewMode('overview')}
+                              teamRunView={teamRun.state}
+                              onTeamRunAck={teamRun.applyAck}
+                              onTeamSlotPaused={teamRun.applyLocalPause}
+                              onRunStateStale={teamRun.reconcile}
+                              warmupStatus={warmupRuntimeStatus.get(assistant.slot_id)?.status}
+                              fallbackAvailability={
+                                isLeaderSlot
+                                  ? teamWarmupPhaseAvailability(warmupPhase)
+                                  : assistant.context_reset.availability
+                              }
+                              warmupDisabled={isWarmingUp}
+                            />
                           </div>
-                        </div>
-                      )}
-                    </>
-                  )}
+                        );
+                      })()
+                    ) : (
+                      <div className='flex-1 h-full min-w-0'>
+                        <TeamOverview
+                          team={team}
+                          projectId={teamProjectId}
+                          slotWorkBySlot={teamRun.state.slotWorkBySlot}
+                          reworkLimit={governance.guardrails.max_rework_cycles}
+                          onOpenMember={openMemberChat}
+                        />
+                      </div>
+                    )}
+                  </div>
                 </div>
               </ChatLayout>
             </TeamQuestionProvider>

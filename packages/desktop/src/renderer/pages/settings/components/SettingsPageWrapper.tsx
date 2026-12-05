@@ -18,6 +18,7 @@ import {
   Key,
   Lightning,
   LinkCloud,
+  Peoples,
   Puzzle,
   Robot,
   System,
@@ -66,6 +67,7 @@ export function getBuiltinSettingsNavItems(isDesktop: boolean, t: TranslateFn): 
       icon: <Toolkit theme='outline' size='16' />,
       path: 'tools',
     },
+    team: { id: 'team', label: t('settings.team'), icon: <Peoples theme='outline' size='16' />, path: 'team' },
     appearance: {
       id: 'appearance',
       label: t('settings.appearancePanel'),

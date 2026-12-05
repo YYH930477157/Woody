@@ -365,4 +365,30 @@ describe('TeamTabs', () => {
     });
     expect(requestSetLead).toHaveBeenCalledTimes(2);
   });
+
+  it('renders governance alert shield badges on member tabs according to alert level', () => {
+    render(
+      <TeamTabsProvider
+        assistants={assistants}
+        statusMap={new Map()}
+        defaultActiveSlotId='lead-slot'
+        team_id='team-1'
+        renameAssistant={renameAssistantMock}
+        setLeadAssistant={setLeadAssistantMock}
+      >
+        <TeamTabs
+          warmingUp={false}
+          governanceAlertBySlot={
+            new Map([
+              ['lead-slot', 'warning'],
+              ['worker-slot', 'tripped'],
+            ])
+          }
+        />
+      </TeamTabsProvider>
+    );
+
+    expect(screen.getByTestId('team-tab-governance-lead-slot')).toHaveAttribute('data-level', 'warning');
+    expect(screen.getByTestId('team-tab-governance-worker-slot')).toHaveAttribute('data-level', 'tripped');
+  });
 });

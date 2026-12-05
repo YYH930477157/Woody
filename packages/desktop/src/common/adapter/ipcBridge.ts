@@ -2601,6 +2601,7 @@ export const team = {
       agents: p.agents.map(toBackendAssistant),
       ...(p.workspace ? { workspace: p.workspace } : {}),
       ...(p.member_extras ? { member_extras: p.member_extras } : {}),
+      ...(p.guardrails ? { guardrails: p.guardrails } : {}),
     })),
     fromBackendTeam
   ),
@@ -2760,6 +2761,44 @@ export const team = {
       reason: p.reason,
     })
   ),
+  /** Update FinOps / circuit-breaker guardrails for an existing team. */
+  updateGuardrails: httpPatch<
+    import('@/common/types/team/teamTypes').TeamGuardrails,
+    { team_id: string; guardrails: import('@/common/types/team/teamTypes').TeamGuardrails }
+  >(
+    (p) => `/api/teams/${p.team_id}/guardrails`,
+    (p) => p.guardrails
+  ),
+  /** Temporarily grant a member write access to specific shared/unowned paths. */
+  grantSharedWrite: httpPost<void, import('@/common/types/team/teamTypes').ITeamGrantWriteParams>(
+    (p) => `/api/teams/${p.team_id}/agents/${p.slot_id}/write-grants`,
+    (p) => ({
+      paths: p.paths,
+      ...(p.task_id ? { task_id: p.task_id } : {}),
+    })
+  ),
+  /** List engine-managed Convoy batches and requirements (Phase 3). */
+  listBatches: httpGet<import('@/common/types/team/teamTypes').ITeamBatchState[], { team_id: string }>(
+    (p) => `/api/teams/${p.team_id}/batches`
+  ),
+  /** The user's review of a finished requirement: accept, accept although the check failed, or send it back. */
+  reviewRequirement: httpPost<
+    void,
+    {
+      team_id: string;
+      key: string;
+      decision: import('@/common/types/team/orchestration').TeamRequirementDecision;
+      note?: string;
+    }
+  >(
+    (p) => `/api/teams/${p.team_id}/requirements/${encodeURIComponent(p.key)}/review`,
+    (p) => ({ decision: p.decision, ...(p.note ? { note: p.note } : {}) })
+  ),
+  /** Release the engine-level onboarding barrier early so the dispatcher can start immediately. */
+  releaseOnboardingBarrier: httpPost<void, { team_id: string; reason?: string }>(
+    (p) => `/api/teams/${p.team_id}/onboarding/release`,
+    (p) => (p.reason ? { reason: p.reason } : undefined)
+  ),
   agentStatusChanged: wsEmitter<ITeamAgentStatusEvent>('team.agentStatusChanged'),
   agentSpawned: wsEmitter<ITeamAgentSpawnedEvent>('team.agentSpawned'),
   agentRemoved: wsEmitter<ITeamAgentRemovedEvent>('team.agentRemoved'),
@@ -2785,6 +2824,10 @@ export const team = {
   childTurnCompleted: wsEmitter<ITeamChildTurnEvent>('team.childTurnCompleted'),
   childTurnCancelled: wsEmitter<ITeamChildTurnEvent>('team.childTurnCancelled'),
   slotWorkChanged: wsEmitter<ITeamSlotWorkChangedEvent>('team.slotWorkChanged'),
+  policyViolation: wsEmitter<import('@/common/types/team/teamTypes').ITeamPolicyViolationEvent>('team.policyViolation'),
+  guardrailTriggered: wsEmitter<import('@/common/types/team/teamTypes').ITeamGuardrailEvent>('team.guardrailTriggered'),
+  batchChanged: wsEmitter<import('@/common/types/team/teamTypes').ITeamBatchState>('team.batchChanged'),
+  watchdogAlert: wsEmitter<import('@/common/types/team/teamTypes').ITeamWatchdogAlertEvent>('team.watchdogAlert'),
 };
 
 export const sidebar = {

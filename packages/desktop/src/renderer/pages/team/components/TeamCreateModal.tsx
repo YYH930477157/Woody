@@ -3,10 +3,16 @@ import { Button, Input, Message } from '@arco-design/web-react';
 import type { RefInputType } from '@arco-design/web-react/es/Input/interface';
 import { Plus } from '@icon-park/react';
 import { useTranslation } from 'react-i18next';
+import { useNavigate } from 'react-router-dom';
 import { mutate } from 'swr';
 import { ipcBridge } from '@/common';
 import type { TTeam } from '@/common/types/team/teamTypes';
-import type { ModuleExpert } from '@/common/types/team/moduleExperts';
+import {
+  handPickedTeamGuardrails,
+  normalizeTeamGuardrails,
+  type TeamMemberWritePolicy,
+} from '@/common/types/team/governance';
+import { normalizeExpertPath, type ModuleExpert } from '@/common/types/team/moduleExperts';
 import type { TeamAssistantInput } from '@/common/adapter/teamMapper';
 import { useAuth } from '@renderer/hooks/context/AuthContext';
 import { useLayoutContext } from '@/renderer/hooks/context/LayoutContext';
@@ -35,10 +41,34 @@ import ModuleExperts, {
   useModuleExperts,
 } from '../WorkflowPresets/ModuleExperts';
 import { prepareTeamMemberExtras } from '../WorkflowPresets/memberExtras';
+import { saveTeamGovernance } from '../WorkflowPresets/Governance/governanceStorage';
 import IsolatedWorkspaceOption, { IsolatedWorkspaceError, useIsolatedWorkspace } from '../IsolatedWorkspace';
 
 /** Reasons the main process reports for a folder that cannot get a separate workspace. */
 const ISOLATED_REASONS = new Set(['notRepository', 'detached', 'noCommits']);
+
+/** Adds the shared team session folder as an auxiliary writable prefix for scoped/readonly policies. */
+function attachSessionDirToPolicies(
+  agents: TeamAssistantInput[],
+  sessionDir: string | undefined
+): TeamAssistantInput[] {
+  if (!sessionDir?.trim()) return agents;
+  const normalized = normalizeExpertPath(sessionDir);
+  const prefix = normalized.endsWith('/') ? normalized : `${normalized}/`;
+  return agents.map((agent) => {
+    const policy = agent.write_policy;
+    if (!policy || policy.mode === 'unrestricted') return agent;
+    const existing = policy.auxiliary_writable_paths ?? [];
+    if (existing.includes(prefix)) return agent;
+    return {
+      ...agent,
+      write_policy: {
+        ...policy,
+        auxiliary_writable_paths: [...existing, prefix],
+      },
+    };
+  });
+}
 
 // [E2E SYNC] 修改此组件的 DOM 结构（class、标题、关闭按钮等）时，
 // 必须同步更新 tests/e2e/cases/teams/team-create.e2e.ts、team-whitelist.e2e.ts、
@@ -57,6 +87,7 @@ type Props = {
 const TeamCreateModal: React.FC<Props> = ({ visible, onClose, onCreated }) => {
   const { t, i18n } = useTranslation();
   const { user } = useAuth();
+  const navigate = useNavigate();
   const layout = useLayoutContext();
   const isMobile = layout?.isMobile ?? false;
   const { assistants: allAssistants } = useTeamAssistantOptions(i18n?.language ?? 'en-US');
@@ -117,6 +148,14 @@ const TeamCreateModal: React.FC<Props> = ({ visible, onClose, onCreated }) => {
     discardPreparedWorkflow(preparedWorkflow);
     isolated.discard();
     resetModalState();
+  };
+
+  // New-team defaults live in Settings → Team; going there closes this dialog.
+  const openTeamSettings = () => {
+    handleClose();
+    Promise.resolve(navigate('/settings/team')).catch((error: unknown) => {
+      console.error('Navigation failed:', error);
+    });
   };
 
   const handleSelectAssistant = (assistant: TeamAssistantOption) => {
@@ -204,6 +243,12 @@ const TeamCreateModal: React.FC<Props> = ({ visible, onClose, onCreated }) => {
             const onboarding = experts.onboard ? onboardingIds(chosenExperts.experts, briefs) : [];
             // The dispatcher leads the meter business: it writes the overview a project lacks.
             const businessOnboarding = experts.onboard && experts.businessMissing;
+            const pack = experts.activePack;
+            const expertSkillsById = pack
+              ? Object.fromEntries(
+                  pack.default_experts.filter((item) => item.skills?.length).map((item) => [item.id, item.skills!])
+                )
+              : undefined;
             agents = await prepareRoles({
               base: workflowBase,
               teamName: name,
@@ -211,11 +256,17 @@ const TeamCreateModal: React.FC<Props> = ({ visible, onClose, onCreated }) => {
               workspace,
               roles: buildExpertTeamRoles({
                 ...chosenExperts,
-                labels: { dispatcher: t('team.experts.roles.dispatcher'), verifier: t('team.experts.roles.verifier') },
+                labels: {
+                  dispatcher: pack?.dispatcher.role_name || t('team.experts.roles.dispatcher'),
+                  verifier: pack?.verifier.role_name || t('team.experts.roles.verifier'),
+                },
                 knowledge,
                 briefs,
                 onboarding,
                 businessOnboarding,
+                enforceWriteScope: experts.guardrails.enforce_write_scope !== false,
+                ...(pack ? { dispatcherSkills: pack.dispatcher.skills ?? [] } : {}),
+                ...(expertSkillsById && Object.keys(expertSkillsById).length ? { expertSkillsById } : {}),
               }),
             });
             onboardingRef.current = {
@@ -282,13 +333,23 @@ const TeamCreateModal: React.FC<Props> = ({ visible, onClose, onCreated }) => {
         },
         withCodebaseMemory: !workflowPreset,
       });
+      const agentsWithSessionScope = attachSessionDirToPolicies(agents, memberExtras?.session_files?.dir);
+      // A hand-picked team led by the meter lead keeps its requirement confirmation gate.
+      const leadAssistantId = workflowPreset
+        ? undefined
+        : selectedMembers.find((member) => member.selectionId === leaderSelectionId)?.assistant.id;
+      const guardrailsPayload =
+        workflowPreset === 'experts'
+          ? normalizeTeamGuardrails(experts.guardrails)
+          : handPickedTeamGuardrails(leadAssistantId, experts.guardrails);
       const team = await ipcBridge.team.create.invoke({
         user_id,
         name,
         workspace: teamWorkspace,
         workspace_mode: isolated.enabled ? 'isolated' : 'shared',
-        agents,
+        agents: agentsWithSessionScope,
         ...(memberExtras ? { member_extras: memberExtras } : {}),
+        ...(guardrailsPayload ? { guardrails: guardrailsPayload } : {}),
       });
 
       // The platform bridge swallows provider errors and returns a sentinel object
@@ -296,6 +357,14 @@ const TeamCreateModal: React.FC<Props> = ({ visible, onClose, onCreated }) => {
       if (result.__bridgeError) {
         Message.error(getConversationCreateErrorMessage(result.message ?? t('team.create.error'), t));
         return;
+      }
+
+      if (workflowPreset === 'experts' && team?.id && guardrailsPayload) {
+        const policiesByName: Record<string, TeamMemberWritePolicy> = {};
+        for (const agent of agentsWithSessionScope) {
+          if (agent.write_policy) policiesByName[agent.assistant_name] = agent.write_policy;
+        }
+        saveTeamGovernance(team.id, { guardrails: guardrailsPayload, policiesByName });
       }
 
       const learning = workflowPreset === 'experts' ? onboardingRef.current : undefined;
@@ -549,6 +618,7 @@ const TeamCreateModal: React.FC<Props> = ({ visible, onClose, onCreated }) => {
               workspace={workspace}
               state={experts}
               disabled={loading || Boolean(preparedWorkflow)}
+              onOpenTeamSettings={openTeamSettings}
             />
           )}
         </div>

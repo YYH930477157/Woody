@@ -113,9 +113,9 @@
   },
   "view": {
     "label": "视图",
-    "parallel": "并行",
-    "single": "单聊",
-    "board": "看板"
+    "overview": "总览",
+    "single": "成员对话",
+    "board": "详细消息"
   },
   "warmup": {
     "title": "正在唤醒团队…",
@@ -166,6 +166,8 @@
   },
   "activity": {
     "control": {
+      "layoutMembers": "按成员",
+      "layoutDelivery": "按交付",
       "sortNewest": "最新",
       "sortOldest": "最早",
       "filterAll": "全部",
@@ -200,6 +202,28 @@
       "idle_notification": "空闲通知",
       "shutdown_request": "关闭请求"
     }
+  },
+  "delivery": {
+    "stage": {
+      "planning": "待确认",
+      "implementing": "实施中",
+      "verifying": "待验证",
+      "blocked": "阻塞 / 返工",
+      "done": "已完成"
+    },
+    "emptyStage": "暂无条目",
+    "loadMore": "加载更早动态",
+    "reworkCount": "返工 {{count}} 轮",
+    "confirmed": "已确认",
+    "confirmedTooltip": "你在 {{time}} 确认了这个需求",
+    "focusMemberTooltip": "切换到 {{name}} 对话",
+    "verificationLabel": "验证核对",
+    "checkedCount": "已复核 {{count}}",
+    "uncheckedCount": "未复核 {{count}}",
+    "taskProgress": "任务 {{done}}/{{total}}",
+    "violationBlocked": "已拦截越界修改：{{path}}",
+    "filesChanged": "改动 {{count}} 个文件",
+    "viewVerifier": "查看验证员"
   },
   "workflow": {
     "label": "工作流模板",
@@ -312,7 +336,9 @@
     "barText": "{{name}} 在等你回答：{{question}}",
     "barAction": "回答",
     "cancelled": "{{name}} 已收回问题。",
-    "answerFailed": "回答没有送达，请重试。"
+    "answerFailed": "回答没有送达，请重试。",
+    "confirmTag": "确认需求 {{keys}}",
+    "confirmHint": "选这一项即确认需求，之后改代码和测试不再问你，最后由你验收。只写文字表示要修改，总管改好后再问一次，第二次怎么回答都算确认。"
   },
   "leadTransfer": {
     "settingsAction": "更换团队负责人",
@@ -328,5 +354,211 @@
     "interruptConfirmTitle": "中断当前工作并更换团队负责人？",
     "interruptConfirmContent": "这将停止 {{busyMembers}} 的当前工作，并将 {{nextLead}} 设为团队负责人，取代 {{currentLead}}。现有对话和团队历史会保留。",
     "interruptConfirmButton": "中断并更换负责人"
+  },
+  "governance": {
+    "headerAction": "权限与护栏",
+    "modalTitle": "团队写权限与护栏",
+    "writeScopeLabel": "启用文件归属写保护",
+    "confirmationLabel": "需求确认后才开工",
+    "confirmationHint": "总管和你确认需求（R1、R2…）之后，成员才能接到这个需求的任务；确认最多两轮。同一需求返工超过上限时，要你再确认一次才能继续。",
+    "writeScopeHint": "验证员不能改项目源码。专家或总管改专家名下的文件会放行，但会在团队页提示，并要求写进汇报。知识目录（.woody）和团队文件夹所有成员都能写，功能卡片里自动生成的部分受保护。",
+    "guardrailsTitle": "护栏上限",
+    "unlimited": "不限",
+    "summarySteps": "步数 ≤ {{steps}}",
+    "summaryRework": "返工 ≤ {{cycles}} 轮",
+    "summaryConcurrency": "并发 ≤ {{workers}}",
+    "summaryTokens": "预算 {{tokens}}",
+    "fields": {
+      "maxStepsPerTurn": "单轮最大步数",
+      "maxReworkCycles": "最大返工轮次",
+      "maxConcurrentWorkers": "最大并发成员数",
+      "tokenBudget": "Token 预算上限"
+    },
+    "saved": "护栏配置已更新",
+    "memberPoliciesTitle": "成员写权限范围",
+    "sessionTokens": "本会话已用 Token：{{tokens}}",
+    "memberTokens": "{{tokens}} tokens",
+    "unownedOnly": "可改无人认领的文件；改专家名下的文件会留记录",
+    "policyMode": {
+      "readonly": "只读",
+      "scoped": "限定路径",
+      "unrestricted": "不限制"
+    },
+    "violationWithOwner": "{{name}} 试图修改 {{path}}（归属：{{owner}}），已被写保护拦截。",
+    "crossOwnerEdit": "{{name}} 改了 {{owner}} 名下的 {{path}}（已放行，需在汇报里说明）。",
+    "violationGeneric": "{{name}} 试图越界修改 {{path}}，已被写保护拦截。",
+    "violationEvaluationOnly": "{{name}} 手上只有只读评估任务，不能改 {{path}}，已拦截；要改代码由总管另派实施任务。",
+    "violationTaskRequired": "{{name}} 手上没有任务，不能改 {{path}}，已拦截；改代码需要已确认需求的任务。",
+    "grantOnce": "临时授权此文件",
+    "grantSuccess": "已临时授权写入 {{path}}，该成员下一次结束一轮时自动收回。",
+    "grantFailed": "临时授权失败，请升级 AionCore 或交由总管转派。",
+    "teamScope": "团队",
+    "alertStepsWarning": "{{name}} 本轮已执行 {{current}}/{{limit}} 步，接近步数上限。",
+    "alertStepsTripped": "{{name}} 本轮已达 {{limit}} 步护栏上限（当前 {{current}} 步）。",
+    "alertTokensWarning": "团队 Token 消耗 {{current}}/{{limit}}，接近预算上限。",
+    "alertTokensTripped": "团队 Token 消耗 {{current}} 已触达 {{limit}} 预算上限。",
+    "alertReworkTripped": "需求已达到返工轮次上限（{{current}}/{{limit}} 轮）。",
+    "autoPaused": "已自动暂停",
+    "pauseMember": "暂停成员",
+    "pausedSuccess": "已暂停 {{name}}。",
+    "pausedFailed": "暂时无法暂停该成员。",
+    "dismiss": "忽略",
+    "capsuleAlertWarning": "已触发护栏预警",
+    "capsuleAlertTripped": "已触发写保护或护栏熔断",
+    "watchdogPingPong": "{{name}} 与 {{peer}} 短时间内来回发送了 {{count}} 条消息且无任务推进。",
+    "watchdogIdlePolling": "{{name}} 在同一轮内连续轮询状态 {{count}} 次且未推进任务。"
+  },
+  "packs": {
+    "label": "行业专家包",
+    "apply": "应用模板",
+    "export": "导出行业包",
+    "exportSuccess": "已保存行业包到 {{file}}",
+    "exportFailed": "保存行业包失败：{{message}}",
+    "source": {
+      "project": "项目",
+      "user": "自定义",
+      "builtin": "内置"
+    }
+  },
+  "defaultsPanel": {
+    "intro": "这里是新建团队时使用的默认设置。已有团队保留自己的设置，可在团队页顶部的“权限与护栏”里单独调整。团队成员不会因为一轮运行时间长而被打断。",
+    "createSummary": "新团队使用设置中的团队默认值：",
+    "writeScopeOn": "写保护：开",
+    "writeScopeOff": "写保护：关",
+    "openSettings": "在设置中修改",
+    "concurrencyHint": "同时干活的成员上限，不含总管。中转站或本地模型容易限流时调低。留空表示不限。",
+    "reworkHint": "同一需求返工超过这个次数时提醒你；开着“需求确认后才开工”时，要你再确认一次才能继续返工。留空表示不限。",
+    "stepsHint": "一轮调用工具达到这个次数时，取消这一轮并暂停该成员。本地模型较慢时建议留空（不限）。",
+    "tokensHint": "整个团队累计用量达到上限时，取消当前这一轮并暂停该成员。留空表示不限。",
+    "pingPongLabel": "来回消息提醒",
+    "pingPongOn": "来回消息提醒：开",
+    "pingPongHint": "两位成员 2 分钟内互发 4 条以上消息、而任务没有进展时提醒你，不会暂停成员。",
+    "saveFailed": "保存失败：{{message}}"
+  },
+  "overview": {
+    "inbox": {
+      "title": "等你处理",
+      "count": "{{count}} 件",
+      "empty": "没有要你处理的事，团队在自己推进",
+      "hint": "只有需要你决定的事会出现在这里",
+      "confirmTitle": "确认需求：{{title}}",
+      "questionTitle": "{{name}} 在问你：{{title}}",
+      "acceptTitle": "待验收：{{title}}",
+      "answer": "去回答",
+      "review": "看改动并验收"
+    },
+    "stage": {
+      "confirm": "待确认",
+      "evaluate": "评估",
+      "implement": "实施",
+      "check": "检查",
+      "accept": "待验收",
+      "done": "已完成"
+    },
+    "board": {
+      "title": "需求",
+      "hint": "点卡片看确认记录、步骤和改动",
+      "empty": "还没有需求，在下面给团队提一个。"
+    },
+    "card": {
+      "waiting": "等你",
+      "failed": "检查未通过",
+      "rework": "返工 {{count}}/{{limit}}",
+      "reworkNoLimit": "返工 {{count}}",
+      "files": "{{count}} 个文件",
+      "reopened": "你要修改",
+      "unplanned": "还没安排"
+    },
+    "members": {
+      "title": "成员",
+      "window": "最近 30 分钟",
+      "open": "打开对话"
+    },
+    "memberState": {
+      "working": "工作中",
+      "idle": "空闲",
+      "waiting": "等你",
+      "queued": "排队中",
+      "paused": "已暂停",
+      "error": "出错"
+    },
+    "doing": {
+      "task": "{{kind}} {{key}}：{{title}}",
+      "plan": "安排工作",
+      "reply": "汇报、回复消息",
+      "idleFor": "空闲 {{minutes}} 分钟",
+      "runningFor": "这一轮 {{minutes}} 分钟"
+    },
+    "kind": {
+      "plan": "协调",
+      "evaluate": "评估",
+      "implement": "实施",
+      "check": "检查",
+      "user": "等你"
+    },
+    "detail": {
+      "empty": "选一个需求查看详情",
+      "rounds": "确认记录",
+      "round": "第 {{n}} 轮 · {{time}}",
+      "continueRound": "继续修改 · {{time}}",
+      "answer": "你的回答：",
+      "noAnswer": "没有填写",
+      "notAsked": "总管还没有请你确认",
+      "pendingQuestion": "总管在等你回答",
+      "steps": "步骤",
+      "noSteps": "确认后才开始",
+      "verdict": "检查结论",
+      "files": "改动",
+      "noFiles": "交接里没有列出改动的文件，改动见成员的汇报。",
+      "noDiff": "和上次提交相比没有差异",
+      "binary": "二进制文件",
+      "diffFailed": "读取改动失败",
+      "noRepo": "不在 Git 仓库里，看不到差异",
+      "reviewRound": "验收时要求修改 · {{time}}",
+      "reviewNote": "你的修改意见："
+    },
+    "step": {
+      "evaluate": "评估",
+      "implement": "实施",
+      "check": "检查",
+      "readonly": "只读",
+      "minutes": "{{minutes}} 分钟"
+    },
+    "taskStatus": {
+      "pending": "排队",
+      "in_progress": "进行中",
+      "completed": "完成",
+      "deleted": "已删除"
+    },
+    "verdict": {
+      "passed": "通过",
+      "concerns": "通过，有顾虑",
+      "changes_requested": "未通过",
+      "blocked": "受阻",
+      "none": "还没有检查结论",
+      "noVerifier": "团队里没有检查员，这一步跳过"
+    },
+    "review": {
+      "accept": "验收通过",
+      "changes": "要修改",
+      "waive": "仍然验收",
+      "waiveTitle": "检查没有通过，仍然验收？",
+      "waiveContent": "{{key}} 会记为已验收（放行），团队不再修改它。",
+      "changesPlaceholder": "写下要改什么，总管会建返工任务",
+      "send": "发给总管",
+      "cancel": "取消",
+      "accepted": "已验收 · {{time}}",
+      "waived": "已放行 · {{time}}",
+      "reopened": "你在 {{time}} 要求修改",
+      "acceptSuccess": "已验收 {{key}}",
+      "changesSent": "已发给总管",
+      "failed": "操作失败，请重试"
+    },
+    "composer": {
+      "placeholder": "给团队提需求：写清楚要改什么、改成什么样。总管会先和你确认理解。",
+      "send": "发给总管",
+      "sent": "已发给总管",
+      "failed": "发送失败，请重试"
+    }
   }
 }

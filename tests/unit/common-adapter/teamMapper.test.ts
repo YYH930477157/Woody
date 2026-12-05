@@ -186,6 +186,47 @@ describe('teamMapper', () => {
     ).not.toHaveProperty('backend');
   });
 
+  it('serializes and hydrates write_policy and team guardrails when present', () => {
+    const writePolicy = {
+      mode: 'scoped' as const,
+      writable_paths: ['src/alarm/'],
+      auxiliary_writable_paths: ['.woody/features/alarm.md'],
+    };
+    const serialized = toBackendAssistant({
+      role: 'teammate',
+      assistant_name: 'Alarm Expert',
+      assistant_id: 'assistant-alarm',
+      write_policy: writePolicy,
+    });
+    expect(serialized.write_policy).toEqual(writePolicy);
+
+    const team = fromBackendTeam({
+      id: 'team-gov',
+      name: 'Governed',
+      workspace: '/tmp/ws',
+      workspace_mode: 'shared',
+      leader_assistant_id: 'slot-1',
+      guardrails: { enforce_write_scope: true, max_steps_per_turn: 40, max_rework_cycles: 2 },
+      assistants: [
+        {
+          ...contextResetReady,
+          slot_id: 'slot-1',
+          conversation_id: 'conv-1',
+          role: 'leader',
+          assistant_backend: 'aionrs',
+          assistant_name: 'Dispatcher',
+          status: 'idle',
+          write_policy: { mode: 'readonly', auxiliary_writable_paths: ['.woody/business.md'] },
+        },
+      ],
+    });
+    expect(team.guardrails).toEqual({ enforce_write_scope: true, max_steps_per_turn: 40, max_rework_cycles: 2 });
+    expect(team.assistants[0]?.write_policy).toEqual({
+      mode: 'readonly',
+      auxiliary_writable_paths: ['.woody/business.md'],
+    });
+  });
+
   it('rejects new team payloads without assistant identity', () => {
     expect(() =>
       toBackendAssistant({

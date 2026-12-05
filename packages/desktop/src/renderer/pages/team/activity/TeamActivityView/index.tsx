@@ -7,10 +7,12 @@
 import React, { useCallback, useMemo } from 'react';
 import { Spin } from '@arco-design/web-react';
 import { useTranslation } from 'react-i18next';
-import type { TTeam } from '@/common/types/team/teamTypes';
-import { useTeamTabs } from '../hooks/TeamTabsContext';
-import { ActivityTaskIndexProvider } from './ActivityTaskIndexContext';
-import { useBlockerTaskResolver } from './useBlockerTaskResolver';
+import type { ITeamPolicyViolationEvent, TTeam } from '@/common/types/team/teamTypes';
+import { useTeamTabs } from '../../hooks/TeamTabsContext';
+import { useTeamActivityControls } from '../../hooks/useTeamActivityControls';
+import { useTeamQuestionContext } from '../../questions/TeamQuestionContext';
+import { ActivityTaskIndexProvider } from '../ActivityTaskIndexContext';
+import { useBlockerTaskResolver } from '../useBlockerTaskResolver';
 import './activityHighlight.css';
 import {
   ACTIVITY_FALLBACK_LANE,
@@ -19,30 +21,41 @@ import {
   isTerminalTaskStatus,
   type ActivityItem,
   type ActivityLane,
-} from './activityTypes';
-import { useTeamActivityFeed } from './useTeamActivityFeed';
-import ActivityControlBar from './ActivityControlBar';
-import ActivityBoardLayout from './ActivityBoardLayout';
-import type { ActivityIdentityResolver } from './MessageCard';
-import { useTeamActivityControls } from '../hooks/useTeamActivityControls';
+} from '../activityTypes';
+import { useTeamActivityFeed } from '../useTeamActivityFeed';
+import ActivityControlBar from '../ActivityControlBar';
+import ActivityBoardLayout from '../ActivityBoardLayout';
+import DeliveryBoardView from '../Delivery';
+import type { ActivityIdentityResolver } from '../MessageCard';
 
 type Props = {
   team: TTeam;
+  projectId?: string | null;
+  violations?: ReadonlyArray<ITeamPolicyViolationEvent>;
+  onFocusMember?: (slotId: string) => void;
+  onGrantViolation?: (violation: ITeamPolicyViolationEvent) => void;
 };
 
 /**
- * Read-only "message & task" board view for a team. Composes the lazy activity
- * feed, the control bar, and the board layout (one column per member lane).
+ * Team board view supporting both the per-member message & task swimlane board
+ * and the requirement-centric delivery board.
  */
-const TeamActivityView: React.FC<Props> = ({ team }) => {
+const TeamActivityView: React.FC<Props> = ({ team, projectId, violations, onFocusMember, onGrantViolation }) => {
   const { t } = useTranslation();
   const { assistants, colorOf } = useTeamTabs();
+  const questionContext = useTeamQuestionContext();
   const validLaneIds = useMemo(() => assistants.map((a) => a.slot_id), [assistants]);
   const [controls, setControls] = useTeamActivityControls(team.id, validLaneIds);
 
-  // Content filter uses plural UI values; the feed/backend `kind` is singular.
+  // Delivery view needs both tasks and messages to aggregate handoff verdicts.
   const feedKind =
-    controls.contentFilter === 'messages' ? 'message' : controls.contentFilter === 'tasks' ? 'task' : 'all';
+    controls.boardLayout === 'delivery'
+      ? 'all'
+      : controls.contentFilter === 'messages'
+        ? 'message'
+        : controls.contentFilter === 'tasks'
+          ? 'task'
+          : 'all';
   const { messages, tasks, isLoading, isLoadingMore, hasMore, loadMore } = useTeamActivityFeed(
     team.id,
     true,
@@ -150,6 +163,25 @@ const TeamActivityView: React.FC<Props> = ({ team }) => {
             <div className='flex items-center justify-center h-full'>
               <Spin />
             </div>
+          ) : controls.boardLayout === 'delivery' ? (
+            <DeliveryBoardView
+              team={team}
+              projectId={projectId}
+              tasks={tasks}
+              messages={messages}
+              questions={questionContext?.questions ?? []}
+              violations={violations}
+              assistants={assistants}
+              colorOf={colorOf}
+              selectedMembers={controls.selectedMembers}
+              sortDirection={controls.sortDirection}
+              hasMore={hasMore}
+              isLoadingMore={isLoadingMore}
+              onLoadMore={loadMore}
+              onFocusMember={onFocusMember}
+              onOpenQuestion={questionContext?.reopen}
+              onGrantViolation={onGrantViolation}
+            />
           ) : (
             <ActivityBoardLayout
               items={filteredItems}

@@ -5,6 +5,8 @@ import { useTranslation } from 'react-i18next';
 import type { ModuleCardState } from '@/common/types/codebaseMemory/types';
 import { parseExpertPaths } from '@/common/types/team/moduleExperts';
 import ExpertEditor from './ExpertEditor';
+import ExpertPackBar from './ExpertPackBar';
+import GovernanceCreateSection from '../Governance/GovernanceCreateSection';
 import type { ModuleExpertsState } from './useModuleExperts';
 
 export { buildExpertTeamRoles, type ExpertBrief, type ExpertTeamLabels } from './expertRules';
@@ -15,6 +17,8 @@ type Props = {
   workspace: string;
   state: ModuleExpertsState;
   disabled: boolean;
+  /** Leaves the dialog for Settings → Team, where new-team defaults are edited. */
+  onOpenTeamSettings?: () => void;
 };
 
 function cardTagColor(state: ModuleCardState | undefined): 'green' | 'orange' | 'red' | undefined {
@@ -25,7 +29,7 @@ function cardTagColor(state: ModuleCardState | undefined): 'green' | 'orange' | 
 }
 
 /** The module experts of the chosen project: who joins this team, and their saved definitions. */
-const ModuleExperts: React.FC<Props> = ({ workspace, state, disabled }) => {
+const ModuleExperts: React.FC<Props> = ({ workspace, state, disabled, onOpenTeamSettings }) => {
   const { t, i18n } = useTranslation();
   const [open, setOpen] = useState<Set<string>>(() => new Set());
   const [sharedText, setSharedText] = useState<string>();
@@ -130,6 +134,14 @@ const ModuleExperts: React.FC<Props> = ({ workspace, state, disabled }) => {
           />
         </div>
       )}
+      <ExpertPackBar
+        packs={state.packs}
+        activePackId={state.activePackId}
+        canExport={state.ready}
+        disabled={disabled}
+        onApplyPack={state.applyPack}
+        onExportPack={state.exportPack}
+      />
       {state.drafts.length === 0 && (
         <div className='text-12px leading-18px text-t-tertiary'>{t('team.experts.empty')}</div>
       )}
@@ -218,6 +230,13 @@ const ModuleExperts: React.FC<Props> = ({ workspace, state, disabled }) => {
             </span>
           )}
         </div>
+      )}
+      {state.drafts.length > 0 && (
+        <GovernanceCreateSection
+          guardrails={state.guardrails}
+          disabled={disabled}
+          onOpenSettings={onOpenTeamSettings}
+        />
       )}
       <div className='grid grid-cols-[96px_minmax(0,1fr)] items-start gap-x-10px'>
         <span className='pt-6px text-12px leading-18px text-t-secondary'>{t('team.experts.shared')}</span>

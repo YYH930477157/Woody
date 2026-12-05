@@ -9,6 +9,7 @@ import { ACTIVITY_FALLBACK_LANE } from '../activity/activityTypes';
 import type { ActivityControlsState } from '../activity/ActivityControlBar';
 
 const DEFAULTS: ActivityControlsState = {
+  boardLayout: 'members',
   sortDirection: 'desc',
   contentFilter: 'all',
   selectedMembers: [],
@@ -18,6 +19,7 @@ const DEFAULTS: ActivityControlsState = {
 
 const storageKey = (teamId: string): string => `team-activity-controls-${teamId}`;
 
+const LAYOUTS = new Set(['members', 'delivery']);
 const SORTS = new Set(['desc', 'asc']);
 const FILTERS = new Set(['all', 'messages', 'tasks']);
 
@@ -27,6 +29,9 @@ function parseControls(raw: string | null): ActivityControlsState {
   try {
     const o = JSON.parse(raw) as Partial<ActivityControlsState>;
     return {
+      boardLayout: LAYOUTS.has(o.boardLayout as string)
+        ? (o.boardLayout as ActivityControlsState['boardLayout'])
+        : DEFAULTS.boardLayout,
       sortDirection: SORTS.has(o.sortDirection as string)
         ? (o.sortDirection as ActivityControlsState['sortDirection'])
         : DEFAULTS.sortDirection,

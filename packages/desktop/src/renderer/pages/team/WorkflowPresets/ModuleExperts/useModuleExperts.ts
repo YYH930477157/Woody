@@ -8,6 +8,13 @@ import type {
   ModuleCards,
 } from '@/common/types/codebaseMemory/types';
 import {
+  BUILTIN_EXPERT_PACKS,
+  buildExpertPackManifest,
+  type ExpertPackEntry,
+  type ExpertPackManifest,
+} from '@/common/types/team/expertPack';
+import { useTeamDefaults } from '../Governance/useTeamDefaults';
+import {
   EXPERT_NAME_MAX,
   EXPERT_SUMMARY_MAX,
   expertIssue,
@@ -115,6 +122,12 @@ export function useModuleExperts(workspace: string, active: boolean) {
   // Experts whose cards are not up to date learn their modules when the team starts, and
   // the dispatcher writes the business overview when the project has none.
   const [onboard, setOnboard] = useState(true);
+  // New teams start with the defaults from Settings → Team; the dialog only shows them.
+  const { defaults: guardrails } = useTeamDefaults();
+  const [packs, setPacks] = useState<ExpertPackEntry[]>(() =>
+    BUILTIN_EXPERT_PACKS.map((manifest) => ({ source: 'builtin', manifest }))
+  );
+  const [activePackId, setActivePackId] = useState<string | undefined>(undefined);
   const available = isElectronDesktop();
   const dirtyRef = useRef(false);
   const sessionRef = useRef(0);
@@ -180,9 +193,19 @@ export function useModuleExperts(workspace: string, active: boolean) {
     const cards = ipcBridge.codebaseMemory.moduleCards
       .invoke({ repoPath: workspace })
       .catch((): ModuleCards | undefined => undefined);
-    Promise.all([ipcBridge.codebaseMemory.experts.invoke({ repoPath: workspace }), cards])
-      .then(([state, moduleCards]) => {
+    const packsPromise = ipcBridge.codebaseMemory.expertPacks?.invoke
+      ? ipcBridge.codebaseMemory.expertPacks.invoke({ repoPath: workspace }).catch((): undefined => undefined)
+      : Promise.resolve(undefined);
+    Promise.all([ipcBridge.codebaseMemory.experts.invoke({ repoPath: workspace }), cards, packsPromise])
+      .then(([state, moduleCards, packsState]) => {
         if (cancelled || sessionRef.current !== session) return;
+        if (packsState?.packs?.length) {
+          setPacks(packsState.packs);
+          setActivePackId(packsState.projectPackId);
+        } else {
+          setPacks(BUILTIN_EXPERT_PACKS.map((manifest) => ({ source: 'builtin', manifest })));
+          setActivePackId(undefined);
+        }
         setLoaded({
           workspace,
           file: state.file,
@@ -324,6 +347,53 @@ export function useModuleExperts(workspace: string, active: boolean) {
     return { experts: loaded.drafts.filter((draft) => draft.selected).map(strip), shared: loaded.shared };
   }, [dirty, loaded]);
 
+  const activePack: ExpertPackManifest | undefined = useMemo(
+    () => packs.find((entry) => entry.manifest.id === activePackId)?.manifest,
+    [activePackId, packs]
+  );
+
+  const applyPack = useCallback(
+    (packId: string) => {
+      const entry = packs.find((item) => item.manifest.id === packId);
+      if (!entry) return;
+      const manifest = entry.manifest;
+      setActivePackId(manifest.id);
+      change((current) => ({
+        ...current,
+        drafts: seedDrafts(
+          manifest.default_experts.map(({ id, name, summary, paths }) => ({ id, name, summary, paths }))
+        ),
+        shared: manifest.shared ? [...manifest.shared] : current.shared,
+      }));
+    },
+    [change, packs]
+  );
+
+  const exportPack = useCallback(async (): Promise<string | undefined> => {
+    if (!loaded || !ready) return undefined;
+    const savePack = ipcBridge.codebaseMemory.saveExpertPack?.invoke;
+    if (!savePack) throw new Error('Expert pack export is unavailable');
+    const strip = ({ key: _key, selected: _selected, ...expert }: ExpertDraft): ModuleExpert => expert;
+    const baseName = workspace.split(/[\\/]/).findLast(Boolean) || 'project';
+    const manifest = buildExpertPackManifest({
+      id: `${baseName}-pack`,
+      name: activePack?.name ?? `${baseName} Experts`,
+      description: activePack?.description ?? '',
+      dispatcherName: activePack?.dispatcher.role_name ?? t('team.experts.roles.dispatcher'),
+      verifierName: activePack?.verifier.role_name ?? t('team.experts.roles.verifier'),
+      dispatcherSkills: activePack?.dispatcher.skills,
+      experts: loaded.drafts.map(strip),
+      shared: loaded.shared,
+      guardrails,
+    });
+    const nextState = await savePack({ repoPath: loaded.workspace, manifest });
+    if (nextState?.packs?.length) {
+      setPacks(nextState.packs);
+      setActivePackId(nextState.projectPackId ?? manifest.id);
+    }
+    return nextState?.projectPackFile;
+  }, [activePack, guardrails, loaded, ready, t, workspace]);
+
   return {
     available,
     loading,
@@ -340,6 +410,12 @@ export function useModuleExperts(workspace: string, active: boolean) {
     cardOf: (id: string): ModuleCard | undefined => loaded?.cards?.experts.find((card) => card.id === id),
     onboard,
     setOnboard,
+    guardrails,
+    packs,
+    activePackId,
+    activePack,
+    applyPack,
+    exportPack,
     /** Whether the project lacks the business overview, so the dispatcher writes it when the team starts. */
     businessMissing: loaded ? !loaded.business : false,
     file: loaded?.file,

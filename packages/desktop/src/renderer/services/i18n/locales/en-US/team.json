@@ -113,9 +113,9 @@
   },
   "view": {
     "label": "View",
-    "parallel": "Parallel",
-    "single": "Single",
-    "board": "Board"
+    "overview": "Overview",
+    "single": "Member chat",
+    "board": "Messages"
   },
   "warmup": {
     "title": "Waking up the team…",
@@ -166,6 +166,8 @@
   },
   "activity": {
     "control": {
+      "layoutMembers": "By member",
+      "layoutDelivery": "By delivery",
       "sortNewest": "Newest",
       "sortOldest": "Oldest",
       "filterAll": "All",
@@ -200,6 +202,28 @@
       "idle_notification": "Idle notice",
       "shutdown_request": "Shutdown request"
     }
+  },
+  "delivery": {
+    "stage": {
+      "planning": "Planning",
+      "implementing": "Implementing",
+      "verifying": "Verifying",
+      "blocked": "Blocked / Rework",
+      "done": "Done"
+    },
+    "emptyStage": "No items",
+    "loadMore": "Load older activity",
+    "reworkCount": "Rework ×{{count}}",
+    "confirmed": "Confirmed",
+    "confirmedTooltip": "You confirmed this requirement at {{time}}",
+    "focusMemberTooltip": "Jump to {{name}}",
+    "verificationLabel": "Verification",
+    "checkedCount": "Checked {{count}}",
+    "uncheckedCount": "Unverified {{count}}",
+    "taskProgress": "Tasks {{done}}/{{total}}",
+    "violationBlocked": "Blocked edit: {{path}}",
+    "filesChanged": "{{count}} files",
+    "viewVerifier": "Open verifier"
   },
   "workflow": {
     "label": "Workflow template",
@@ -312,7 +336,9 @@
     "barText": "{{name}} is waiting for your answer: {{question}}",
     "barAction": "Answer",
     "cancelled": "{{name}} withdrew the question.",
-    "answerFailed": "Your answer could not be delivered. Please try again."
+    "answerFailed": "Your answer could not be delivered. Please try again.",
+    "confirmTag": "Confirms {{keys}}",
+    "confirmHint": "Picking this option confirms the requirement: the code changes and tests then run without asking you, and you accept the result at the end. Text alone asks for changes; the dispatcher corrects its understanding and asks once more, and any answer to that second round confirms."
   },
   "leadTransfer": {
     "settingsAction": "Change team lead",
@@ -328,5 +354,211 @@
     "interruptConfirmTitle": "Interrupt current work and change team lead?",
     "interruptConfirmContent": "This will stop the active work for {{busyMembers}} and make {{nextLead}} team lead instead of {{currentLead}}. Existing conversations and team history will be kept.",
     "interruptConfirmButton": "Interrupt and change lead"
+  },
+  "governance": {
+    "headerAction": "Guardrails",
+    "modalTitle": "Team Write Scope & Guardrails",
+    "writeScopeLabel": "Enforce file-ownership write protection",
+    "confirmationLabel": "Start only after the requirement is confirmed",
+    "confirmationHint": "Members get tasks for a requirement (R1, R2, …) only after you confirmed it with the dispatcher; confirming takes at most two rounds. When a requirement goes past the rework limit, it continues only after you confirm it again.",
+    "writeScopeHint": "The verifier cannot change project files. A change by an expert or the dispatcher to an expert's file goes through, but it is shown here and must be listed in the report. Every member can write the knowledge folder (.woody) and the team files folder; the generated part of each feature card stays protected.",
+    "guardrailsTitle": "Guardrails",
+    "unlimited": "Unlimited",
+    "summarySteps": "Steps ≤ {{steps}}",
+    "summaryRework": "Rework ≤ {{cycles}}",
+    "summaryConcurrency": "Workers ≤ {{workers}}",
+    "summaryTokens": "Budget {{tokens}}",
+    "fields": {
+      "maxStepsPerTurn": "Max steps per turn",
+      "maxReworkCycles": "Max rework cycles",
+      "maxConcurrentWorkers": "Max concurrent workers",
+      "tokenBudget": "Token budget"
+    },
+    "saved": "Guardrails updated",
+    "memberPoliciesTitle": "Member write scopes",
+    "sessionTokens": "Session tokens: {{tokens}}",
+    "memberTokens": "{{tokens}} tokens",
+    "unownedOnly": "Unowned files; changes to an expert's files are recorded",
+    "policyMode": {
+      "readonly": "Read-only",
+      "scoped": "Scoped",
+      "unrestricted": "Unrestricted"
+    },
+    "violationWithOwner": "{{name}} tried to edit {{path}} (owned by {{owner}}) — blocked by write protection.",
+    "crossOwnerEdit": "{{name}} changed {{path}}, which belongs to {{owner}} (allowed; it must be listed in the report).",
+    "violationGeneric": "{{name}} tried to edit {{path}} outside its write scope — blocked.",
+    "violationEvaluationOnly": "{{name}} has only read-only evaluation tasks and cannot change {{path}} — blocked. The lead creates an implementation task for the change.",
+    "violationTaskRequired": "{{name}} has no open task and cannot change {{path}} — blocked. Code changes need a task for a confirmed requirement.",
+    "grantOnce": "Allow file once",
+    "grantSuccess": "Granted write access to {{path}}; it ends when that member next finishes a turn.",
+    "grantFailed": "Could not grant write access. Update AionCore or assign the file via the dispatcher.",
+    "teamScope": "Team",
+    "alertStepsWarning": "{{name}} used {{current}}/{{limit}} steps in this turn.",
+    "alertStepsTripped": "{{name}} reached the {{limit}}-step turn limit ({{current}} steps).",
+    "alertTokensWarning": "Team token usage {{current}}/{{limit}} is nearing budget.",
+    "alertTokensTripped": "Team token usage {{current}} reached the {{limit}} budget.",
+    "alertReworkTripped": "Requirement reached the rework limit ({{current}}/{{limit}} cycles).",
+    "autoPaused": "Auto-paused",
+    "pauseMember": "Pause member",
+    "pausedSuccess": "Paused {{name}}.",
+    "pausedFailed": "Could not pause this member right now.",
+    "dismiss": "Dismiss",
+    "capsuleAlertWarning": "Guardrail warning active",
+    "capsuleAlertTripped": "Write protection or guardrail triggered",
+    "watchdogPingPong": "{{name}} and {{peer}} exchanged {{count}} rapid messages with no task progress.",
+    "watchdogIdlePolling": "{{name}} polled team status {{count}} times in one turn without dispatching work."
+  },
+  "packs": {
+    "label": "Domain pack",
+    "apply": "Apply pack",
+    "export": "Export .woody/pack.json",
+    "exportSuccess": "Saved pack to {{file}}",
+    "exportFailed": "Could not save expert pack: {{message}}",
+    "source": {
+      "project": "Project",
+      "user": "Custom",
+      "builtin": "Built-in"
+    }
+  },
+  "defaultsPanel": {
+    "intro": "Defaults for new teams. Existing teams keep their own settings, which you change from Guardrails at the top of the team page. A member is never interrupted because a turn runs long.",
+    "createSummary": "This team starts with the defaults from Settings:",
+    "writeScopeOn": "Write protection on",
+    "writeScopeOff": "Write protection off",
+    "openSettings": "Change in Settings",
+    "concurrencyHint": "Most members working at once, not counting the lead. Lower it when your relay or local model throttles. Empty means no limit.",
+    "reworkHint": "Warns you when one requirement goes back for rework more often than this; with “Start only after the requirement is confirmed” on, more rework needs your confirmation again. Empty means no limit.",
+    "stepsHint": "When a turn reaches this many tool calls, it is cancelled and the member is paused. Leave it empty on slow local models.",
+    "tokensHint": "When the whole team’s usage reaches this, the current turn is cancelled and the member is paused. Empty means no limit.",
+    "pingPongLabel": "Back-and-forth warning",
+    "pingPongOn": "Back-and-forth warning on",
+    "pingPongHint": "Warns you when two members trade 4 or more messages within 2 minutes with no task progress. It never pauses anyone.",
+    "saveFailed": "Could not save: {{message}}"
+  },
+  "overview": {
+    "inbox": {
+      "title": "Waiting for you",
+      "count": "{{count}}",
+      "empty": "Nothing needs you; the team moves on its own",
+      "hint": "Only what needs your decision shows here",
+      "confirmTitle": "Confirm the requirement: {{title}}",
+      "questionTitle": "{{name}} asks: {{title}}",
+      "acceptTitle": "To accept: {{title}}",
+      "answer": "Answer",
+      "review": "Review and accept"
+    },
+    "stage": {
+      "confirm": "To confirm",
+      "evaluate": "Evaluating",
+      "implement": "Changing",
+      "check": "Checking",
+      "accept": "To accept",
+      "done": "Done"
+    },
+    "board": {
+      "title": "Requirements",
+      "hint": "Open a card for the confirmation, the steps and the changes",
+      "empty": "No requirements yet. Give the team one below."
+    },
+    "card": {
+      "waiting": "Needs you",
+      "failed": "Check failed",
+      "rework": "Rework {{count}}/{{limit}}",
+      "reworkNoLimit": "Rework {{count}}",
+      "files": "{{count}} files",
+      "reopened": "Sent back",
+      "unplanned": "Not assigned"
+    },
+    "members": {
+      "title": "Members",
+      "window": "Last 30 minutes",
+      "open": "Open chat"
+    },
+    "memberState": {
+      "working": "Working",
+      "idle": "Idle",
+      "waiting": "Needs you",
+      "queued": "Queued",
+      "paused": "Paused",
+      "error": "Error"
+    },
+    "doing": {
+      "task": "{{kind}} {{key}}: {{title}}",
+      "plan": "Coordinating",
+      "reply": "Reporting and replying",
+      "idleFor": "Idle for {{minutes}} min",
+      "runningFor": "This turn: {{minutes}} min"
+    },
+    "kind": {
+      "plan": "Coordinating",
+      "evaluate": "Evaluating",
+      "implement": "Changing",
+      "check": "Checking",
+      "user": "Waiting for you"
+    },
+    "detail": {
+      "empty": "Pick a requirement to see its details",
+      "rounds": "Confirmation",
+      "round": "Round {{n}} · {{time}}",
+      "continueRound": "Continue corrections · {{time}}",
+      "answer": "Your answer: ",
+      "noAnswer": "No text",
+      "notAsked": "The lead has not asked you to confirm yet",
+      "pendingQuestion": "The lead is waiting for your answer",
+      "steps": "Steps",
+      "noSteps": "Starts after the confirmation",
+      "verdict": "Check result",
+      "files": "Changes",
+      "noFiles": "The handoffs list no changed files; see the members' reports.",
+      "noDiff": "No difference from the last commit",
+      "binary": "Binary file",
+      "diffFailed": "Could not read the change",
+      "noRepo": "Not in a Git repository, so no diff",
+      "reviewRound": "Sent back at review · {{time}}",
+      "reviewNote": "You asked for: "
+    },
+    "step": {
+      "evaluate": "Evaluate",
+      "implement": "Change",
+      "check": "Check",
+      "readonly": "read-only",
+      "minutes": "{{minutes}} min"
+    },
+    "taskStatus": {
+      "pending": "Queued",
+      "in_progress": "In progress",
+      "completed": "Done",
+      "deleted": "Deleted"
+    },
+    "verdict": {
+      "passed": "Passed",
+      "concerns": "Passed with concerns",
+      "changes_requested": "Did not pass",
+      "blocked": "Blocked",
+      "none": "No check result yet",
+      "noVerifier": "No verifier on this team; this step is skipped"
+    },
+    "review": {
+      "accept": "Accept",
+      "changes": "Request changes",
+      "waive": "Accept anyway",
+      "waiveTitle": "The check did not pass. Accept anyway?",
+      "waiveContent": "{{key}} is recorded as accepted (waived), and the team stops changing it.",
+      "changesPlaceholder": "Write what should change; the lead creates a correction task",
+      "send": "Send to the lead",
+      "cancel": "Cancel",
+      "accepted": "Accepted · {{time}}",
+      "waived": "Waived · {{time}}",
+      "reopened": "You asked for changes at {{time}}",
+      "acceptSuccess": "{{key}} accepted",
+      "changesSent": "Sent to the lead",
+      "failed": "That did not work. Try again."
+    },
+    "composer": {
+      "placeholder": "Give the team a requirement: what should change and how. The lead confirms its understanding with you first.",
+      "send": "Send to the lead",
+      "sent": "Sent to the lead",
+      "failed": "Could not send. Try again."
+    }
   }
 }
