@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createWorkflowAgentService, parseCommitDraft } from '@/process/services/sourceControl/workflowAgentService';
+import {
+  createWorkflowAgentService,
+  dropCheckOnlyNotes,
+  parseCommitDraft,
+} from '@/process/services/sourceControl/workflowAgentService';
 
 const fields = {
   reason: '【OPT】fix',
@@ -69,6 +73,18 @@ describe('existing conversation workflow agent', () => {
         content: expect.stringContaining('【修改原因】:【BUG[x]|REQ[x]|OPT】说明修改原因'),
       })
     );
+  });
+  it('asks for one main module, a short solution and impact, and no build results as test steps', async () => {
+    const request = backend();
+    const service = createWorkflowAgentService({ request: request as Request, capture: async () => new Map() });
+    await service.generateMessage('chat', 'repo', ['a.cpp'], fields, '');
+    const prompt = (request.mock.calls[1]?.[2] as { content?: string } | undefined)?.content ?? '';
+    expect(prompt).toContain('only the one module where the main change is');
+    expect(prompt).toContain('at most about 30 characters');
+    expect(prompt).toContain('No risk analysis or speculation');
+    expect(prompt).toContain('Never mention compiling, building, static scans, lint or type checks');
+    expect(prompt).toContain('return an empty string so the user can fill it in');
+    expect(prompt).not.toContain('Workflow checks');
   });
   it('blocks before sending when no current conversation is available', async () => {
     const request = backend();
@@ -144,8 +160,27 @@ describe('existing conversation workflow agent', () => {
   });
   it('rejects missing or empty fields rather than filling in invented values', () => {
     expect(() => parseCommitDraft('{"reason":"fix"}')).toThrow();
-    expect(() => parseCommitDraft(JSON.stringify({ ...fields, tests: '' }))).toThrow();
+    expect(() => parseCommitDraft(JSON.stringify({ ...fields, solution: '' }))).toThrow();
+    expect(() => parseCommitDraft(JSON.stringify({ ...fields, tests: 1 }))).toThrow();
     expect(parseCommitDraft('```json\n' + JSON.stringify(fields) + '\n```')).toEqual(fields);
+  });
+  it('leaves test steps empty for the user when the draft has no real self-test', () => {
+    expect(parseCommitDraft(JSON.stringify({ ...fields, tests: '' })).tests).toBe('');
+    const { tests: _tests, ...withoutTests } = fields;
+    expect(parseCommitDraft(JSON.stringify(withoutTests)).tests).toBe('');
+    expect(parseCommitDraft(JSON.stringify({ ...fields, tests: '编译通过，静态扫描无告警。' })).tests).toBe('');
+  });
+  it('keeps drafted fields on one line', () => {
+    expect(
+      parseCommitDraft(JSON.stringify({ ...fields, solution: '- 修正状态字更新条件\n- 补充越界判断' })).solution
+    ).toBe('修正状态字更新条件；补充越界判断');
+  });
+  it('drops build and scan results but keeps real self-tests', () => {
+    expect(dropCheckOnlyNotes('编译通过，烧录到表计后费率切换正常')).toBe('烧录到表计后费率切换正常');
+    expect(dropCheckOnlyNotes('台体验证冻结数据正确；编译成功')).toBe('台体验证冻结数据正确');
+    expect(dropCheckOnlyNotes('Build passed, lint clean')).toBe('');
+    expect(dropCheckOnlyNotes('构建并运行单元测试通过')).toBe('构建并运行单元测试通过');
+    expect(dropCheckOnlyNotes('事件告警上报正常')).toBe('事件告警上报正常');
   });
   it('strips outer template labels when the model echoes the full template', () => {
     expect(

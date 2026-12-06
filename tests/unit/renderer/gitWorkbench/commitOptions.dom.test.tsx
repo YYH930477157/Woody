@@ -71,6 +71,13 @@ describe('checked commit choices', () => {
     expect(options.onStart).toHaveBeenCalledOnce();
     expect(options.onDraft).not.toHaveBeenCalled();
   });
+  it('asks for the self-test and holds the commit while the drafted test steps are empty', () => {
+    const options = props();
+    render(<CommitWorkflowModal {...options} draftReady messageFields={{ ...options.messageFields, tests: '' }} />);
+    expect(screen.getByText('conversation.explorer.scm.commit.testsNeeded')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'conversation.explorer.scm.commit.commitOnly' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'conversation.explorer.scm.commit.commitAndPush' })).toBeDisabled();
+  });
   it('does not enable commit confirmation while checks are running', () => {
     render(<CommitWorkflowModal {...props()} state='scan' />);
     expect(screen.queryByRole('button', { name: 'conversation.explorer.scm.commit.commitOnly' })).toBeNull();

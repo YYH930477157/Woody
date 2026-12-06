@@ -75,6 +75,8 @@ export const CommitWorkflowModal: React.FC<CommitWorkflowModalProps> = ({
   const hasManualMessage = (['reason', 'scope', 'solution', 'impact', 'tests'] as const).every(
     (field) => messageFields[field].trim().length > 0
   );
+  // A draft leaves test steps empty when the conversation shows no real self-test.
+  const showMissingFields = (draftReady || state === 'confirmation') && !busy && state !== 'completed';
   const templateLabel = (field: keyof CommitMessageFields): string =>
     `【${t(`conversation.explorer.scm.commit.message.${field}`)}】`;
   const displayedFieldValue = (field: keyof CommitMessageFields): string =>
@@ -101,8 +103,10 @@ export const CommitWorkflowModal: React.FC<CommitWorkflowModalProps> = ({
             </Button>
           ) : state === 'confirmation' ? (
             <>
-              <Button onClick={() => onCommit(true)}>{t('conversation.explorer.scm.commit.commitAndPush')}</Button>
-              <Button type='primary' onClick={() => onCommit(false)}>
+              <Button disabled={!hasManualMessage} onClick={() => onCommit(true)}>
+                {t('conversation.explorer.scm.commit.commitAndPush')}
+              </Button>
+              <Button type='primary' disabled={!hasManualMessage} onClick={() => onCommit(false)}>
                 {t('conversation.explorer.scm.commit.commitOnly')}
               </Button>
             </>
@@ -224,9 +228,13 @@ export const CommitWorkflowModal: React.FC<CommitWorkflowModalProps> = ({
               placeholder={t(`conversation.explorer.scm.commit.message.${field}`)}
               onChange={(value) => updateField(field, value)}
               disabled={busy || state === 'completed'}
+              status={showMissingFields && !messageFields[field].trim() ? 'error' : undefined}
               aria-label={t(`conversation.explorer.scm.commit.message.${field}`)}
             />
           ))}
+          {showMissingFields && !messageFields.tests.trim() && (
+            <div className='text-12px text-warning'>{t('conversation.explorer.scm.commit.testsNeeded')}</div>
+          )}
         </div>
         {diagnostics.length > 0 && (
           <div data-scm-commit-diagnostics className='flex flex-col gap-3px'>

@@ -30,7 +30,30 @@ type AgentDependencies = {
   timeoutMs: number;
 };
 
-/** Accept only a complete five-field draft, never fabricated defaults. */
+const CHECK_WORDS = /编译|构建|扫描|build|compil|scan|lint|clang-tidy|pc-?lint|类型检查|type ?check|tsc/i;
+const PASS_WORDS = /通过|成功|正常|无(报错|错误|告警|警告)|0 ?(error|warning)|pass|succe|clean|\bok\b/i;
+const REAL_TEST_WORDS = /测试|test|烧录|表计|台体|串口|调试|gdb|抄读|下发/i;
+
+/** Drop "it builds / the scan is clean" notes from AI test steps: the workflow runs those checks itself. */
+export const dropCheckOnlyNotes = (tests: string): string =>
+  (tests.match(/[^，,；;。]+[，,；;。]?/g) ?? [])
+    .filter((clause) => !(CHECK_WORDS.test(clause) && PASS_WORDS.test(clause) && !REAL_TEST_WORDS.test(clause)))
+    .join('')
+    .trim()
+    .replace(/[，,；;]$/, '');
+
+/** Keep a drafted field on one line, as the template has one line per field. */
+const oneLine = (value: string): string =>
+  value
+    .split(/\n+/)
+    .map((line) => line.trim().replace(/^([-*•]|\d+[.、)])\s*/, ''))
+    .filter(Boolean)
+    .join('；');
+
+/**
+ * Accept only a draft with every required field, never fabricated defaults.
+ * Test steps may be empty: only the user knows the self-test they ran.
+ */
 export const parseCommitDraft = (answer: string): CommitMessageFields => {
   const text = answer
     .trim()
@@ -43,14 +66,18 @@ export const parseCommitDraft = (answer: string): CommitMessageFields => {
     throw new WorkflowBlockedError('agentFailed', 'The commit draft is not valid JSON');
   }
   if (!value || typeof value !== 'object') throw new WorkflowBlockedError('agentFailed');
-  const fields = ['reason', 'scope', 'solution', 'impact', 'tests'] as const;
-  const draft = {} as CommitMessageFields;
-  for (const field of fields) {
-    const item = (value as Record<string, unknown>)[field];
-    if (typeof item !== 'string' || !item.trim()) throw new WorkflowBlockedError('agentFailed');
-    draft[field] = item.trim();
+  const record = value as Record<string, unknown>;
+  const draft = { tests: '' } as CommitMessageFields;
+  for (const field of ['reason', 'scope', 'solution', 'impact'] as const) {
+    const item = record[field];
+    if (typeof item !== 'string' || !oneLine(item)) throw new WorkflowBlockedError('agentFailed');
+    draft[field] = oneLine(item);
   }
-  return normalizeCommitMessageFields(draft);
+  const tests = record.tests ?? '';
+  if (typeof tests !== 'string') throw new WorkflowBlockedError('agentFailed');
+  draft.tests = oneLine(tests);
+  const normalized = normalizeCommitMessageFields(draft);
+  return { ...normalized, tests: dropCheckOnlyNotes(normalized.tests) };
 };
 
 const readText = (content: unknown): string => {
@@ -231,14 +258,16 @@ export const createWorkflowAgentService = (dependencies: Partial<AgentDependenci
             'Do not modify any files, run builds, stage, commit, push, or change branches.',
             'Follow this exact five-line commit template. The JSON values are the text after each colon; do not include the outer labels in the values.',
             COMMIT_MESSAGE_TEMPLATE,
-            'For 修改原因, use exactly 【BUG[x]】, 【REQ[x]】, or 【OPT】 followed by a concise explanation. Use x when no PMS number exists.',
-            'For 修改范围, summarize the selected changes as exactly one functional module, never a file name, path, or list of files. Use one listed module; if none applies, use a custom functional type beginning with $, such as 【$技能标签】. For example, skills.py, models.py and seed.py together should become 【$技能标签】, not a file path.',
-            'For 影响评估, use exactly one of 【EEPROM】, 【DATAFLASH】, 【LEGAL】, 【兼容性】, 【效率】, 【其他】, or 【无影响】. For no impact, return only 【无影响】.',
-            'Return only a JSON object with five nonempty string fields: reason, scope, solution, impact, tests.',
+            'Keep every field brief and precise: one line, no lists, no file names or paths, no implementation detail, and nothing repeated from another field.',
+            'For 修改原因, use exactly 【BUG[x]】, 【REQ[x]】, or 【OPT】 followed by one short sentence. Use x when no PMS number exists.',
+            'For 修改范围, return only the one module where the main change is, as a single tag with nothing after it, even when the files touch several modules: 【计量】, not 【计量】【显示】 or 计量、显示. Use a listed module; if none applies, a short custom name beginning with $, such as 【$技能标签】.',
+            'For 修改方案, one sentence of at most about 30 characters stating what was changed, such as 修正状态字更新条件. No steps, code details or reasons.',
+            'For 影响评估, use exactly one of 【EEPROM】, 【DATAFLASH】, 【LEGAL】, 【兼容性】, 【效率】, 【其他】, or 【无影响】. For no impact, return only 【无影响】. Otherwise follow the tag with at most a short phrase naming what is affected, such as 【EEPROM】费率参数存储地址变更. No risk analysis or speculation.',
+            'For 测试步骤, write only functional self-tests seen in this conversation that exercise the changed behavior, such as a test on a meter, over the serial port, in the debugger, or a test case, in one short sentence with the result. Never mention compiling, building, static scans, lint or type checks: the commit workflow runs those itself. If there is no such test, return an empty string so the user can fill it in; never claim tests you have not observed.',
+            'Return only a JSON object with the string fields reason, scope, solution, impact and tests. All but tests must be nonempty.',
             'Use the conversation language for the field content. Preserve any nonempty user draft fields, but remove duplicated outer template labels if present.',
-            'Describe test evidence honestly; never claim tests you have not observed.',
             `User draft: ${JSON.stringify(fields)}`,
-            `Workflow verification: ${verification}`,
+            ...(verification ? [`Workflow checks (context only, not test steps): ${verification}`] : []),
           ].join('\n'),
           false,
           onTurnAccepted

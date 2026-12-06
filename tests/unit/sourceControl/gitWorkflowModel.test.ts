@@ -76,4 +76,15 @@ describe('git workflow model', () => {
       tests: '运行 pytest',
     });
   });
+
+  it('keeps only the main module in the scope', () => {
+    const scopeOf = (scope: string): string => normalizeCommitMessageFields({ ...validMessage, scope }).scope;
+    expect(scopeOf('【计量】【显示】')).toBe('【计量】');
+    expect(scopeOf('计量、显示')).toBe('【计量】');
+    expect(scopeOf('【计量模块】')).toBe('【计量】');
+    expect(scopeOf('费率切换：修改时段表')).toBe('【费率】');
+    expect(scopeOf('【$CMake构建】')).toBe('【$CMake构建】');
+    expect(scopeOf('技能标签')).toBe('【$技能标签】');
+    expect(scopeOf('skills.py, models.py')).toBe('【$skills功能模块】');
+  });
 });

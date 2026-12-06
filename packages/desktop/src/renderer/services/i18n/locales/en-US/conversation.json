@@ -782,6 +782,7 @@
         "retryPush": "Retry push",
         "confirm": "Confirm commit and push",
         "messageTitle": "Commit message",
+        "testsNeeded": "Enter the self-test you actually ran and its result; build and scan results are not needed",
         "diagnostics": "Scan diagnostics",
         "message": {
           "reason": "Modification reason",

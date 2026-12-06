@@ -93,20 +93,35 @@ const normalizeReason = (value: string): string => {
   return `【OPT】${normalized}`;
 };
 
+/** Map a name such as 计量模块 or 费率切换 to the listed module it starts with. */
+const listedScope = (name: string): string | undefined => {
+  const bare = name.replace(/(功能)?模块$/, '').trim();
+  if (COMMIT_SCOPE_OPTIONS.has(bare)) return bare;
+  return [...COMMIT_SCOPE_OPTIONS].find((option) => bare.startsWith(option));
+};
+
 const normalizeScope = (value: string): string => {
   const normalized = normalizeField('scope', value);
   if (!normalized) return '';
   const token = normalized.match(/^【([^】]+)】/)?.[1]?.trim() || normalized;
-  if (COMMIT_SCOPE_OPTIONS.has(token)) return `【${token}】`;
-  if (token.startsWith('$') && !/[\\/]/.test(token)) return `【${token}】`;
-  const moduleRoot = token
+  // The scope names only the main module, so a list keeps its first entry.
+  const main =
+    token
+      .split(/[、，,;；|+:：]/)
+      .map((part) => part.trim())
+      .find(Boolean) ?? token;
+  const isPath = /[\\/]/.test(main) || /^\S+\.[A-Za-z0-9]{1,5}$/.test(main);
+  if (main.startsWith('$') && !isPath) return `【${main}】`;
+  const listed = listedScope(main);
+  if (listed) return `【${listed}】`;
+  if (!isPath) return `【$${main}】`;
+  const moduleRoot = main
+    .replace(/^\$/, '')
     .split(/[\\/]/)[0]
     .replace(/\.[^.]+$/, '')
     .replace(/[-_]+/g, ' ')
     .trim();
-  const customModule = moduleRoot ? `$${moduleRoot}功能模块` : '$自定义功能模块';
-  const scope = token.includes('功能模块') && token.startsWith('$') ? token : customModule;
-  return `【${scope}】`;
+  return moduleRoot ? `【$${moduleRoot}功能模块】` : '【$自定义功能模块】';
 };
 
 const normalizeImpact = (value: string): string => {

@@ -100,6 +100,15 @@ The AI returns the text after each colon. If a model response or manual edit
 includes an outer label again, the workflow removes the duplicate and
 normalizes the required category before commit.
 
+The AI draft keeps each field to one short line. The scope names only the
+module where the main change is; when the AI lists several, the first one is
+kept. The solution is one sentence and the impact is the category plus at most
+a short phrase. Test steps describe only functional self-tests seen in the
+conversation; build, scan and lint results are left out, because the workflow
+runs those itself. When the conversation has no such test, the test steps stay
+empty and the dialog asks for them: commit stays disabled until every field is
+filled in.
+
 If repair attempts are exhausted, fix the diagnostics manually and start the
 scan again. Build failures retain diagnostics, command output, and local
 modifications in the dialog. A failed push retains the local commit for retry.

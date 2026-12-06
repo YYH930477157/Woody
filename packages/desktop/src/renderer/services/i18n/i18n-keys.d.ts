@@ -789,6 +789,7 @@ export type I18nKey =
   | 'conversation.explorer.scm.commit.states.repair'
   | 'conversation.explorer.scm.commit.states.rescan'
   | 'conversation.explorer.scm.commit.states.scan'
+  | 'conversation.explorer.scm.commit.testsNeeded'
   | 'conversation.explorer.scm.commit.title'
   | 'conversation.explorer.scm.conflictedHint'
   | 'conversation.explorer.scm.degraded'

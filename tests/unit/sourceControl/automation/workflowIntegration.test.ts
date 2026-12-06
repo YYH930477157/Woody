@@ -29,7 +29,8 @@ describe('submission workflow integration', () => {
       scope: '【$a功能模块】',
       solution: 'nullptr',
       impact: '【其他】none',
-      tests: 'scan and original build passed',
+      // Build and scan results are not test steps; the user fills in the real self-test.
+      tests: '',
     };
     const prompts: string[] = [];
     let messageId = '';
