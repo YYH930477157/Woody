@@ -10,6 +10,8 @@ import {
   type PlaneAttachment,
   type PlaneComment,
   type PlaneIssue,
+  type PlaneIssueProperty,
+  type PlaneIssueType,
   type PlaneLink,
   type PlaneLabel,
   type PlaneMember,
@@ -147,6 +149,11 @@ export class PlaneClient {
     }
   }
 
+  /** Where this Plane serves work items, as far as the client has found out. */
+  get workItemPath(): 'issues' | 'work-items' {
+    return this.issuePath;
+  }
+
   async me(): Promise<PlaneUser> {
     return toPlaneUser(await this.request<PlaneMember>('GET', '/users/me/'));
   }
@@ -214,6 +221,31 @@ export class PlaneClient {
       this.list<PlaneAttachment>(
         `${this.workspace}/projects/${projectId}/${segment}/${issueId}/${segment === 'issues' ? 'issue-attachments' : 'attachments'}/`
       )
+    );
+  }
+
+  /** Work item types, where the deployment has them: /issue-types/, or /work-item-types/ in newer Plane. */
+  async issueTypes(
+    projectId: string
+  ): Promise<{ types: PlaneIssueType[]; segment: 'issue-types' | 'work-item-types' }> {
+    const base = `${this.workspace}/projects/${projectId}`;
+    try {
+      return { types: await this.list<PlaneIssueType>(`${base}/issue-types/`), segment: 'issue-types' };
+    } catch (error) {
+      if (!(error instanceof PlaneApiError) || error.code !== 'NOT_FOUND') throw error;
+      return { types: await this.list<PlaneIssueType>(`${base}/work-item-types/`), segment: 'work-item-types' };
+    }
+  }
+
+  /** The custom properties of one work item type. */
+  issueTypeProperties(
+    projectId: string,
+    typeId: string,
+    segment: 'issue-types' | 'work-item-types'
+  ): Promise<PlaneIssueProperty[]> {
+    const properties = segment === 'issue-types' ? 'issue-properties' : 'work-item-properties';
+    return this.list<PlaneIssueProperty>(
+      `${this.workspace}/projects/${projectId}/${segment}/${encodeURIComponent(typeId)}/${properties}/`
     );
   }
 

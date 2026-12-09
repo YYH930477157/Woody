@@ -18,6 +18,7 @@ import type {
   TodoPlaneRef,
 } from '@/common/types/todo/planeTypes';
 import type { ITodoItem, TodoStoreData } from '@/common/types/todo/todoTypes';
+import type { PlaneSurvey } from '@/common/types/todo/planeSurvey';
 import { PlaneApiError, PlaneClient, type FetchLike } from './client';
 import { PlaneConfigStore, newConnection, type StoredConnection, type TokenCipher } from './config';
 import {
@@ -51,6 +52,7 @@ import {
   type PlaneProjectData,
   type PlaneState,
 } from './mapping';
+import { collectPlaneSurvey } from './survey';
 
 export { PlaneApiError } from './client';
 export type { TokenCipher } from './config';
@@ -83,6 +85,8 @@ export type PlaneServiceDeps = {
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
   newConnectionId?: () => string;
+  /** Written into the template survey, so its reader knows which Woody collected it. */
+  appVersion?: string;
 };
 
 type PlaneTodo = ITodoItem & { plane_ref: TodoPlaneRef };
@@ -537,6 +541,23 @@ export function createPlaneService(deps: PlaneServiceDeps) {
         }
       }
       throw errors.find((error) => codeOf(error) !== 'NOT_FOUND') ?? errors[0];
+    },
+
+    /**
+     * Read how one connection's Plane is set up, for building its close templates: states, types,
+     * labels, field names and the structure of descriptions. Reading only; it works on switched-off
+     * connections too, and does not wait for a running sync.
+     */
+    survey(id: string, samples: string[]): Promise<PlaneSurvey> {
+      const connection = config.connection(id);
+      if (!connection) return Promise.reject(new PlaneApiError('NOT_FOUND'));
+      return collectPlaneSurvey({
+        client: clientOf(connection),
+        connection: connection.name,
+        samples,
+        now: now(),
+        appVersion: deps.appVersion ?? '',
+      });
     },
 
     /** Begin the periodic sync, a little after startup. */

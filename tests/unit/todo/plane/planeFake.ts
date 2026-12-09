@@ -8,6 +8,8 @@ import type {
   PlaneAttachment,
   PlaneComment,
   PlaneIssue,
+  PlaneIssueProperty,
+  PlaneIssueType,
   PlaneLink,
   PlaneLabel,
   PlaneMember,
@@ -33,6 +35,17 @@ export type FakePlaneData = {
   workItemsOnly?: boolean;
   /** Page size for issue lists, to exercise cursor paging. */
   pageSize?: number;
+  /** Work item lists leave descriptions out, as some deployments do; one work item still has it. */
+  listWithoutDescriptions?: boolean;
+  /** Work item types per project, served under the given path; without them those paths answer 404. */
+  types?: Record<
+    string,
+    {
+      segment: 'issue-types' | 'work-item-types';
+      types: PlaneIssueType[];
+      properties: Record<string, PlaneIssueProperty[]>;
+    }
+  >;
 };
 
 export type FakeCall = { method: string; path: string; body: unknown; apiKey: string | undefined };
@@ -87,9 +100,21 @@ export function fakePlane(data: FakePlaneData) {
     const [, projectId, collection, itemId, sub] = match;
     if (collection === 'states') return json(200, page(data.states[projectId] ?? [], url.searchParams.get('cursor')));
     if (collection === 'labels') return json(200, data.labels[projectId] ?? []);
+    const typeData = data.types?.[projectId];
+    if (typeData && collection === typeData.segment && method === 'GET') {
+      if (!itemId) return json(200, typeData.types);
+      const properties = typeData.segment === 'issue-types' ? 'issue-properties' : 'work-item-properties';
+      if (sub === properties) return json(200, typeData.properties[itemId] ?? []);
+      return json(404, { detail: 'Not found' });
+    }
     if (collection !== issueCollection) return json(404, { detail: 'Not found' });
     const issues = data.issues[projectId] ?? [];
-    if (!itemId && method === 'GET') return json(200, page(issues, url.searchParams.get('cursor')));
+    if (!itemId && method === 'GET') {
+      const listed = data.listWithoutDescriptions
+        ? issues.map(({ description_html: _html, description_stripped: _plain, ...rest }) => rest)
+        : issues;
+      return json(200, page(listed, url.searchParams.get('cursor')));
+    }
     const issue = issues.find((candidate) => candidate.id === itemId);
     if (!issue) return json(404, { detail: 'Not found' });
     if (sub === 'comments' && method === 'POST') return json(201, { id: 'comment-1', ...body });

@@ -28,6 +28,19 @@ export type PlaneState = {
   default?: boolean;
 };
 export type PlaneLabel = { id: string; name: string };
+/** A work item type, on deployments that have them (task, defect, …). */
+export type PlaneIssueType = { id: string; name?: string; is_default?: boolean; is_active?: boolean };
+/** A custom property of a work item type. */
+export type PlaneIssueProperty = {
+  id: string;
+  name?: string;
+  display_name?: string;
+  property_type?: string;
+  relation_type?: string | null;
+  is_required?: boolean;
+  is_multi?: boolean;
+  is_active?: boolean;
+};
 export type PlaneMember = {
   id: string;
   display_name?: string;

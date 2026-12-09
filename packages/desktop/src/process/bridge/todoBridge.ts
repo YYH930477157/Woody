@@ -27,10 +27,11 @@ import { mapTodoScanSession, type CronConversationApi } from '@process/services/
 import { setTodoAgentHandlers } from '@process/services/todo/agentRpc';
 import { createPlaneService, PlaneApiError } from '@process/services/todo/plane';
 import { describePlaneItem, planeErrorText } from '@process/services/todo/plane/details';
+import { surveyFileName } from '@process/services/todo/plane/survey';
 import { createTodoStoreService, getTodoDir, getTodoSnapshotPath, newTodoId } from '@process/services/todo/todoStore';
 import { backendWorkbenchApi, teamOutputDir, workbenchInfo } from '@process/services/todo/workbenchInfo';
 import { createWorkbenchStore, listDocuments } from '@process/services/todo/workbenchStore';
-import { net, safeStorage } from 'electron';
+import { app, BrowserWindow, dialog, net, safeStorage } from 'electron';
 import fs from 'fs';
 import path from 'path';
 import type { ICronJob } from '@/common/adapter/ipcBridge';
@@ -53,6 +54,7 @@ export function initTodoBridge(): void {
     // Chromium's network stack: the system's certificates and proxy rules, which an intranet Plane needs.
     fetch: (url, init) => net.fetch(url, init),
     newId: newTodoId,
+    appVersion: app.getVersion(),
   });
   const planeItem = (id: string) => store.list().find((todo) => todo.id === id && todo.plane_ref);
   const workbenches = createWorkbenchStore(path.join(getTodoDir(), 'workbench.json'));
@@ -137,6 +139,18 @@ export function initTodoBridge(): void {
   ipcBridge.plane.states.provider(({ id }) => plane.states(id));
   ipcBridge.plane.setState.provider(({ id, state_id }) => plane.setState(id, state_id));
   ipcBridge.plane.comment.provider(({ id, text }) => plane.comment(id, text));
+  ipcBridge.plane.survey.provider(({ id, samples }) => plane.survey(id, samples));
+  ipcBridge.plane.saveSurvey.provider(async ({ text, name }) => {
+    const parent = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
+    const options: Electron.SaveDialogOptions = {
+      defaultPath: path.join(app.getPath('downloads'), surveyFileName(name)),
+      filters: [{ name: 'Markdown', extensions: ['md'] }],
+    };
+    const result = parent ? await dialog.showSaveDialog(parent, options) : await dialog.showSaveDialog(options);
+    if (result.canceled || !result.filePath) return null;
+    await fs.promises.writeFile(result.filePath, text, 'utf8');
+    return result.filePath;
+  });
   plane.start();
 
   ipcBridge.todo.scanNow.provider(async () => {

@@ -6,13 +6,14 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Button, Input, Modal, Popconfirm, Spin, Switch, Tag } from '@arco-design/web-react';
-import { DeleteFour, Edit, Plus, Refresh } from '@icon-park/react';
+import { DeleteFour, DocSearch, Edit, Plus, Refresh } from '@icon-park/react';
 import { useTranslation } from 'react-i18next';
 import { plane } from '@/common/adapter/ipcBridge';
 import type { PlaneConfigView, PlaneConnectionView, PlaneTestResult } from '@/common/types/todo/planeTypes';
 import { isElectronDesktop } from '@/renderer/utils/platform';
 import { planeErrorKey } from '@/renderer/pages/todo/plane/planeErrors';
 import SettingsPageWrapper from '../components/SettingsPageWrapper';
+import PlaneSurveyModal from './PlaneSurvey/PlaneSurveyModal';
 
 type Draft = { id?: string; name: string; url: string; token: string; active: boolean; has_token: boolean };
 
@@ -48,6 +49,7 @@ function ConnectionCard({
   syncing,
   onToggle,
   onSync,
+  onSurvey,
   onEdit,
   onRemove,
 }: {
@@ -57,6 +59,8 @@ function ConnectionCard({
   syncing: boolean;
   onToggle: (active: boolean) => void;
   onSync: () => void;
+  /** Collect how this Plane is set up for its close templates. */
+  onSurvey: () => void;
   onEdit: () => void;
   onRemove: () => Promise<void>;
 }) {
@@ -120,6 +124,14 @@ function ConnectionCard({
         />
         <Button
           type='text'
+          icon={<DocSearch theme='outline' fill='currentColor' size='16' />}
+          aria-label={t('settings.plane.survey.open')}
+          title={t('settings.plane.survey.open')}
+          disabled={busy || !connection.has_token}
+          onClick={onSurvey}
+        />
+        <Button
+          type='text'
           icon={<Edit theme='outline' fill='currentColor' size='16' />}
           aria-label={t('settings.plane.edit')}
           title={t('settings.plane.edit')}
@@ -160,6 +172,7 @@ function DesktopPlaneSettings() {
   const [draftError, setDraftError] = useState<string>();
   const [test, setTest] = useState<PlaneTestResult>();
   const [syncing, setSyncing] = useState<string[]>([]);
+  const [surveyFor, setSurveyFor] = useState<PlaneConnectionView>();
   const mounted = useRef(true);
 
   useEffect(() => {
@@ -337,6 +350,7 @@ function DesktopPlaneSettings() {
                 setNotice(undefined);
                 void syncConnection(connection.id);
               }}
+              onSurvey={() => setSurveyFor(connection)}
               onEdit={() => openDraft(connection)}
               onRemove={() =>
                 run(async () => {
@@ -349,6 +363,8 @@ function DesktopPlaneSettings() {
         </ul>
       )}
       <p className='m-0 text-12px leading-20px text-t-tertiary'>{t('settings.plane.activeHint')}</p>
+
+      <PlaneSurveyModal connection={surveyFor} onClose={() => setSurveyFor(undefined)} />
 
       <Modal
         visible={Boolean(draft)}

@@ -8,6 +8,7 @@ import React from 'react';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PlaneConfigView, PlaneConnectionView } from '@/common/types/todo/planeTypes';
+import type { PlaneSurvey } from '@/common/types/todo/planeSurvey';
 
 const api = vi.hoisted(() => ({
   config: vi.fn(),
@@ -15,14 +16,21 @@ const api = vi.hoisted(() => ({
   test: vi.fn(),
   remove: vi.fn(),
   sync: vi.fn(),
+  survey: vi.fn(),
+  saveSurvey: vi.fn(),
+  showItemInFolder: vi.fn(),
   navigate: vi.fn(),
   desktop: true,
 }));
 
 vi.mock('@/common/adapter/ipcBridge', () => ({
   plane: Object.fromEntries(
-    (['config', 'save', 'test', 'remove', 'sync'] as const).map((name) => [name, { invoke: api[name] }])
+    (['config', 'save', 'test', 'remove', 'sync', 'survey', 'saveSurvey'] as const).map((name) => [
+      name,
+      { invoke: api[name] },
+    ])
   ),
+  shell: { showItemInFolder: { invoke: api.showItemInFolder } },
 }));
 vi.mock('@/renderer/utils/platform', () => ({
   isElectronDesktop: () => api.desktop,
@@ -260,5 +268,87 @@ describe('Plane settings', () => {
     fireEvent.click(within(popup).getByRole('button', { name: key('remove') }));
     await waitFor(() => expect(api.remove).toHaveBeenCalledWith({ id: 'conn_2' }));
     await waitFor(() => expect(screen.queryByTestId('plane-connection-conn_2')).toBeNull());
+  });
+
+  describe('template survey', () => {
+    const survey: PlaneSurvey = {
+      connection: '外网 Plane',
+      collected_at: new Date(2026, 11, 9, 10, 5).getTime(),
+      app_version: '2.2.12',
+      issue_path: 'issues',
+      description_source: 'list',
+      min_repeat: 3,
+      probes: [{ endpoint: 'me', ok: 1, failed: 0 }],
+      projects: [
+        {
+          alias: 'P1',
+          name: '北辰 A1',
+          states: [{ name: '待回归', group: 'started', default: false }],
+          labels: ['缺陷'],
+          types: null,
+          items: { total: 2, mine: 1, task: 1, defect: 1, by_type: 0, by_label: 1, groups: { started: 2 } },
+        },
+      ],
+      fields: [],
+      field_items: 2,
+      template: {
+        task: { items: 1, described: 1, lines: [] },
+        defect: {
+          items: 1,
+          described: 1,
+          lines: [{ text: '【原因分析】', path: 'p', bold: false, lead: true, items: 1, position: 0 }],
+        },
+      },
+      samples: [],
+      sample_errors: [{ given: 2, error: 'NOT_FOUND' }],
+    };
+
+    it('collects from a switched-off connection, shows the whole file with a project legend, and saves it', async () => {
+      api.survey.mockResolvedValue(survey);
+      api.saveSurvey.mockResolvedValue('C:/Users/me/Downloads/plane-template.md');
+      api.showItemInFolder.mockResolvedValue(undefined);
+      render(<PlaneSettings />);
+      await screen.findByText('外网 Plane');
+      fireEvent.click(within(card('conn_2')).getByRole('button', { name: key('survey.open') }));
+      const dialog = await screen.findByTestId('plane-survey');
+      fireEvent.change(within(dialog).getByRole('textbox', { name: key('survey.samplesLabel') }), {
+        target: { value: 'BC-6\n\n  https://plane.internet.test/field-team/browse/BC-7/  \n' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: key('survey.start') }));
+      await waitFor(() =>
+        expect(api.survey).toHaveBeenCalledWith({
+          id: 'conn_2',
+          samples: ['BC-6', 'https://plane.internet.test/field-team/browse/BC-7/'],
+        })
+      );
+      expect(await screen.findByTestId('plane-survey-legend')).toHaveTextContent('P1 = 北辰 A1');
+      expect(screen.getByText(/settings\.plane\.survey\.sampleError .*"line":2/)).toBeInTheDocument();
+      const preview = screen.getByTestId('plane-survey-report');
+      expect(preview).toHaveTextContent('settings.plane.survey.report.title');
+      expect(preview.textContent).toContain('【原因分析】');
+      expect(preview.textContent).not.toContain('北辰 A1');
+
+      fireEvent.click(screen.getByRole('button', { name: key('survey.save') }));
+      await waitFor(() =>
+        expect(api.saveSurvey).toHaveBeenCalledWith({
+          text: preview.textContent,
+          name: expect.stringContaining('"date":"20261209"'),
+        })
+      );
+      fireEvent.click(await screen.findByRole('button', { name: key('survey.showInFolder') }));
+      expect(api.showItemInFolder).toHaveBeenCalledWith('C:/Users/me/Downloads/plane-template.md');
+    });
+
+    it('shows why a collection failed and cannot start without a token', async () => {
+      api.config.mockResolvedValue(view([intranet, { ...internet, has_token: false }]));
+      api.survey.mockRejectedValue(new Error('PLANE_AUTH'));
+      render(<PlaneSettings />);
+      await screen.findByText('外网 Plane');
+      expect(within(card('conn_2')).getByRole('button', { name: key('survey.open') })).toBeDisabled();
+      fireEvent.click(within(card('conn_1')).getByRole('button', { name: key('survey.open') }));
+      fireEvent.click(await screen.findByRole('button', { name: key('survey.start') }));
+      expect(await screen.findByText('todo.plane.errors.AUTH')).toBeInTheDocument();
+      expect(screen.queryByTestId('plane-survey-report')).toBeNull();
+    });
   });
 });

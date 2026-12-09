@@ -74,6 +74,7 @@ import type {
   PlaneSyncResult,
   PlaneTestResult,
 } from '../types/todo/planeTypes';
+import type { PlaneSurvey } from '../types/todo/planeSurvey';
 import type {
   ICssTheme,
   IMcpServer,
@@ -1857,6 +1858,10 @@ export const plane = {
   states: replyProvider<PlaneStateOption[], { id: string }>('plane.states'),
   setState: replyProvider<ITodoItem | null, { id: string; state_id: string }>('plane.set-state'),
   comment: replyProvider<boolean, { id: string; text: string }>('plane.comment'),
+  /** How a connection's Plane is set up (states, types, field names, description structure), for its close templates. */
+  survey: replyProvider<PlaneSurvey, { id: string; samples: string[] }>('plane.survey'),
+  /** Save a survey report where the user picks; the saved path, or null when cancelled. */
+  saveSurvey: replyProvider<string | null, { text: string; name: string }>('plane.save-survey'),
 };
 
 export const gitStorage = {
