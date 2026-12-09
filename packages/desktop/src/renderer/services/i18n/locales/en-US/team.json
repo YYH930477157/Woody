@@ -1,24 +1,24 @@
 {
   "sider": {
-    "title": "Teams",
-    "createTeam": "New Team",
+    "title": "Workbenches",
+    "createTeam": "New workbench",
     "pin": "Pin",
     "unpin": "Unpin",
     "rename": "Rename",
     "delete": "Delete",
-    "renameTitle": "Rename Team",
-    "renamePlaceholder": "Team name",
-    "deleteConfirm": "Delete this team?",
+    "renameTitle": "Rename workbench",
+    "renamePlaceholder": "Workbench name (project name)",
+    "deleteConfirm": "Delete this workbench?",
     "deleteConfirmContent": "This action cannot be undone.",
     "deleteOk": "Delete",
     "deleteCancel": "Cancel",
     "renameOk": "Save",
     "renameCancel": "Cancel",
-    "renameSuccess": "Team renamed",
-    "deleteSuccess": "Team deleted",
+    "renameSuccess": "Workbench renamed",
+    "deleteSuccess": "Workbench deleted",
     "archive": "Archive",
-    "archiveSuccess": "Team archived",
-    "archiveFailed": "Failed to archive team"
+    "archiveSuccess": "Workbench archived",
+    "archiveFailed": "Failed to archive the workbench"
   },
   "newAgent": "New Assistant",
   "noMessages": "No messages yet.",
@@ -37,8 +37,8 @@
     "placeholder": "Message the team leader assistant..."
   },
   "create": {
-    "title": "New Team",
-    "namePlaceholder": "Team name",
+    "title": "New workbench",
+    "namePlaceholder": "Project name, e.g. Polaris A1",
     "dispatchAgentPlaceholder": "Select team leader assistant",
     "subAgentsPlaceholder": "Select teammate assistants",
     "confirm": "Confirm Create",
@@ -52,12 +52,12 @@
       "subAgents": "Team Members",
       "workspace": "Project"
     },
-    "nameRequired": "Please enter a team name",
+    "nameRequired": "Please enter a workbench name",
     "leaderRequired": "Please select a team leader",
     "selectFolder": "Select folder",
     "recentLabel": "Recent",
     "chooseDifferentFolder": "Choose a different folder",
-    "error": "Failed to create team",
+    "error": "Failed to create the workbench",
     "selectedMembers": "Selected members",
     "teamLeader": "Team Leader",
     "currentLeader": "Current Leader",
@@ -65,8 +65,8 @@
     "teammate": "Teammate",
     "selectAtLeastOneMember": "Select at least one assistant as the Team Leader.",
     "selectOneLeader": "Select one Team Leader",
-    "subtitle": "Let multiple AI assistants team up and collaborate. We suggest one team focuses on a single goal — create separate teams for different tasks.",
-    "nameLabel": "Team name",
+    "subtitle": "One workbench per project: its code team, the todos of its project and its requirement documents. Name it after the project; todos with that project name show up here.",
+    "nameLabel": "Workbench name (project)",
     "workspaceLabel": "Workspace",
     "allAssistantsWithCount": "All assistants ({{count}})",
     "selectedMembersWithCount": "Selected members {{count}} · ⚑ = Leader",
@@ -559,6 +559,97 @@
       "send": "Send to the lead",
       "sent": "Sent to the lead",
       "failed": "Could not send. Try again."
+    }
+  },
+  "workbench": {
+    "tabs": {
+      "overview": "Overview",
+      "team": "Code team",
+      "todos": "Todos",
+      "docs": "Requirements"
+    },
+    "chips": {
+      "defects": "{{count}} defects",
+      "overdue": "{{count}} overdue"
+    },
+    "settings": {
+      "open": "Workbench settings",
+      "title": "Workbench settings · {{name}}",
+      "save": "Save",
+      "cancel": "Cancel",
+      "aliases": "Other project names in todos",
+      "aliasesPlaceholder": "Type a project name and press Enter, e.g. PolarisA1, PA-1",
+      "aliasesHint": "Todos whose project is \"{{name}}\" or one of these names belong to this workbench. Spaces, case and full-width characters are ignored.",
+      "requirements": "Requirement documents folder",
+      "requirementsHint": "A folder on this computer or a shared drive. Team members, the documentation expert included, read the requirement documents there and never write into it.",
+      "saved": "Workbench settings saved"
+    },
+    "saveFailed": "Saving failed, please try again",
+    "refresh": "Refresh",
+    "listSeparator": ", ",
+    "todos": {
+      "all": "View all",
+      "footer": "Todos whose project is {{names}}. Changes here also show on the Todos page and in Plane.",
+      "empty": "No open todos for \"{{name}}\"",
+      "summary": "{{open}} open · {{defects}} defects · {{overdue}} overdue",
+      "defect": "Defect"
+    },
+    "team": {
+      "enter": "Open team",
+      "footer": "{{count}} todos handed to the team",
+      "lead": "Lead",
+      "status": {
+        "pending": "Preparing",
+        "idle": "Idle",
+        "active": "Working",
+        "completed": "Done",
+        "failed": "Error",
+        "dormant": "Not started"
+      }
+    },
+    "docs": {
+      "all": "Open",
+      "folder": "Folder",
+      "folderUnset": "Not chosen yet",
+      "openFolder": "Open folder",
+      "changeFolder": "Change",
+      "chooseFolder": "Choose folder",
+      "folderSaved": "Requirement folder saved",
+      "problem": {
+        "missing": "Folder not found: {{dir}}",
+        "unreadable": "Cannot read the folder {{dir}}"
+      },
+      "empty": "No documents in this folder yet",
+      "more": "{{count}} more",
+      "openFailed": "Cannot open this file",
+      "expertName": "Documentation Expert",
+      "expertSkills": "Word / Excel / PDF skills + codebase memory",
+      "openExpert": "Open chat",
+      "noExpert": "The team has no documentation expert yet.",
+      "addExpert": "Add the documentation expert",
+      "expertAdded": "The documentation expert joined the team",
+      "writeManual": "Write the user manual",
+      "checkRequirements": "Check requirements against the code",
+      "needFolder": "Choose the requirement folder first",
+      "sent": "Sent to {{name}}",
+      "sendFailed": "Sending failed, please try again",
+      "outputs": "Team output",
+      "noOutputFolder": "This team has no output folder (no workspace was chosen when it was created)",
+      "noOutputs": "No output files yet",
+      "count": "{{count}} documents",
+      "folderHint": "Choose the folder holding the requirement documents; its Word, Excel, PDF and Markdown files are listed here.",
+      "manualFile": "{{project}}_User_Manual_{{date}}.docx",
+      "checkFile": "{{project}}_Requirements_vs_Code_{{date}}.xlsx",
+      "task": {
+        "manualIntro": "Please write the user manual for the workbench \"{{name}}\".",
+        "checkIntro": "Please check the requirement documents of the workbench \"{{name}}\" against the code.",
+        "code": "Code: {{dir}}",
+        "requirements": "Requirement documents: {{dir}}",
+        "output": "Output file: create {{file}} in {{dir}}",
+        "outputOwn": "Output file: create {{file}} in your output folder",
+        "manualSteps": "Follow \"Writing the user manual\" in the woody-doc-specialist skill and build the Word document with officecli. Then reply with the full path of the file and the items under \"To confirm\".",
+        "checkSteps": "Follow \"Checking requirements against the code\" in the woody-doc-specialist skill item by item and build the Excel workbook with officecli. Then reply with the full path of the file, the count of each verdict (counted from the sheet) and the most important differences."
+      }
     }
   }
 }

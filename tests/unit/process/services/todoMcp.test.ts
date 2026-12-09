@@ -1,4 +1,5 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { createServer, type IncomingMessage } from 'node:http';
 import { once } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -49,6 +50,12 @@ async function request(method: string, params?: unknown): Promise<McpReply> {
   child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: ++requestId, method, params })}\n`);
   const [line] = await response;
   return JSON.parse(line as string) as McpReply;
+}
+
+async function readBody(incoming: IncomingMessage): Promise<{ identifier?: string }> {
+  let raw = '';
+  for await (const chunk of incoming) raw += String(chunk);
+  return JSON.parse(raw) as { identifier?: string };
 }
 
 async function callTool(name: string, args: Record<string, unknown> = {}): Promise<string> {
@@ -113,10 +120,47 @@ describe('bundled Todo MCP', () => {
     expect(stored.todos[0].blocked_reason).toBeUndefined();
   });
 
+  it('keeps one spelling per project and filters the list by it', async () => {
+    const created = JSON.parse(await callTool('todo_create', { title: 'Firmware review', project: '  Virgo   06 ' }));
+    await callTool('todo_create', { title: 'Other work' });
+
+    expect(created.todo.project).toBe('Virgo 06');
+    const listed = await callTool('todo_list', { project: 'Virgo 06' });
+    expect(listed).toContain('Firmware review');
+    expect(listed).not.toContain('Other work');
+    // A workbench and its agents may spell the project differently.
+    expect(await callTool('todo_list', { project: 'virgo06' })).toContain('Firmware review');
+    expect(await callTool('todo_list', { project: 'Ｖｉｒｇｏ-06' })).toContain('Firmware review');
+    expect(await callTool('todo_list', { project: 'Virgo 07' })).not.toContain('Firmware review');
+
+    await callTool('todo_update', { id: created.todo.id, project: '' });
+    expect(readStoreFile().todos[0]).not.toHaveProperty('project');
+  });
+
   it('reports a missing item without creating a todo', async () => {
     const reply = await request('tools/call', { name: 'todo_complete', arguments: { id: 'missing', done: false } });
 
     expect(JSON.parse(reply.result.content![0].text)).toEqual({ updated: false, reason: 'not found' });
+  });
+
+  it('leaves Plane work items to the app, which writes them back to Plane', async () => {
+    const created = JSON.parse(await callTool('todo_create', { title: 'Plane item' }));
+    const stored = readStoreFile();
+    stored.todos[0] = {
+      ...stored.todos[0],
+      source: 'plane',
+      plane_ref: { connection_id: 'c1', issue_id: 'i1', project_id: 'p1', identifier: 'BC-1' },
+    };
+    fs.writeFileSync(path.join(todoDir, 'todo.json'), JSON.stringify(stored));
+
+    const updated = JSON.parse(await callTool('todo_update', { id: created.todo.id, title: 'Renamed' }));
+    const completed = JSON.parse(await callTool('todo_complete', { id: created.todo.id, done: true }));
+    const deleted = JSON.parse(await callTool('todo_delete', { id: created.todo.id }));
+
+    expect(updated).toMatchObject({ updated: false, reason: expect.stringContaining('Plane work item') });
+    expect(completed).toMatchObject({ updated: false, reason: expect.stringContaining('Plane work item') });
+    expect(deleted).toMatchObject({ deleted: false, reason: expect.stringContaining('Plane work item') });
+    expect(readStoreFile().todos[0]).toMatchObject({ title: 'Plane item', status: 'pending' });
   });
 });
 
@@ -183,7 +227,7 @@ type PresentedEmail = {
   my_role: string;
   to?: string;
   automated?: boolean;
-  thread_todo?: { id: string; title: string };
+  thread_todo?: { id: string; title: string; project?: string };
   latest_message: string;
   quoted_history?: string;
 };
@@ -333,6 +377,25 @@ describe('bundled Todo MCP email ownership', () => {
     expect(emails.get('other')?.thread_todo).toBeUndefined();
   });
 
+  it('lists the projects in use and gives later mail of a thread its project', async () => {
+    writeMailbox([{ message_id: 'first', subject: 'Virgo 06 样机反馈', to: [ME], thread_id: 'T5' }]);
+    await callTool('todo_create', { title: '回复样机反馈', project: 'Virgo 06', email_ref: { message_id: 'first' } });
+    await callTool('todo_create', { title: '准备评审', project: 'Aries 2' });
+    writeMailbox([{ message_id: 'reply', subject: 'RE: Virgo 06 样机反馈', to: [ME], thread_id: 'T5' }]);
+
+    const { header, emails } = await readBatch();
+
+    const projectsLine = header.split('\n').find((line) => line.startsWith('Projects already on the todo list'));
+    expect(projectsLine).toContain('Virgo 06');
+    expect(projectsLine).toContain('Aries 2');
+    expect(emails.get('reply')?.thread_todo).toMatchObject({ project: 'Virgo 06' });
+
+    const later = JSON.parse(
+      await callTool('todo_create', { title: '确认新版本', email_ref: { message_id: 'reply' } })
+    );
+    expect(later.todo.project).toBe('Virgo 06');
+  });
+
   it("shows the user's corrections to later scans, newest first", async () => {
     fs.writeFileSync(
       path.join(todoDir, 'todo.json'),
@@ -353,5 +416,86 @@ describe('bundled Todo MCP email ownership', () => {
     expect(header).toContain(`NOT the user's todo: "周报汇总" from 王经理 (it is 张三's)`);
     expect(header).toContain(`IS the user's todo (an earlier scan skipped it): "审批单" from OA`);
     expect(header.indexOf('审批单')).toBeLessThan(header.indexOf('周报汇总'));
+  });
+
+  it('reads a Plane work item through Woody, which keeps the token', async () => {
+    const seen: { auth?: string; body: unknown }[] = [];
+    const woody = createServer((incoming, response) => {
+      void readBody(incoming).then((body) => {
+        seen.push({ auth: incoming.headers.authorization, body });
+        response.writeHead(200, { 'Content-Type': 'application/json' });
+        response.end(
+          JSON.stringify(
+            body.identifier === 'BC-404'
+              ? { text: 'Plane has no such work item, or the user cannot see it.', error: true }
+              : { text: 'BC-2 · defect · 显示屏偶发花屏' }
+          )
+        );
+      });
+    });
+    await new Promise<void>((resolve) => woody.listen(0, '127.0.0.1', resolve));
+    const address = woody.address();
+    const port = typeof address === 'object' && address ? address.port : 0;
+    try {
+      // Without Woody's endpoint the tool says so instead of failing silently.
+      const offline = await request('tools/call', { name: 'plane_item', arguments: { identifier: 'BC-2' } });
+      expect(offline.result.isError).toBe(true);
+      expect(offline.result.content![0].text).toContain('Woody did not pass');
+
+      await stopServer();
+      startServer({ AIONUI_TODO_RPC_PORT: String(port), AIONUI_TODO_RPC_TOKEN: 'secret-for-test' });
+      const tools = (await request('tools/list')).result.tools!.map((tool) => tool.name);
+      expect(tools).toContain('plane_item');
+
+      expect(await callTool('plane_item', { identifier: ' BC-2 ', url: '' })).toBe('BC-2 · defect · 显示屏偶发花屏');
+      expect(seen[0]).toEqual({
+        auth: 'Bearer secret-for-test',
+        body: { action: 'plane_item', identifier: 'BC-2' },
+      });
+
+      const missing = await request('tools/call', { name: 'plane_item', arguments: { identifier: 'BC-404' } });
+      expect(missing.result).toMatchObject({ isError: true });
+      expect(missing.result.content![0].text).toContain('no such work item');
+
+      const empty = await request('tools/call', { name: 'plane_item', arguments: {} });
+      expect(empty.result.content![0].text).toContain('METER-12');
+      expect(seen).toHaveLength(2);
+    } finally {
+      await new Promise<void>((resolve) => woody.close(() => resolve()));
+    }
+  });
+
+  it('asks Woody for the workbench of its workspace, or of the name given', async () => {
+    const seen: unknown[] = [];
+    const woody = createServer((incoming, response) => {
+      void readBody(incoming).then((body) => {
+        seen.push(body);
+        response.writeHead(200, { 'Content-Type': 'application/json' });
+        response.end(JSON.stringify({ text: 'Workbench: 北辰 A1' }));
+      });
+    });
+    await new Promise<void>((resolve) => woody.listen(0, '127.0.0.1', resolve));
+    const address = woody.address();
+    const port = typeof address === 'object' && address ? address.port : 0;
+    const workspace = path.join(todoDir, 'beichen-a1');
+    try {
+      await stopServer();
+      startServer({
+        AIONUI_TODO_RPC_PORT: String(port),
+        AIONUI_TODO_RPC_TOKEN: 'secret-for-test',
+        AIONUI_WORKSPACE: workspace,
+      });
+      const tools = (await request('tools/list')).result.tools!.map((tool) => tool.name);
+      expect(tools).toContain('workbench_info');
+
+      expect(await callTool('workbench_info')).toBe('Workbench: 北辰 A1');
+      expect(await callTool('workbench_info', { name: ' 北辰A1 ' })).toBe('Workbench: 北辰 A1');
+      expect(seen).toEqual([
+        { action: 'workbench', workspace },
+        { action: 'workbench', name: '北辰A1', workspace },
+      ]);
+    } finally {
+      await new Promise<void>((resolve) => woody.close(() => resolve()));
+    }
   });
 });

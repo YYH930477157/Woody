@@ -50,6 +50,36 @@ describe('Todo status changes', () => {
   });
 });
 
+describe('Todo hand-off to a workbench team', () => {
+  it('records which team took the todo and keeps it through later edits', async () => {
+    const store = createTodoStoreService();
+    const item = await store.create({ title: '冻结数据偶发丢失', project: '北辰 A1' });
+
+    const handed = await store.handOff({ id: item.id, team_id: 'team-1', team_name: '  ' });
+    expect(handed?.handoff).toMatchObject({ team_id: 'team-1', team_name: 'team-1' });
+    await store.handOff({ id: item.id, team_id: 'team-1', team_name: '北辰 A1' });
+    await store.update({ id: item.id, title: '冻结数据偶发丢失（复现）' });
+
+    expect(store.list()[0].handoff).toMatchObject({ team_id: 'team-1', team_name: '北辰 A1' });
+    expect(await store.handOff({ id: 'missing', team_id: 'team-1', team_name: 'x' })).toBeNull();
+  });
+});
+
+describe('Todo projects', () => {
+  it('stores one spelling per project and clears it with an empty name', async () => {
+    const store = createTodoStoreService();
+    const item = await store.create({ title: 'Firmware review', project: '  Virgo   06 ' });
+
+    expect(item.project).toBe('Virgo 06');
+
+    await store.update({ id: item.id, project: 'Aries 2' });
+    expect(store.list()[0].project).toBe('Aries 2');
+
+    await store.update({ id: item.id, project: '   ' });
+    expect(store.list()[0].project).toBeUndefined();
+  });
+});
+
 const scanSkipped = (overrides: Partial<TodoSkippedEmail> = {}): TodoSkippedEmail => ({
   message_id: 'm1',
   subject: '周报汇总',

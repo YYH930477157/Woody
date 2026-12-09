@@ -15,7 +15,8 @@
   "source": {
     "email": "Email",
     "agent": "Agent",
-    "manual": "Manual"
+    "manual": "Manual",
+    "plane": "Plane"
   },
   "group": {
     "overdue": "Overdue · needs action now",
@@ -59,15 +60,13 @@
     "addStep": "Add a step and press Enter",
     "removeStep": "Remove step"
   },
-  "searchPlaceholder": "Search title, requester, email…",
+  "searchPlaceholder": "Search title, project, requester…",
+  "noProject": "No project",
   "dueNone": "Unscheduled",
   "delete": "Delete",
   "unblockConfirm": "Confirmed, start now",
   "markDone": "Mark done",
   "markUndone": "Mark as not done",
-  "senderFilter": "Filter by requester",
-  "senderClear": "Clear",
-  "senderEmpty": "No email-sourced todos yet",
   "tab": {
     "all": "All",
     "focus": "Today & overdue",
@@ -77,23 +76,28 @@
   },
   "cal": {
     "today": "Today",
-    "focus": "Overdue/today",
-    "waiting": "Waiting",
-    "planned": "Planned",
     "prev": "Previous month",
-    "next": "Next month"
+    "next": "Next month",
+    "load": "{{count}} todos",
+    "loadWaiting": "{{count}} waiting",
+    "pastDue": "past due",
+    "heatHint": "Shaded by todos due"
   },
   "filter": {
-    "sender": "Requester",
+    "project": "Projects",
+    "clear": "Clear",
+    "projectEmpty": "No projects yet. The email scan fills them in, or set one when editing a todo",
     "clearAll": "Clear all filters"
   },
   "emptyFiltered": {
     "title": "No todos match the current filters",
-    "hint": "Clear the date, requester or keyword filter to restore the full list"
+    "hint": "Clear the date, project or keyword filter to restore the full list"
   },
   "editor": {
     "requester": "Requester",
     "requesterPlaceholder": "e.g. a colleague (optional)",
+    "project": "Project",
+    "projectPlaceholder": "e.g. Virgo 06 (optional)",
     "statusGroup": "Status",
     "statusActive": "Active",
     "statusWaiting": "Waiting",
@@ -104,6 +108,7 @@
     "placeholder": "Click a todo to see details, steps and the source email",
     "summary": "Goal & notes",
     "subtasks": "Steps",
+    "project": "Project",
     "requester": "Requester",
     "email": "Source email",
     "waiting": {
@@ -118,6 +123,28 @@
   },
   "nav": {
     "calendar": "Calendar"
+  },
+  "heatmap": {
+    "title": "Heatmap",
+    "matrixTitle": "Project × deadline",
+    "total": "Total",
+    "allOpen": "All open todos",
+    "less": "Less",
+    "more": "More",
+    "hint": "Click a cell, a project or a column heading to see its todos",
+    "empty": "No open todos",
+    "selectionEmpty": "No todos left here",
+    "clearSelection": "Close",
+    "cellTip": "{{name}} · {{bucket}}: {{count}}",
+    "bucket": {
+      "overdue": "Overdue",
+      "today": "Today",
+      "tomorrow": "Tomorrow",
+      "week": "In 7 days",
+      "later": "Later",
+      "unscheduled": "No date",
+      "waiting": "Waiting"
+    }
   },
   "row": {
     "completedAt": "Done {{date}}"
@@ -152,5 +179,72 @@
     "notMine": "Not mine",
     "notMineTip": "Remove it from your todos; later scans learn from this",
     "dismissed": "Moved to filtered emails"
+  },
+  "plane": {
+    "sync": "Plane sync",
+    "noActive": "No Plane connection is active; turn one on in Settings → Plane",
+    "synced": "Plane synced, {{count}} items",
+    "syncFailed": "{{name}} failed to sync: {{reason}}",
+    "tipOk": "{{name}}: synced {{time}}",
+    "tipFailed": "{{name}}: sync failed {{time}} ({{reason}})",
+    "tipNever": "{{name}}: not synced yet",
+    "state": "Plane state",
+    "section": "Plane work item",
+    "open": "Open in Plane",
+    "from": "From {{name}}",
+    "comment": "Comment",
+    "commentPlaceholder": "Write a comment on this Plane work item",
+    "commentSent": "Comment posted to Plane",
+    "editorHint": "The title and deadline go back to Plane; change the project, description and the rest in Plane.",
+    "kind": {
+      "task": "Task",
+      "defect": "Defect"
+    },
+    "priority": {
+      "urgent": "Urgent",
+      "high": "High priority",
+      "medium": "Medium priority",
+      "low": "Low priority",
+      "none": "No priority"
+    },
+    "errors": {
+      "INVALID_URL": "Not a Plane workspace address, e.g. https://plane.example.com/my-team/",
+      "NO_TOKEN": "Enter an API token",
+      "AUTH": "The token was rejected or has expired; create a new one in Plane",
+      "NOT_FOUND": "Plane could not find it; it may have been deleted or moved",
+      "RATE_LIMIT": "Too many requests to Plane; try again shortly",
+      "NETWORK": "Cannot reach Plane; check the network (an intranet Plane needs the company network)",
+      "HTTP": "Plane returned an error; try again later",
+      "UNAVAILABLE": "The system keychain is unavailable, so tokens cannot be stored encrypted",
+      "NOT_CONFIGURED": "This Plane connection is not set up yet",
+      "generic": "The Plane action failed"
+    }
+  },
+  "workbench": {
+    "label": "Workbench",
+    "open": "Open workbench",
+    "handOff": "Hand to team",
+    "handOffAgain": "Hand to team again",
+    "handOffAgainConfirm": "This todo was already handed to the team. Send it again?",
+    "handedOff": "Handed to the \"{{name}}\" team on {{time}}",
+    "handedOffShort": "With the team",
+    "handedOffToast": "Sent to the lead of \"{{name}}\"",
+    "handOffFailed": "Handing the todo to the team failed, please try again",
+    "handoff": {
+      "intro": "Please take care of this todo of the workbench \"{{name}}\":",
+      "title": "Title: {{title}}",
+      "todoId": "Todo id: {{id}}",
+      "plane": "Plane work item: {{identifier}} ({{kind}}) {{url}}",
+      "kind": {
+        "defect": "defect",
+        "task": "task"
+      },
+      "due": "Due: {{date}}",
+      "requester": "Requested by: {{name}}",
+      "notes": "Summary: {{notes}}",
+      "requirements": "Requirement documents: {{dir}}",
+      "steps": "Understand the todo first, find the requirement documents with workbench_info when needed, then hand the work to the right members. Report the result to me when done; I close the todo myself.",
+      "stepsPlane": "First read the full description and comments in Plane with plane_item (pass the todo id above), find the requirement documents with workbench_info when needed, then hand the work to the right members. Report the result to me when done; I close the todo myself."
+    }
   }
 }

@@ -1,0 +1,548 @@
+/**
+ * @license
+ * Copyright 2026 AionUi (aionui.com)
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import { randomUUID } from 'node:crypto';
+import type {
+  PlaneConfigView,
+  PlaneConnectionSyncResult,
+  PlaneErrorCode,
+  PlaneSaveInput,
+  PlaneSaveResult,
+  PlaneStateGroup,
+  PlaneStateOption,
+  PlaneSyncResult,
+  PlaneTestResult,
+  TodoPlaneRef,
+} from '@/common/types/todo/planeTypes';
+import type { ITodoItem, TodoStoreData } from '@/common/types/todo/todoTypes';
+import { PlaneApiError, PlaneClient, type FetchLike } from './client';
+import { PlaneConfigStore, newConnection, type StoredConnection, type TokenCipher } from './config';
+import {
+  COMMENT_MAX,
+  COMMENTS_SHOWN,
+  DESCRIPTION_MAX,
+  resolvePlaneTarget,
+  type PlaneItemDetails,
+  type PlaneItemQuery,
+  type PlaneItemTarget,
+} from './details';
+import {
+  descriptionText,
+  idOf,
+  isDoneGroup,
+  issueAssignees,
+  issueKind,
+  issueStateId,
+  issueUrl,
+  memberName,
+  mergePlaneTodos,
+  parsePlaneUrl,
+  pickDoneState,
+  pickReopenState,
+  richText,
+  snapshotTodos,
+  targetDateFromDue,
+  type PlaneLabel,
+  type PlaneMember,
+  type PlaneProject,
+  type PlaneProjectData,
+  type PlaneState,
+} from './mapping';
+
+export { PlaneApiError } from './client';
+export type { TokenCipher } from './config';
+
+export const PLANE_SYNC_INTERVAL_MS = 15 * 60 * 1000;
+const FIRST_SYNC_DELAY_MS = 20 * 1000;
+// Member, label and project names behind a work item's details change rarely.
+const LOOKUP_TTL_MS = 10 * 60 * 1000;
+const NAME_MAX = 40;
+const STATE_ORDER: PlaneStateGroup[] = ['backlog', 'unstarted', 'started', 'completed', 'cancelled'];
+
+/** The parts of the todo store the sync needs. */
+type TodoStore = {
+  list: () => ITodoItem[];
+  withLock: <T>(mutate: (store: TodoStoreData) => T | Promise<T>) => Promise<T>;
+  update: (input: {
+    id: string;
+    title?: string;
+    due_at?: number | null;
+    subtasks?: { id: string; text: string; done: boolean }[];
+  }) => Promise<ITodoItem | null>;
+};
+
+export type PlaneServiceDeps = {
+  configFile: string;
+  cipher: TokenCipher;
+  store: TodoStore;
+  fetch: FetchLike;
+  newId: () => string;
+  now?: () => number;
+  sleep?: (ms: number) => Promise<void>;
+  newConnectionId?: () => string;
+};
+
+type PlaneTodo = ITodoItem & { plane_ref: TodoPlaneRef };
+
+const codeOf = (error: unknown): PlaneErrorCode => (error instanceof PlaneApiError ? error.code : 'HTTP');
+
+/** A part of a work item that some Plane deployments do not serve: undefined instead of an error. */
+const optional = <T>(load: () => Promise<T>): Promise<T | undefined> => load().catch((): undefined => undefined);
+
+const pad2 = (value: number): string => String(value).padStart(2, '0');
+
+/** A Plane timestamp as local "YYYY-MM-DD HH:mm". */
+const localTime = (value: string | null | undefined): string | null => {
+  if (!value) return null;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())} ${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
+};
+
+const escapeHtml = (text: string): string =>
+  text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+/**
+ * Two-way Plane sync for the todo list, over one or more Plane connections (an intranet and an
+ * internet deployment, say). Plane is the source of truth for the work items assigned to the user:
+ * a sync pulls them in, and ticking, state, title, deadline and comment changes go to Plane first and
+ * reach todo.json only once Plane accepted them. The periodic sync reads only active connections, one
+ * after another; one that cannot be reached does not hold up the others. Syncs and changes run one at
+ * a time, so a sync never overwrites a change that was being written.
+ */
+export function createPlaneService(deps: PlaneServiceDeps) {
+  const config = new PlaneConfigStore(deps.configFile, deps.cipher);
+  const now = deps.now ?? Date.now;
+  const newConnectionId = deps.newConnectionId ?? (() => `plane_${randomUUID().slice(0, 8)}`);
+  // Keyed by connection and project.
+  const statesCache = new Map<string, PlaneState[]>();
+  const clients = new Map<string, { key: string; client: PlaneClient }>();
+  let queue: Promise<unknown> = Promise.resolve();
+  let timer: ReturnType<typeof setTimeout> | null = null;
+
+  const serial = <T>(task: () => Promise<T>): Promise<T> => {
+    const run: Promise<T> = queue.then(task, task);
+    queue = run.catch((): undefined => undefined);
+    return run;
+  };
+
+  /** A client for a saved connection; kept so it remembers whether Plane serves /issues/ or /work-items/. */
+  const clientOf = (connection: StoredConnection | undefined): PlaneClient => {
+    const token = config.token(connection);
+    if (!connection?.base_url || !connection.workspace_slug || !token) throw new PlaneApiError('NOT_CONFIGURED');
+    const key = `${connection.base_url}\n${connection.workspace_slug}\n${token}`;
+    const cached = clients.get(connection.id);
+    if (cached?.key === key) return cached.client;
+    const client = new PlaneClient({
+      base_url: connection.base_url,
+      workspace_slug: connection.workspace_slug,
+      token,
+      fetch: deps.fetch,
+      sleep: deps.sleep,
+    });
+    clients.set(connection.id, { key, client });
+    return client;
+  };
+
+  const lookups = new Map<string, { at: number; value: unknown }>();
+  const remembered = async <T>(key: string, load: () => Promise<T>): Promise<T> => {
+    const hit = lookups.get(key);
+    if (hit && now() - hit.at < LOOKUP_TTL_MS) return hit.value as T;
+    const value = await load();
+    lookups.set(key, { at: now(), value });
+    return value;
+  };
+
+  const forget = (id: string): void => {
+    clients.delete(id);
+    for (const key of statesCache.keys()) if (key.startsWith(`${id}\n`)) statesCache.delete(key);
+    for (const key of lookups.keys()) if (key.startsWith(`${id}\n`)) lookups.delete(key);
+  };
+
+  const planeTodo = (id: string): PlaneTodo => {
+    const item = deps.store.list().find((todo) => todo.id === id);
+    if (!item?.plane_ref) throw new PlaneApiError('NOT_FOUND');
+    return item as PlaneTodo;
+  };
+
+  const statesFor = async (ref: TodoPlaneRef, refresh = false): Promise<PlaneState[]> => {
+    const key = `${ref.connection_id}\n${ref.project_id}`;
+    const cached = statesCache.get(key);
+    if (cached?.length && !refresh) return cached;
+    const states = await clientOf(config.connection(ref.connection_id)).states(ref.project_id);
+    statesCache.set(key, states);
+    return states;
+  };
+
+  const syncConnection = async (connection: StoredConnection): Promise<PlaneConnectionSyncResult> => {
+    const base = { id: connection.id, name: connection.name };
+    try {
+      const client = clientOf(connection);
+      const me = await client.me();
+      // Requester names only; a deployment that hides the member list still syncs.
+      const members = await client.members().catch((): PlaneMember[] => []);
+      const projects = (await client.projects()).filter((project) => !project.archived_at);
+      const data: PlaneProjectData[] = [];
+      for (const project of projects) {
+        const states = await client.states(project.id);
+        const labels = await client.labels(project.id).catch((): PlaneLabel[] => []);
+        const issues = await client.issues(project.id);
+        statesCache.set(`${connection.id}\n${project.id}`, states);
+        data.push({ project, states, labels, issues });
+      }
+      const at = now();
+      const incoming = snapshotTodos(
+        {
+          connection_id: connection.id,
+          me,
+          base_url: connection.base_url,
+          workspace_slug: connection.workspace_slug,
+          members,
+          projects: data,
+        },
+        at
+      );
+      const merged = await deps.store.withLock((store) => {
+        const result = mergePlaneTodos(store.todos, incoming, {
+          connectionId: connection.id,
+          now: at,
+          newId: deps.newId,
+          complete: true,
+        });
+        store.todos = result.todos;
+        return result;
+      });
+      const open = incoming.filter((fields) => fields.status !== 'done').length;
+      config.patch(connection.id, { user: me, last_sync_at: at, last_sync_error: null, last_sync_count: open });
+      return { ...base, ok: true, count: incoming.length, added: merged.added, removed: merged.removed };
+    } catch (error) {
+      config.patch(connection.id, { last_sync_at: now(), last_sync_error: codeOf(error) });
+      return { ...base, ok: false, count: 0, added: 0, removed: 0, error: codeOf(error) };
+    }
+  };
+
+  const syncable = (connection: StoredConnection): boolean => connection.active && config.token(connection) !== null;
+
+  /** The switched-on connections that may hold the work item: its own, or those matching a link's address. */
+  const connectionsFor = (target: PlaneItemTarget): StoredConnection[] => {
+    if (target.kind === 'ref') {
+      const own = config.connection(target.ref.connection_id);
+      return own && syncable(own) ? [own] : [];
+    }
+    const slug = target.workspace_slug?.toLowerCase();
+    return config
+      .connections()
+      .filter(
+        (connection) =>
+          syncable(connection) &&
+          (!target.origin || connection.base_url === target.origin) &&
+          (!slug || connection.workspace_slug.toLowerCase() === slug)
+      );
+  };
+
+  /** One work item with its comments, links and attachments; a part Plane does not serve is left out. */
+  const readItem = async (connection: StoredConnection, target: PlaneItemTarget): Promise<PlaneItemDetails> => {
+    const client = clientOf(connection);
+    const issue =
+      target.kind === 'identifier'
+        ? await client.issueByIdentifier(target.identifier)
+        : target.kind === 'ref'
+          ? await client.issue(target.ref.project_id, target.ref.issue_id)
+          : await client.issue(target.project_id, target.issue_id);
+    const projectId =
+      target.kind === 'ref'
+        ? target.ref.project_id
+        : target.kind === 'ids'
+          ? target.project_id
+          : issue.project_id || idOf(issue.project);
+    if (!projectId) throw new PlaneApiError('NOT_FOUND');
+    // One request after another: Plane allows an API key about one a second.
+    const projects = await optional(() =>
+      remembered<PlaneProject[]>(`${connection.id}\nprojects`, () => client.projects())
+    );
+    const members = await optional(() =>
+      remembered<PlaneMember[]>(`${connection.id}\nmembers`, () => client.members())
+    );
+    const labels = await optional(() =>
+      remembered<PlaneLabel[]>(`${connection.id}\n${projectId}\nlabels`, () => client.labels(projectId))
+    );
+    const states =
+      statesCache.get(`${connection.id}\n${projectId}`) ?? (await optional(() => client.states(projectId)));
+    const comments = await optional(() => client.comments(projectId, issue.id));
+    const links = await optional(() => client.links(projectId, issue.id));
+    const attachments = await optional(() => client.attachments(projectId, issue.id));
+
+    const names = new Map<string, string>();
+    for (const member of members ?? []) {
+      const user = member.member ?? member;
+      const name = memberName(member);
+      if (user.id && name) names.set(user.id, name);
+    }
+    const nameOf = (id: string | null | undefined): string | null => (id ? (names.get(id) ?? id) : null);
+    const labelNames = new Map((labels ?? []).map((label) => [label.id, label.name]));
+    const project = projects?.find((entry) => entry.id === projectId);
+    const state = states?.find((entry) => entry.id === issueStateId(issue));
+    const ref = target.kind === 'ref' ? target.ref : undefined;
+    const identifier =
+      ref?.identifier ??
+      (project?.identifier && issue.sequence_id ? `${project.identifier}-${issue.sequence_id}` : undefined) ??
+      (target.kind === 'identifier' ? target.identifier : issue.id);
+    const parentId = idOf(issue.parent);
+    const ordered = (comments ?? []).toSorted((a, b) => (a.created_at ?? '').localeCompare(b.created_at ?? ''));
+    const todoId =
+      target.kind === 'ref'
+        ? target.todo_id
+        : deps.store.list().find((todo) => todo.plane_ref?.issue_id === issue.id)?.id;
+    return {
+      connection: connection.name,
+      identifier,
+      url: issueUrl(connection.base_url, connection.workspace_slug, projectId, issue.id),
+      title: issue.name,
+      kind: labels || !ref ? issueKind(issue, labelNames) : ref.kind,
+      state: state?.name ?? ref?.state_name ?? null,
+      state_group: state?.group ?? ref?.state_group ?? null,
+      priority: issue.priority || ref?.priority || 'none',
+      project: project?.name ?? null,
+      assignees: issueAssignees(issue).map((id) => nameOf(id) ?? id),
+      labels: (issue.labels ?? issue.label_ids ?? [])
+        .map((value) =>
+          typeof value === 'object' && value?.name ? value.name : (labelNames.get(idOf(value) ?? '') ?? '')
+        )
+        .filter(Boolean),
+      start_date: issue.start_date ?? null,
+      target_date: issue.target_date ?? null,
+      created_by: nameOf(issue.created_by),
+      created_at: localTime(issue.created_at),
+      updated_at: localTime(issue.updated_at),
+      completed_at: localTime(issue.completed_at),
+      parent: parentId ? issueUrl(connection.base_url, connection.workspace_slug, projectId, parentId) : null,
+      description: descriptionText(issue, DESCRIPTION_MAX),
+      comments: ordered.slice(-COMMENTS_SHOWN).map((comment) => ({
+        author:
+          memberName(comment.actor_detail ?? undefined) ?? nameOf(comment.actor ?? comment.created_by) ?? 'someone',
+        at: localTime(comment.created_at),
+        text: richText(comment.comment_html, comment.comment_stripped, COMMENT_MAX) || '(empty)',
+      })),
+      older_comments: Math.max(0, ordered.length - COMMENTS_SHOWN),
+      links: (links ?? [])
+        .filter((link) => link.url)
+        .map((link) => ({ title: link.title?.trim() || String(link.url), url: String(link.url) })),
+      attachments: (attachments ?? []).map((file) =>
+        Object.assign(
+          { name: file.attributes?.name || `file` },
+          file.attributes?.size ? { size: file.attributes.size } : {}
+        )
+      ),
+      unread: [
+        ...(comments ? [] : (['comments'] as const)),
+        ...(links ? [] : (['links'] as const)),
+        ...(attachments ? [] : (['attachments'] as const)),
+      ],
+      ...(todoId ? { todo_id: todoId } : {}),
+    };
+  };
+
+  /** Every active connection, or the one named (when it is active). */
+  const syncNow = async (id?: string): Promise<PlaneSyncResult> => {
+    const results: PlaneConnectionSyncResult[] = [];
+    for (const connection of config.connections()) {
+      if (id !== undefined && connection.id !== id) continue;
+      if (!syncable(connection)) continue;
+      results.push(await syncConnection(connection));
+    }
+    return { results };
+  };
+
+  const stop = (): void => {
+    if (timer) clearTimeout(timer);
+    timer = null;
+  };
+
+  /** Sync after `delay`, then every interval, while some connection is active and has a token. */
+  const schedule = (delay: number): void => {
+    stop();
+    if (!config.connections().some(syncable)) return;
+    const tick = (): void => {
+      void serial(() => syncNow()).finally(() => {
+        timer = setTimeout(tick, PLANE_SYNC_INTERVAL_MS);
+        timer.unref?.();
+      });
+    };
+    timer = setTimeout(tick, delay);
+    timer.unref?.();
+  };
+
+  /** Move a work item to a state in its Plane, then mirror it on the todo. */
+  const applyState = async (id: string, pick: (states: PlaneState[]) => PlaneState | undefined) => {
+    const ref = planeTodo(id).plane_ref;
+    // The project's states may have changed since the last sync.
+    const state = pick(await statesFor(ref)) ?? pick(await statesFor(ref, true));
+    if (!state) throw new PlaneApiError('NOT_FOUND');
+    await clientOf(config.connection(ref.connection_id)).updateIssue(ref.project_id, ref.issue_id, {
+      state: state.id,
+    });
+    return deps.store.withLock((store) => {
+      const current = store.todos.find((todo) => todo.id === id);
+      if (!current?.plane_ref) return null;
+      const done = isDoneGroup(state.group);
+      // A done todo moved to another done state keeps its completion time.
+      current.completed_at = done ? (current.status === 'done' && current.completed_at) || now() : null;
+      current.status = done ? 'done' : 'pending';
+      current.blocked_reason = undefined;
+      current.plane_ref = {
+        ...current.plane_ref,
+        state_id: state.id,
+        state_name: state.name,
+        state_group: state.group,
+      };
+      current.updated_at = now();
+      return { ...current };
+    });
+  };
+
+  return {
+    view: (): PlaneConfigView => config.view(),
+
+    /**
+     * Create or change a connection. It returns before syncing: the settings page syncs the saved
+     * connection itself so it can show the progress; the timer keeps its interval.
+     */
+    save: (input: PlaneSaveInput): Promise<PlaneSaveResult> =>
+      serial(async () => {
+        const parsed = parsePlaneUrl(input.url);
+        if (!parsed) throw new PlaneApiError('INVALID_URL');
+        const current = input.id ? config.connection(input.id) : undefined;
+        if (input.id && !current) throw new PlaneApiError('NOT_FOUND');
+        const token = input.token?.trim();
+        if (!current && !token) throw new PlaneApiError('NO_TOKEN');
+        const base = current ?? newConnection(newConnectionId());
+        const sameAccount =
+          parsed.base_url === base.base_url && parsed.workspace_slug === base.workspace_slug && !token;
+        const next: StoredConnection = {
+          ...base,
+          ...parsed,
+          name: input.name.trim().slice(0, NAME_MAX) || parsed.workspace_slug,
+          url: input.url.trim(),
+          active: input.active,
+          ...(token ? { token: config.encryptToken(token) } : {}),
+          ...(sameAccount ? {} : { user: null, last_sync_at: null, last_sync_error: null, last_sync_count: null }),
+        };
+        config.put(next);
+        forget(next.id);
+        schedule(PLANE_SYNC_INTERVAL_MS);
+        return { config: config.view(), id: next.id };
+      }),
+
+    async test(input: { id?: string; url: string; token?: string }): Promise<PlaneTestResult> {
+      const parsed = parsePlaneUrl(input.url);
+      if (!parsed) return { ok: false, error: 'INVALID_URL' };
+      const token = input.token?.trim() || (input.id ? config.token(config.connection(input.id)) : null);
+      if (!token) return { ok: false, error: 'NO_TOKEN' };
+      const probe = new PlaneClient({ ...parsed, token, fetch: deps.fetch, sleep: deps.sleep });
+      try {
+        const user = await probe.me();
+        const projects = await probe.projects();
+        return { ok: true, user, workspace_slug: parsed.workspace_slug, projects: projects.length };
+      } catch (error) {
+        return { ok: false, error: codeOf(error) };
+      }
+    },
+
+    /** Delete a connection, its token and the todos synced from it. */
+    remove: (id: string): Promise<PlaneConfigView> =>
+      serial(async () => {
+        config.remove(id);
+        forget(id);
+        await deps.store.withLock((store) => {
+          store.todos = store.todos.filter((todo) => todo.plane_ref?.connection_id !== id);
+        });
+        schedule(PLANE_SYNC_INTERVAL_MS);
+        return config.view();
+      }),
+
+    sync: (id?: string): Promise<PlaneSyncResult> => serial(() => syncNow(id)),
+
+    async states(id: string): Promise<PlaneStateOption[]> {
+      const states = await statesFor(planeTodo(id).plane_ref);
+      return states
+        .toSorted(
+          (a, b) => STATE_ORDER.indexOf(a.group) - STATE_ORDER.indexOf(b.group) || (a.sequence ?? 0) - (b.sequence ?? 0)
+        )
+        .map((state) => {
+          const option: PlaneStateOption = { id: state.id, name: state.name, group: state.group };
+          if (state.color) option.color = state.color;
+          return option;
+        });
+    },
+
+    setDone: (id: string, done: boolean) => serial(() => applyState(id, done ? pickDoneState : pickReopenState)),
+
+    setState: (id: string, stateId: string) =>
+      serial(() => applyState(id, (states) => states.find((state) => state.id === stateId))),
+
+    /** Title and deadline go to Plane; steps stay local. Other fields belong to Plane and are ignored. */
+    update: (
+      id: string,
+      input: { title?: string; due_at?: number | null; subtasks?: { id: string; text: string; done: boolean }[] }
+    ) =>
+      serial(async () => {
+        const item = planeTodo(id);
+        const ref = item.plane_ref;
+        const patch: { name?: string; target_date?: string | null } = {};
+        const title = input.title?.trim();
+        if (title && title !== item.title) patch.name = title;
+        const target = input.due_at === undefined ? undefined : targetDateFromDue(input.due_at);
+        if (target !== undefined && target !== targetDateFromDue(item.due_at)) patch.target_date = target;
+        if (Object.keys(patch).length > 0) {
+          await clientOf(config.connection(ref.connection_id)).updateIssue(ref.project_id, ref.issue_id, patch);
+        }
+        return deps.store.update({
+          id,
+          ...(patch.name ? { title: patch.name } : {}),
+          ...('target_date' in patch ? { due_at: input.due_at ?? null } : {}),
+          ...(input.subtasks !== undefined ? { subtasks: input.subtasks } : {}),
+        });
+      }),
+
+    comment: (id: string, text: string) =>
+      serial(async () => {
+        const ref = planeTodo(id).plane_ref;
+        const body = text.trim();
+        if (!body) return false;
+        const html = `<p>${escapeHtml(body).replace(/\n/g, '<br>')}</p>`;
+        await clientOf(config.connection(ref.connection_id)).addComment(ref.project_id, ref.issue_id, html);
+        return true;
+      }),
+
+    /**
+     * Read one work item for an agent, live from Plane: a todo synced from it, its readable id
+     * (METER-12) or its page link. Only switched-on connections are asked. When every connection
+     * fails, the first error that is not "not found" is the one reported (an unreachable intranet
+     * Plane says more than a "not found" from the other one).
+     */
+    async itemDetails(query: PlaneItemQuery): Promise<PlaneItemDetails> {
+      const target = resolvePlaneTarget(query, deps.store.list());
+      if (!target) throw new PlaneApiError('NOT_FOUND');
+      const connections = connectionsFor(target);
+      if (connections.length === 0) throw new PlaneApiError('NOT_CONFIGURED');
+      const errors: unknown[] = [];
+      for (const connection of connections) {
+        try {
+          return await readItem(connection, target);
+        } catch (error) {
+          errors.push(error);
+        }
+      }
+      throw errors.find((error) => codeOf(error) !== 'NOT_FOUND') ?? errors[0];
+    },
+
+    /** Begin the periodic sync, a little after startup. */
+    start: (): void => schedule(FIRST_SYNC_DELAY_MS),
+    stop,
+  };
+}
+
+export type PlaneService = ReturnType<typeof createPlaneService>;

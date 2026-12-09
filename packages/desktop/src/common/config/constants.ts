@@ -53,6 +53,13 @@ export const BUILTIN_BROWSER_MCP_NAME = 'aionui-browser';
  */
 export const WEBSITE_LOGIN_SKILL_NAME = 'woody-website-login';
 
+/**
+ * The todo MCP server: the user's todo list and their Plane work items. Registered at startup
+ * enabled and non-builtin, so aioncore attaches it to every new conversation, including those of
+ * the scheduled email scan; team members get it through the team's member extras.
+ */
+export const TODO_MCP_NAME = 'aionui-todo';
+
 // ===== 文件处理相关常量 =====
 
 /** 临时文件时间戳分隔符 */

@@ -338,19 +338,22 @@ describe('runBackendMigrations', () => {
     expect(httpRequestMock).not.toHaveBeenCalledWith('PUT', '/api/assistants/assistant', expect.anything());
   });
 
-  it('re-posts the Todo scan skill with ownership rules to an existing job once', async () => {
+  it('re-posts the Todo scan skill with ownership, project and Plane rules to an existing job once', async () => {
     listServersMock.mockResolvedValue([imageServer()]);
     httpRequestMock.mockImplementation(async (method: string, path: string) => {
       if (method !== 'GET') return undefined;
       if (path === '/api/cron/jobs') return [{ id: 'scan', name: 'Todo email scan' }];
-      if (path === '/api/settings/client') return { 'migration.todoScanSkillV5': true };
+      if (path === '/api/settings/client') return { 'migration.todoScanSkillV7': true };
       return [];
     });
 
     await runBackendMigrations(configFile as never);
 
     expect(httpRequestMock).toHaveBeenCalledWith('POST', '/api/cron/jobs/scan/skill', {
-      content: expect.stringContaining('my_role'),
+      content: expect.stringMatching(/my_role[\s\S]*- project: the project the task belongs to/),
+    });
+    expect(httpRequestMock).toHaveBeenCalledWith('POST', '/api/cron/jobs/scan/skill', {
+      content: expect.stringContaining('Notification mail from the Plane task platform'),
     });
     expect(httpRequestMock).toHaveBeenCalledWith('PUT', '/api/settings/client', { [TODO_SCAN_SKILL_FLAG]: true });
   });

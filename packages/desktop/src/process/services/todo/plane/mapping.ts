@@ -1,0 +1,363 @@
+/**
+ * @license
+ * Copyright 2026 AionUi (aionui.com)
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import type { ITodoItem } from '@/common/types/todo/todoTypes';
+import type {
+  PlaneIssueKind,
+  PlanePriority,
+  PlaneStateGroup,
+  PlaneUser,
+  TodoPlaneRef,
+} from '@/common/types/todo/planeTypes';
+
+/**
+ * Pure mapping between Plane's public API (v1) objects and todos. Field names follow open-source
+ * Plane; where versions differ (assignees vs assignee_ids, objects vs ids) both are read.
+ */
+
+export type PlaneProject = { id: string; name: string; identifier?: string; archived_at?: string | null };
+export type PlaneState = {
+  id: string;
+  name: string;
+  group: PlaneStateGroup;
+  color?: string;
+  sequence?: number;
+  default?: boolean;
+};
+export type PlaneLabel = { id: string; name: string };
+export type PlaneMember = {
+  id: string;
+  display_name?: string;
+  first_name?: string;
+  last_name?: string;
+  email?: string;
+  member?: PlaneMember;
+};
+
+type Ref = string | { id?: string; name?: string } | null | undefined;
+
+export type PlaneIssue = {
+  id: string;
+  name: string;
+  description_html?: string | null;
+  description_stripped?: string | null;
+  priority?: string | null;
+  target_date?: string | null;
+  sequence_id?: number | null;
+  state?: Ref;
+  state_id?: string | null;
+  assignees?: Ref[];
+  assignee_ids?: string[];
+  labels?: Ref[];
+  label_ids?: string[];
+  /** Work item type, where the deployment has types. */
+  type?: Ref;
+  issue_type?: Ref;
+  created_by?: string | null;
+  created_at?: string;
+  updated_at?: string;
+  completed_at?: string | null;
+  archived_at?: string | null;
+  is_draft?: boolean;
+  /** The project, where the work item was looked up by its readable id. */
+  project?: Ref;
+  project_id?: string | null;
+  parent?: Ref;
+  start_date?: string | null;
+};
+
+/** A comment on a work item; the author comes as an id, or with details on some deployments. */
+export type PlaneComment = {
+  id: string;
+  comment_html?: string | null;
+  comment_stripped?: string | null;
+  actor?: string | null;
+  actor_detail?: PlaneMember | null;
+  created_by?: string | null;
+  created_at?: string;
+};
+
+export type PlaneLink = { id: string; title?: string | null; url?: string | null };
+
+export type PlaneAttachment = {
+  id: string;
+  attributes?: { name?: string; size?: number } | null;
+  asset?: string | null;
+  asset_url?: string | null;
+};
+
+/** Done work items stay on the list this long, so the done view shows recent ones. */
+export const RECENT_DONE_MS = 30 * 24 * 60 * 60 * 1000;
+const NOTES_MAX = 2000;
+const DEFECT_PATTERN = /缺陷|bug|defect|故障|问题单/i;
+const PRIORITIES = new Set<string>(['urgent', 'high', 'medium', 'low', 'none']);
+// First path segments of Plane pages that are not a workspace.
+const RESERVED_SEGMENTS = new Set([
+  'api',
+  'accounts',
+  'create-workspace',
+  'god-mode',
+  'invitations',
+  'onboarding',
+  'profile',
+  'sign-in',
+  'sign-up',
+  'workspace-invitations',
+]);
+
+/** Plane address and workspace from any page URL of the workspace, e.g. https://plane.example.com/team/projects/. */
+export function parsePlaneUrl(input: string): { base_url: string; workspace_slug: string } | null {
+  const text = input.trim();
+  if (!text) return null;
+  let url: URL;
+  try {
+    url = new URL(/^[a-z][a-z\d+.-]*:\/\//i.test(text) ? text : `https://${text}`);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
+  const slug = url.pathname.split('/').find(Boolean);
+  if (!slug || RESERVED_SEGMENTS.has(slug.toLowerCase())) return null;
+  return { base_url: url.origin, workspace_slug: decodeURIComponent(slug) };
+}
+
+/** The id of a field Plane sends as an id or as an object. */
+export const idOf = (value: Ref): string | null => (typeof value === 'string' ? value : (value?.id ?? null));
+
+const idsOf = (values: Ref[] | undefined, fallback: string[] | undefined): string[] =>
+  (values ?? fallback ?? []).map((value) => idOf(value)).filter((id): id is string => Boolean(id));
+
+export const issueStateId = (issue: PlaneIssue): string | null => issue.state_id || idOf(issue.state);
+export const issueAssignees = (issue: PlaneIssue): string[] => idsOf(issue.assignees, issue.assignee_ids);
+
+export function memberName(member: PlaneMember | undefined): string | undefined {
+  const user = member?.member ?? member;
+  if (!user) return undefined;
+  const full = [user.first_name, user.last_name].filter(Boolean).join(' ').trim();
+  return user.display_name?.trim() || full || user.email || undefined;
+}
+
+export const toPlaneUser = (user: PlaneMember): PlaneUser => ({
+  id: user.id,
+  display_name: memberName(user) ?? user.id,
+  ...(user.email ? { email: user.email } : {}),
+});
+
+/** Defect tickets are told apart by the work item type or a label such as 缺陷 or Bug. */
+export function issueKind(issue: PlaneIssue, labels: Map<string, string>): PlaneIssueKind {
+  const typeName = [issue.type, issue.issue_type]
+    .map((value) => (typeof value === 'object' && value ? value.name : typeof value === 'string' ? value : ''))
+    .join(' ');
+  if (DEFECT_PATTERN.test(typeName)) return 'defect';
+  const labelNames = (issue.labels ?? issue.label_ids ?? []).map((value) =>
+    typeof value === 'object' && value?.name ? value.name : (labels.get(idOf(value) ?? '') ?? '')
+  );
+  return labelNames.some((name) => DEFECT_PATTERN.test(name)) ? 'defect' : 'task';
+}
+
+const decodeEntities = (text: string): string =>
+  text
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&amp;/g, '&');
+
+/** Plain text of Plane rich text: line breaks kept at block ends, tags dropped; `fallback` when there is no HTML. */
+export function richText(html: string | null | undefined, fallback: string | null | undefined, max: number): string {
+  const trimmed = html?.trim();
+  const text = trimmed
+    ? decodeEntities(
+        trimmed
+          .replace(/<br\s*\/?>/gi, '\n')
+          .replace(/<\/(p|div|li|h[1-6]|blockquote|pre|tr)>/gi, '\n')
+          .replace(/<li[^>]*>/gi, '- ')
+          .replace(/<[^>]+>/g, '')
+      )
+    : (fallback ?? '');
+  return text
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .join('\n')
+    .slice(0, max);
+}
+
+/** Plain text of the description, as short as a todo's notes unless `max` says otherwise. */
+export const descriptionText = (issue: PlaneIssue, max = NOTES_MAX): string =>
+  richText(issue.description_html, issue.description_stripped, max);
+
+/** Plane deadlines are calendar days: local midnight of that day. */
+export function dueFromTargetDate(value: string | null | undefined): number | null {
+  const match = value?.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  return match ? new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3])).getTime() : null;
+}
+
+const pad = (value: number): string => String(value).padStart(2, '0');
+
+export function targetDateFromDue(due: number | null | undefined): string | null {
+  if (due === null || due === undefined) return null;
+  const date = new Date(due);
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+export const isDoneGroup = (group: PlaneStateGroup): boolean => group === 'completed' || group === 'cancelled';
+
+const bySequence = (a: PlaneState, b: PlaneState) => (a.sequence ?? 0) - (b.sequence ?? 0);
+
+/** The state a ticked-off todo moves to: the project's first completed state. */
+export const pickDoneState = (states: PlaneState[]): PlaneState | undefined =>
+  states.filter((state) => state.group === 'completed').toSorted(bySequence)[0];
+
+/** The state a reopened todo moves to: the default open state, else the first to-do, backlog or started one. */
+export function pickReopenState(states: PlaneState[]): PlaneState | undefined {
+  const fallback = states.find((state) => state.default && !isDoneGroup(state.group));
+  if (fallback) return fallback;
+  for (const group of ['unstarted', 'backlog', 'started'] as const) {
+    const match = states.filter((state) => state.group === group).toSorted(bySequence)[0];
+    if (match) return match;
+  }
+  return undefined;
+}
+
+export const issueUrl = (baseUrl: string, slug: string, projectId: string, issueId: string): string =>
+  `${baseUrl}/${encodeURIComponent(slug)}/projects/${projectId}/issues/${issueId}`;
+
+export type PlaneProjectData = {
+  project: PlaneProject;
+  states: PlaneState[];
+  labels: PlaneLabel[];
+  issues: PlaneIssue[];
+};
+
+/** Everything one sync read from one Plane connection. */
+export type PlaneSnapshot = {
+  connection_id: string;
+  me: PlaneUser;
+  base_url: string;
+  workspace_slug: string;
+  members: PlaneMember[];
+  projects: PlaneProjectData[];
+};
+
+export type PlaneTodoFields = Required<Pick<ITodoItem, 'title' | 'status' | 'project'>> &
+  Pick<ITodoItem, 'notes' | 'due_at' | 'completed_at' | 'requester'> & { plane_ref: TodoPlaneRef; created_at: number };
+
+/** Todo fields for one work item, or null when it is not the user's or is long done. */
+export function planeTodoFields(
+  issue: PlaneIssue,
+  data: PlaneProjectData,
+  context: { snapshot: PlaneSnapshot; members: Map<string, PlaneMember>; now: number }
+): PlaneTodoFields | null {
+  const { snapshot, members, now } = context;
+  if (issue.archived_at || issue.is_draft) return null;
+  if (!issueAssignees(issue).includes(snapshot.me.id)) return null;
+  const state = data.states.find((candidate) => candidate.id === issueStateId(issue));
+  const group: PlaneStateGroup = state?.group ?? 'unstarted';
+  const done = isDoneGroup(group);
+  const finishedAt = Date.parse(issue.completed_at ?? issue.updated_at ?? '') || now;
+  if (done && now - finishedAt > RECENT_DONE_MS) return null;
+  const labels = new Map(data.labels.map((label) => [label.id, label.name]));
+  const priority = PRIORITIES.has(issue.priority ?? '') ? (issue.priority as PlanePriority) : 'none';
+  const creator = issue.created_by && issue.created_by !== snapshot.me.id ? members.get(issue.created_by) : undefined;
+  const identifier = data.project.identifier
+    ? `${data.project.identifier}-${issue.sequence_id ?? ''}`.replace(/-$/, '')
+    : '';
+  return {
+    title: issue.name.trim() || identifier || issue.id,
+    notes: descriptionText(issue) || undefined,
+    due_at: dueFromTargetDate(issue.target_date),
+    status: done ? 'done' : 'pending',
+    completed_at: done ? finishedAt : null,
+    project: data.project.name.trim() || identifier,
+    requester: memberName(creator),
+    created_at: Date.parse(issue.created_at ?? '') || now,
+    plane_ref: {
+      connection_id: snapshot.connection_id,
+      issue_id: issue.id,
+      project_id: data.project.id,
+      identifier,
+      url: issueUrl(snapshot.base_url, snapshot.workspace_slug, data.project.id, issue.id),
+      state_id: state?.id ?? issueStateId(issue) ?? '',
+      state_name: state?.name ?? '',
+      state_group: group,
+      kind: issueKind(issue, labels),
+      priority,
+    },
+  };
+}
+
+/** The user's work items in a snapshot, as todo fields. */
+export function snapshotTodos(snapshot: PlaneSnapshot, now: number): PlaneTodoFields[] {
+  const members = new Map(snapshot.members.map((member) => [member.member?.id ?? member.id, member]));
+  return snapshot.projects.flatMap((data) =>
+    data.issues
+      .map((issue) => planeTodoFields(issue, data, { snapshot, members, now }))
+      .filter((fields): fields is PlaneTodoFields => fields !== null)
+  );
+}
+
+const SYNCED_KEYS = [
+  'title',
+  'notes',
+  'due_at',
+  'status',
+  'completed_at',
+  'project',
+  'requester',
+  'plane_ref',
+] as const;
+
+/**
+ * Bring one connection's todos in line with what its Plane returned; todos of other connections and
+ * not from Plane pass through. Steps and the local id stay; Plane wins on every synced field. With
+ * `complete`, the connection's todos missing from `incoming` (reassigned, deleted or long done)
+ * leave the list; a partial read must not pass it.
+ */
+export function mergePlaneTodos(
+  todos: ITodoItem[],
+  incoming: PlaneTodoFields[],
+  options: { connectionId: string; now: number; newId: () => string; complete: boolean }
+): { todos: ITodoItem[]; added: number; updated: number; removed: number } {
+  const byIssue = new Map(incoming.map((fields) => [fields.plane_ref.issue_id, fields]));
+  const seen = new Set<string>();
+  let updated = 0;
+  let removed = 0;
+  const next: ITodoItem[] = [];
+  for (const item of todos) {
+    const issueId = item.plane_ref?.connection_id === options.connectionId ? item.plane_ref.issue_id : undefined;
+    if (!issueId) {
+      next.push(item);
+      continue;
+    }
+    const fields = byIssue.get(issueId);
+    if (!fields || seen.has(issueId)) {
+      if (options.complete || seen.has(issueId)) removed += 1;
+      else next.push(item);
+      continue;
+    }
+    seen.add(issueId);
+    const changed = SYNCED_KEYS.some(
+      (key) => JSON.stringify(item[key] ?? null) !== JSON.stringify(fields[key] ?? null)
+    );
+    if (!changed) {
+      next.push(item);
+      continue;
+    }
+    updated += 1;
+    const { created_at: _createdAt, ...synced } = fields;
+    next.push({ ...item, ...synced, source: 'plane', blocked_reason: undefined, updated_at: options.now });
+  }
+  let added = 0;
+  for (const fields of incoming) {
+    if (seen.has(fields.plane_ref.issue_id)) continue;
+    seen.add(fields.plane_ref.issue_id);
+    added += 1;
+    next.push({ id: options.newId(), ...fields, source: 'plane', email_ref: null, updated_at: options.now });
+  }
+  return { todos: next, added, updated, removed };
+}

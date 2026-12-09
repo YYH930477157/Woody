@@ -10,7 +10,7 @@ import { Close, Delete, Edit, Hourglass, Mail, Notes, PeopleMinus, Plus, Quote }
 import classNames from 'classnames';
 import { useTranslation } from 'react-i18next';
 import type { ITodoItem, ITodoSubtask } from '@/common/types/todo/todoTypes';
-import { dueInfo, formatDue, formatFullDate, parseNotes, requesterOf, subtaskProgress } from '../todoModel';
+import { dueInfo, formatDue, formatFullDate, parseNotes, projectOf, requesterOf, subtaskProgress } from '../todoModel';
 import styles from './TodoRow.module.css';
 
 function Section({ title, extra, children }: { title: string; extra?: React.ReactNode; children: React.ReactNode }) {
@@ -43,6 +43,9 @@ export default function TodoDetail({
   onEdit,
   onRemove,
   onNotMine,
+  planeState,
+  planeSection,
+  workbenchSection,
 }: {
   item: ITodoItem;
   onClose?: () => void;
@@ -53,12 +56,19 @@ export default function TodoDetail({
   onRemove: () => void;
   /** Email todos only: the ask belongs to someone else. */
   onNotMine: () => void;
+  /** Plane todos: the work item's state picker, in place of the status buttons. */
+  planeState?: React.ReactNode;
+  /** Plane todos: the work item's link, priority and comment box. */
+  planeSection?: React.ReactNode;
+  /** The workbench the todo belongs to, with the hand-off to its code team. */
+  workbenchSection?: React.ReactNode;
 }) {
   const { t, i18n } = useTranslation();
   const locale = i18n?.language || 'en-US';
   const [newStep, setNewStep] = useState('');
   const notes = parseNotes(item.notes);
   const structured = Boolean(notes.goal || notes.points.length || notes.quote);
+  const project = projectOf(item);
   const requester = requesterOf(item);
   const progress = subtaskProgress(item);
   const due = dueInfo(item);
@@ -73,17 +83,19 @@ export default function TodoDetail({
   return (
     <div className='h-full min-h-0 flex flex-col bg-base'>
       <div className='shrink-0 flex items-center gap-4px px-12px h-56px border-b border-[var(--border-base)]'>
-        <Radio.Group
-          className='shrink-0 whitespace-nowrap'
-          type='button'
-          size='small'
-          value={item.status}
-          onChange={onStatusChange}
-          options={(['pending', 'waiting', 'done'] as const).map((status) => ({
-            value: status,
-            label: t(`todo.drawer.status.${status}`),
-          }))}
-        />
+        {planeState ?? (
+          <Radio.Group
+            className='shrink-0 whitespace-nowrap'
+            type='button'
+            size='small'
+            value={item.status}
+            onChange={onStatusChange}
+            options={(['pending', 'waiting', 'done'] as const).map((status) => ({
+              value: status,
+              label: t(`todo.drawer.status.${status}`),
+            }))}
+          />
+        )}
         <span className='flex-1' />
         <Tooltip content={t('todo.edit')} mini>
           <Button
@@ -94,14 +106,16 @@ export default function TodoDetail({
             onClick={onEdit}
           />
         </Tooltip>
-        <Popconfirm title={t('todo.confirmDelete')} onOk={onRemove} position='br'>
-          <Button
-            size='small'
-            type='text'
-            aria-label={t('todo.delete')}
-            icon={<Delete theme='outline' fill='currentColor' size='15' />}
-          />
-        </Popconfirm>
+        {!item.plane_ref && (
+          <Popconfirm title={t('todo.confirmDelete')} onOk={onRemove} position='br'>
+            <Button
+              size='small'
+              type='text'
+              aria-label={t('todo.delete')}
+              icon={<Delete theme='outline' fill='currentColor' size='15' />}
+            />
+          </Popconfirm>
+        )}
         {onClose && (
           <Button
             size='small'
@@ -142,6 +156,9 @@ export default function TodoDetail({
                 </span>
               )}
             </Property>
+            <Property label={t('todo.drawer.project')}>
+              {project ?? <span className='text-t-tertiary'>{t('todo.noProject')}</span>}
+            </Property>
             {requester && (
               <Property label={t('todo.drawer.requester')}>
                 <span className='inline-flex items-center gap-6px'>
@@ -159,6 +176,10 @@ export default function TodoDetail({
             )}
           </div>
         </div>
+
+        {workbenchSection}
+
+        {planeSection}
 
         {item.status === 'waiting' && (
           <div className='flex items-start gap-10px p-12px rd-10px bg-warning-light-1'>

@@ -18,6 +18,7 @@ import {
   Key,
   Lightning,
   LinkCloud,
+  ListCheckbox,
   Peoples,
   Puzzle,
   Robot,
@@ -80,6 +81,12 @@ export function getBuiltinSettingsNavItems(isDesktop: boolean, t: TranslateFn): 
       icon: <Key theme='outline' size='16' />,
       path: 'website-passwords',
     },
+    plane: {
+      id: 'plane',
+      label: t('settings.plane.title'),
+      icon: <ListCheckbox theme='outline' size='16' />,
+      path: 'plane',
+    },
     webui: {
       id: 'webui',
       label: t('settings.webui'),
@@ -97,7 +104,9 @@ export function getBuiltinSettingsNavItems(isDesktop: boolean, t: TranslateFn): 
     about: { id: 'about', label: t('settings.about'), icon: <Info theme='outline' size='16' />, path: 'about' },
   };
 
-  return BUILTIN_TAB_IDS.filter((id) => isDesktop || id !== 'website-passwords').map((id) => builtinMap[id]);
+  return BUILTIN_TAB_IDS.filter((id) => isDesktop || (id !== 'website-passwords' && id !== 'plane')).map(
+    (id) => builtinMap[id]
+  );
 }
 
 const SettingsPageWrapper: React.FC<SettingsPageWrapperProps> = ({ children, className, contentClassName }) => {

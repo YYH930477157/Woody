@@ -1,6 +1,6 @@
 import { Button, Dropdown, Menu, Message, Modal, Spin, Tooltip } from '@arco-design/web-react';
 import { FullScreen, MoreOne, OffScreen, Peoples } from '@icon-park/react';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import useSWR, { useSWRConfig } from 'swr';
 import { useAuth } from '@renderer/hooks/context/AuthContext';
@@ -54,8 +54,12 @@ import { setCurrentConversation } from '@/renderer/pages/conversation/explorer/c
 import { getSnapshotConversationProjectId } from '@/renderer/pages/conversation/GroupedHistory/hooks/useConversationListSync';
 import { isBackendHttpError } from '@/common/adapter/httpBridge';
 
+/** A member chat the workbench asks to show; a new nonce asks again. */
+export type TeamFocusRequest = { slot_id: string; nonce: number };
+
 type Props = {
   team: TTeam;
+  focus?: TeamFocusRequest | null;
 };
 
 const NON_ACP_BACKENDS = new Set(['aionrs', 'openclaw-gateway', 'nanobot', 'remote']);
@@ -71,6 +75,7 @@ type TeamPageContentProps = {
   warmupPhase: TeamWarmupPhase;
   warmupRuntimeStatus: Map<string, TeamWarmupMemberState>;
   onRetryWarmup: () => void;
+  focus?: TeamFocusRequest | null;
 };
 
 const configErrorMessageKey = (error: unknown) => {
@@ -591,6 +596,7 @@ const TeamPageContent: React.FC<TeamPageContentProps> = ({
   warmupPhase,
   warmupRuntimeStatus,
   onRetryWarmup,
+  focus,
 }) => {
   const { t } = useTranslation();
   useActiveLease({ type: 'team', id: team.id });
@@ -741,6 +747,15 @@ const TeamPageContent: React.FC<TeamPageContentProps> = ({
     },
     [switchTab, setViewMode]
   );
+
+  // The workbench opens a member's chat, e.g. the documentation expert after giving it a task.
+  // Each request is handled once; later tab clicks stay the user's.
+  const handledFocus = useRef<number | null>(null);
+  useEffect(() => {
+    if (!focus || handledFocus.current === focus.nonce) return;
+    handledFocus.current = focus.nonce;
+    openMemberChat(focus.slot_id);
+  }, [focus, openMemberChat]);
 
   // Track pending permission confirmation counts per assistant (requirements 5, 6, 7, 8)
   const { pendingCounts } = useTeamPendingPermissions(team.id, allConversationIds);
@@ -936,7 +951,7 @@ const TeamPageContent: React.FC<TeamPageContentProps> = ({
   );
 };
 
-const TeamPage: React.FC<Props> = ({ team }) => {
+const TeamPage: React.FC<Props> = ({ team, focus }) => {
   const { t } = useTranslation();
   const { phase: warmupPhase, runtimeStatus: warmupRuntimeStatus, retry: retryWarmup } = useTeamWarmup(team.id);
   const { statusMap, membershipMutationBusy, addAssistant, renameAssistant, removeAssistant, mutateTeam } =
@@ -1041,6 +1056,7 @@ const TeamPage: React.FC<Props> = ({ team }) => {
         warmupPhase={warmupPhase}
         warmupRuntimeStatus={warmupRuntimeStatus}
         onRetryWarmup={retryWarmup}
+        focus={focus}
       />
     </TeamTabsProvider>
   );

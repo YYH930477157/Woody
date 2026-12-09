@@ -9,7 +9,8 @@ import type { ITodoItem } from '@/common/types/todo/todoTypes';
 
 export type TodoView = 'all' | 'focus' | 'waiting' | 'upcoming' | 'done';
 export type TodoGroup = 'overdue' | 'today' | 'waiting' | 'upcoming' | 'done';
-export type TodoFilters = { view: TodoView; day: number | null; requester: string | null; query: string };
+/** `project` is a project key (see projectKey); null means every project. */
+export type TodoFilters = { view: TodoView; day: number | null; project: string | null; query: string };
 
 export const GROUP_ORDER: TodoGroup[] = ['overdue', 'today', 'waiting', 'upcoming', 'done'];
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -40,6 +41,18 @@ export function matchesView(item: ITodoItem, view: TodoView, now = Date.now()): 
 export function requesterOf(item: ITodoItem): string | null {
   const name = item.requester || item.email_ref?.from || '';
   return name.trim() || null;
+}
+
+/** Project key for todos without a project; trimmed project names never contain a NUL. */
+export const NO_PROJECT_KEY = '\u0000none';
+
+export function projectOf(item: ITodoItem): string | null {
+  return item.project?.trim() || null;
+}
+
+/** Filter and grouping key: the project name, or NO_PROJECT_KEY. */
+export function projectKey(item: ITodoItem): string {
+  return projectOf(item) ?? NO_PROJECT_KEY;
 }
 
 const SUBJECT_PREFIX = /^\s*(re|fw|fwd|回复|回覆|答复|转发|轉寄|轉發)\s*[:：]\s*/i;
@@ -158,9 +171,18 @@ export function filterTodos(todos: ITodoItem[], filters: TodoFilters, now = Date
       if (!matchesView(item, filters.view, now)) return false;
     }
     if (filters.day !== null && (!hasDue(item) || startOfDay(item.due_at) !== filters.day)) return false;
-    if (filters.requester && requesterOf(item) !== filters.requester) return false;
+    if (filters.project !== null && projectKey(item) !== filters.project) return false;
     if (query) {
-      const haystack = [item.title, item.notes, requesterOf(item), item.email_ref?.subject, item.email_ref?.from]
+      const haystack = [
+        item.title,
+        item.notes,
+        projectOf(item),
+        requesterOf(item),
+        item.email_ref?.subject,
+        item.email_ref?.from,
+        item.plane_ref?.identifier,
+        item.plane_ref?.state_name,
+      ]
         .filter(Boolean)
         .join('\n')
         .toLowerCase();
@@ -189,30 +211,29 @@ export function viewCounts(todos: ITodoItem[], now = Date.now()): Record<TodoVie
   return counts;
 }
 
-export function requesterCounts(todos: ITodoItem[]): Array<{ name: string; count: number }> {
+export type ProjectCount = { key: string; name: string | null; count: number };
+
+/** Open todos per project, busiest first; todos without a project come last. */
+export function projectCounts(todos: ITodoItem[]): ProjectCount[] {
   const counts = new Map<string, number>();
   for (const item of todos) {
     if (item.status === 'done') continue;
-    const name = requesterOf(item);
-    if (name) counts.set(name, (counts.get(name) || 0) + 1);
+    const key = projectKey(item);
+    counts.set(key, (counts.get(key) || 0) + 1);
   }
-  return [...counts].map(([name, count]) => ({ name, count })).toSorted((a, b) => b.count - a.count);
+  return [...counts]
+    .map(([key, count]) => ({ key, name: key === NO_PROJECT_KEY ? null : key, count }))
+    .toSorted((a, b) => {
+      if (a.name === null || b.name === null) return a.name === null ? 1 : -1;
+      return b.count - a.count || a.name.localeCompare(b.name);
+    });
 }
 
-export type DayMark = 'focus' | 'waiting' | 'planned';
-
-/** Calendar dots for open items: red for overdue/today, amber for waiting, blue for planned. */
-export function dayMarks(todos: ITodoItem[], now = Date.now()): Map<number, Set<DayMark>> {
-  const marks = new Map<number, Set<DayMark>>();
-  for (const item of todos) {
-    if (item.status === 'done' || !hasDue(item)) continue;
-    const day = startOfDay(item.due_at);
-    const group = groupOf(item, now);
-    const mark: DayMark = group === 'waiting' ? 'waiting' : group === 'upcoming' ? 'planned' : 'focus';
-    if (!marks.has(day)) marks.set(day, new Set());
-    marks.get(day)!.add(mark);
-  }
-  return marks;
+/** Every project name in use, for the editor's suggestions. */
+export function projectNames(todos: ITodoItem[]): string[] {
+  return [...new Set(todos.map(projectOf).filter((name): name is string => name !== null))].toSorted((a, b) =>
+    a.localeCompare(b)
+  );
 }
 
 export function subtaskProgress(item: ITodoItem): { done: number; total: number } | null {

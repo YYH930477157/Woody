@@ -1,0 +1,177 @@
+/**
+ * @license
+ * Copyright 2026 AionUi (aionui.com)
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Badge, Button, Tabs, Tag, Tooltip } from '@arco-design/web-react';
+import { SettingTwo, Workbench } from '@icon-park/react';
+import { useTranslation } from 'react-i18next';
+import { useSearchParams } from 'react-router-dom';
+import type { TTeam } from '@/common/types/team/teamTypes';
+import TodoPage from '@renderer/pages/todo';
+import { toWorkbench, useWorkbenchSettings } from '@renderer/pages/todo/workbench/useWorkbenches';
+import TeamPage, { type TeamFocusRequest } from '../TeamPage';
+import DocsTab from './DocsTab';
+import OverviewTab from './OverviewTab';
+import { useWorkbenchTodos } from './useWorkbenchData';
+import WorkbenchSettingsModal from './WorkbenchSettingsModal';
+
+export type WorkbenchTab = 'overview' | 'team' | 'todos' | 'docs';
+const TABS: WorkbenchTab[] = ['overview', 'team', 'todos', 'docs'];
+/** Where a workbench opens the first time: the team chat, as before workbenches existed. */
+const DEFAULT_TAB: WorkbenchTab = 'team';
+
+const isTab = (value: string | null): value is WorkbenchTab => TABS.includes(value as WorkbenchTab);
+const tabStorageKey = (team_id: string) => `workbench.tab.${team_id}`;
+
+function readTab(team_id: string): WorkbenchTab {
+  try {
+    const saved = localStorage.getItem(tabStorageKey(team_id));
+    return isTab(saved) ? saved : DEFAULT_TAB;
+  } catch {
+    return DEFAULT_TAB;
+  }
+}
+
+/**
+ * One project's workbench: its code team (the team page), the todos of its project names, its
+ * requirement documents and the documentation expert. `?tab=` and `?todo=` open a tab or a todo.
+ */
+const WorkbenchPage: React.FC<{ team: TTeam }> = ({ team }) => {
+  const { t } = useTranslation();
+  const [params] = useSearchParams();
+  const urlTab = params.get('tab');
+  const urlTodo = params.get('todo');
+  const [tab, setTabState] = useState<WorkbenchTab>(() => (isTab(urlTab) ? urlTab : readTab(team.id)));
+  // The team page mounts on first view and then stays, so its chats keep their state across tabs.
+  const [teamMounted, setTeamMounted] = useState(tab === 'team');
+  const [teamFocus, setTeamFocus] = useState<TeamFocusRequest | null>(null);
+  const [todoFocus, setTodoFocus] = useState<{ id: string | null; nonce: number }>({ id: urlTodo, nonce: 0 });
+  const [settingsOpen, setSettingsOpen] = useState(false);
+
+  const { settings } = useWorkbenchSettings();
+  const workbench = useMemo(() => toWorkbench(team, settings), [team, settings]);
+  const todos = useWorkbenchTodos(workbench.names);
+
+  const setTab = useCallback(
+    (next: WorkbenchTab) => {
+      setTabState(next);
+      if (next === 'team') setTeamMounted(true);
+      // The overview reads the list again, so changes made on the todos tab show up there.
+      if (next === 'overview') void todos.refresh();
+      try {
+        localStorage.setItem(tabStorageKey(team.id), next);
+      } catch {
+        // Storage unavailable: the tab is not remembered.
+      }
+    },
+    [team.id, todos]
+  );
+
+  // A new link to this workbench (?tab=, ?todo=, from the todo page for example) moves the open page;
+  // the link it opened with is already applied above.
+  const handledLink = useRef(`${urlTab}|${urlTodo}`);
+  useEffect(() => {
+    const link = `${urlTab}|${urlTodo}`;
+    if (handledLink.current === link) return;
+    handledLink.current = link;
+    if (isTab(urlTab)) setTab(urlTab);
+    if (urlTodo) setTodoFocus((current) => ({ id: urlTodo, nonce: current.nonce + 1 }));
+  }, [urlTab, urlTodo, setTab]);
+
+  const openMember = useCallback(
+    (slot_id: string) => {
+      setTeamFocus({ slot_id, nonce: Date.now() });
+      setTab('team');
+    },
+    [setTab]
+  );
+  const openTodo = useCallback(
+    (id: string) => {
+      setTodoFocus((current) => ({ id, nonce: current.nonce + 1 }));
+      setTab('todos');
+    },
+    [setTab]
+  );
+
+  const tabTitle = (key: WorkbenchTab) => {
+    const label = t(`team.workbench.tabs.${key}`);
+    const count = key === 'todos' ? todos.counts.open : 0;
+    return (
+      <span className='inline-flex items-center gap-6px' data-testid={`workbench-tab-${key}`}>
+        {label}
+        {count > 0 && <Badge count={count} maxCount={99} dotStyle={{ boxShadow: 'none' }} />}
+      </span>
+    );
+  };
+
+  return (
+    <div className='h-full min-h-0 flex flex-col' data-testid='workbench-page'>
+      <div className='shrink-0 flex items-center gap-12px px-16px h-46px border-b border-solid border-[var(--border-base)] bg-base'>
+        <Workbench theme='outline' size='16' fill='currentColor' className='shrink-0 text-t-secondary' />
+        <span className='shrink-0 max-w-220px truncate text-15px font-600 text-t-primary' title={team.name}>
+          {team.name}
+        </span>
+        <Tabs
+          activeTab={tab}
+          onChange={(key) => setTab(key as WorkbenchTab)}
+          className='workbench-tabs min-w-0 [&_.arco-tabs-header-nav::before]:hidden'
+          type='text'
+          size='default'
+        >
+          {TABS.map((key) => (
+            <Tabs.TabPane key={key} title={tabTitle(key)} />
+          ))}
+        </Tabs>
+        <span className='flex-1' />
+        <span className='shrink-0 hidden min-[900px]:inline-flex items-center gap-6px'>
+          {todos.counts.defects > 0 && (
+            <Tag size='small' color='red' bordered={false}>
+              {t('team.workbench.chips.defects', { count: todos.counts.defects })}
+            </Tag>
+          )}
+          {todos.counts.overdue > 0 && (
+            <Tag size='small' color='orange' bordered={false}>
+              {t('team.workbench.chips.overdue', { count: todos.counts.overdue })}
+            </Tag>
+          )}
+        </span>
+        <Tooltip content={t('team.workbench.settings.open')} mini>
+          <Button
+            size='small'
+            type='text'
+            icon={<SettingTwo theme='outline' size='16' fill='currentColor' />}
+            aria-label={t('team.workbench.settings.open')}
+            data-testid='workbench-settings-btn'
+            onClick={() => setSettingsOpen(true)}
+          />
+        </Tooltip>
+      </div>
+
+      <div className='flex-1 min-h-0 relative'>
+        {teamMounted && (
+          <div className={tab === 'team' ? 'h-full' : 'hidden'}>
+            <TeamPage team={team} focus={teamFocus} />
+          </div>
+        )}
+        {tab === 'overview' && (
+          <OverviewTab
+            workbench={workbench}
+            todos={todos}
+            onOpenTodo={openTodo}
+            onOpenTab={setTab}
+            onOpenMember={openMember}
+          />
+        )}
+        {tab === 'todos' && <TodoPage key={todoFocus.nonce} scope={workbench} initialSelectedId={todoFocus.id} />}
+        {tab === 'docs' && <DocsTab workbench={workbench} onOpenMember={openMember} />}
+      </div>
+
+      <WorkbenchSettingsModal workbench={workbench} visible={settingsOpen} onClose={() => setSettingsOpen(false)} />
+    </div>
+  );
+};
+
+export default WorkbenchPage;

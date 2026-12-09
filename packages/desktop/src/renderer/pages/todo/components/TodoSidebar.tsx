@@ -6,10 +6,11 @@
 
 import React from 'react';
 import { Button } from '@arco-design/web-react';
-import { CalendarThirty, CheckOne, Fire, Hourglass, Inbox, Plus } from '@icon-park/react';
+import { CalendarThirty, CheckOne, Fire, FolderClose, Hourglass, Inbox, Mosaic, Plus } from '@icon-park/react';
 import classNames from 'classnames';
 import { useTranslation } from 'react-i18next';
-import type { DayMark, TodoView } from '../todoModel';
+import type { DayLoad } from '../heatmapModel';
+import type { ProjectCount, TodoView } from '../todoModel';
 import MiniCalendar from './MiniCalendar';
 
 const VIEWS: Array<{ key: TodoView; icon: React.ReactNode; tone: string }> = [
@@ -67,23 +68,29 @@ export default function TodoSidebar({
   view,
   counts,
   onViewChange,
-  marks,
+  heatmapActive,
+  onOpenHeatmap,
+  load,
   selectedDay,
   onSelectDay,
-  requesters,
-  selectedRequester,
-  onSelectRequester,
+  projects,
+  selectedProject,
+  onSelectProject,
   onCreate,
 }: {
   view: TodoView;
   counts: Record<TodoView, number>;
   onViewChange: (view: TodoView) => void;
-  marks: Map<number, Set<DayMark>>;
+  /** The project x deadline heatmap is on screen instead of a list view. */
+  heatmapActive: boolean;
+  onOpenHeatmap: () => void;
+  load: Map<number, DayLoad>;
   selectedDay: number | null;
   onSelectDay: (day: number | null) => void;
-  requesters: Array<{ name: string; count: number }>;
-  selectedRequester: string | null;
-  onSelectRequester: (name: string | null) => void;
+  projects: ProjectCount[];
+  /** A project key, see projectKey. */
+  selectedProject: string | null;
+  onSelectProject: (key: string | null) => void;
   onCreate: () => void;
 }) {
   const { t } = useTranslation();
@@ -104,7 +111,7 @@ export default function TodoSidebar({
             <NavRow
               key={item.key}
               label={t(`todo.tab.${item.key}`)}
-              active={view === item.key && selectedDay === null}
+              active={!heatmapActive && view === item.key && selectedDay === null}
               onClick={() => {
                 onSelectDay(null);
                 onViewChange(item.key);
@@ -122,41 +129,53 @@ export default function TodoSidebar({
               </span>
             </NavRow>
           ))}
+          <div className='mx-10px my-4px h-1px bg-[var(--border-light)]' />
+          <NavRow label={t('todo.heatmap.title')} active={heatmapActive} onClick={onOpenHeatmap}>
+            <span className='shrink-0 flex text-primary'>
+              <Mosaic theme='outline' fill='currentColor' size='16' />
+            </span>
+            <span className='flex-1 min-w-0 truncate'>{t('todo.heatmap.title')}</span>
+          </NavRow>
         </nav>
 
         <SectionTitle text={t('todo.nav.calendar')} />
         <div className='px-4px'>
-          <MiniCalendar marks={marks} selectedDay={selectedDay} onSelectDay={onSelectDay} />
+          <MiniCalendar load={load} selectedDay={selectedDay} onSelectDay={onSelectDay} />
         </div>
 
         <SectionTitle
-          text={t('todo.filter.sender')}
+          text={t('todo.filter.project')}
           action={
-            selectedRequester && (
-              <Button size='mini' type='text' onClick={() => onSelectRequester(null)}>
-                {t('todo.senderClear')}
+            selectedProject !== null && (
+              <Button size='mini' type='text' onClick={() => onSelectProject(null)}>
+                {t('todo.filter.clear')}
               </Button>
             )
           }
         />
-        {requesters.length === 0 ? (
-          <div className='px-10px text-12px text-t-tertiary'>{t('todo.senderEmpty')}</div>
+        {projects.length === 0 ? (
+          <div className='px-10px text-12px text-t-tertiary'>{t('todo.filter.projectEmpty')}</div>
         ) : (
           <div className='flex flex-col gap-2px'>
-            {requesters.slice(0, 12).map((requester) => (
-              <NavRow
-                key={requester.name}
-                label={requester.name}
-                active={selectedRequester === requester.name}
-                onClick={() => onSelectRequester(selectedRequester === requester.name ? null : requester.name)}
-              >
-                <span className='size-22px shrink-0 rd-full bg-fill-3 flex-center text-11px font-600 text-t-secondary'>
-                  {requester.name.slice(0, 1)}
-                </span>
-                <span className='flex-1 min-w-0 truncate'>{requester.name}</span>
-                <span className='text-12px tabular-nums text-t-tertiary'>{requester.count}</span>
-              </NavRow>
-            ))}
+            {projects.map((project) => {
+              const name = project.name ?? t('todo.noProject');
+              return (
+                <NavRow
+                  key={project.key}
+                  label={name}
+                  active={selectedProject === project.key}
+                  onClick={() => onSelectProject(selectedProject === project.key ? null : project.key)}
+                >
+                  <span className='shrink-0 flex text-t-tertiary'>
+                    <FolderClose theme='outline' fill='currentColor' size='16' />
+                  </span>
+                  <span className={classNames('flex-1 min-w-0 truncate', project.name === null && 'text-t-tertiary')}>
+                    {name}
+                  </span>
+                  <span className='text-12px tabular-nums text-t-tertiary'>{project.count}</span>
+                </NavRow>
+              );
+            })}
           </div>
         )}
       </div>

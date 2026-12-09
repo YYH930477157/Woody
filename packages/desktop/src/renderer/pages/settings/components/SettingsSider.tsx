@@ -13,6 +13,7 @@ import {
   Key,
   Lightning,
   LinkCloud,
+  ListCheckbox,
   Peoples,
   Puzzle,
   Speed,
@@ -35,6 +36,7 @@ export const BUILTIN_TAB_IDS = [
   'team',
   'appearance',
   'website-passwords',
+  'plane',
   'webui',
   'pet',
   'system',
@@ -116,6 +118,7 @@ const SettingsSider: React.FC<{ collapsed?: boolean; tooltipEnabled?: boolean }>
         icon: <Key />,
         path: 'website-passwords',
       },
+      plane: { id: 'plane', label: t('settings.plane.title'), icon: <ListCheckbox />, path: 'plane' },
       webui: {
         id: 'webui',
         label: t('settings.webui'),
@@ -135,7 +138,7 @@ const SettingsSider: React.FC<{ collapsed?: boolean; tooltipEnabled?: boolean }>
 
     // Start with ordered builtin IDs, hiding desktop-only tabs in browser mode
     const result: SiderItem[] = BUILTIN_TAB_IDS.filter(
-      (id) => isDesktop || (id !== 'pet' && id !== 'website-passwords')
+      (id) => isDesktop || (id !== 'pet' && id !== 'website-passwords' && id !== 'plane')
     ).map((id) => builtinMap[id]);
 
     // Extension tabs with position anchoring

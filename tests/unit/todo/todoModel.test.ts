@@ -2,13 +2,14 @@ import { describe, expect, it } from 'vitest';
 import type { ITodoItem } from '@/common/types/todo/todoTypes';
 import {
   buildSections,
-  dayMarks,
   dueInfo,
   filterTodos,
   formatDue,
   groupOf,
+  NO_PROJECT_KEY,
   parseNotes,
-  requesterCounts,
+  projectCounts,
+  projectNames,
   subjectAsTitle,
   summaryOf,
   viewCounts,
@@ -32,12 +33,12 @@ const todo = (patch: Partial<ITodoItem>): ITodoItem => ({
 const t = (key: string, options?: Record<string, unknown>) => (options ? `${key}:${JSON.stringify(options)}` : key);
 
 describe('todo grouping and views', () => {
-  const overdue = todo({ title: 'overdue', due_at: at(18, 18), requester: 'Li' });
+  const overdue = todo({ title: 'overdue', due_at: at(18, 18), project: 'Virgo 06' });
   const today = todo({ title: 'today', due_at: at(20, 17) });
   const waiting = todo({ title: 'waiting', status: 'waiting', due_at: at(23) });
   const later = todo({ title: 'later', due_at: at(26) });
   const unscheduled = todo({ title: 'unscheduled', due_at: null });
-  const done = todo({ title: 'done', status: 'done', due_at: at(19), completed_at: at(19, 16), requester: 'Li' });
+  const done = todo({ title: 'done', status: 'done', due_at: at(19), completed_at: at(19, 16), project: 'Virgo 06' });
   const all = [later, done, unscheduled, waiting, today, overdue];
 
   it('lets status win over dates and treats missing deadlines as upcoming', () => {
@@ -56,7 +57,7 @@ describe('todo grouping and views', () => {
   });
 
   it('orders sections by urgency and items by deadline, unscheduled last', () => {
-    const sections = buildSections(filterTodos(all, { view: 'all', day: null, requester: null, query: '' }, NOW), NOW);
+    const sections = buildSections(filterTodos(all, { view: 'all', day: null, project: null, query: '' }, NOW), NOW);
 
     expect(sections.map((section) => [section.group, section.items.map((item) => item.title)])).toEqual([
       ['overdue', ['overdue']],
@@ -67,21 +68,25 @@ describe('todo grouping and views', () => {
   });
 
   it('shows every item due on a picked day, including finished ones', () => {
-    const picked = filterTodos(all, { view: 'focus', day: at(19), requester: null, query: '' }, NOW);
+    const picked = filterTodos(all, { view: 'focus', day: at(19), project: null, query: '' }, NOW);
 
     expect(picked.map((item) => item.title)).toEqual(['done']);
   });
 
-  it('combines requester and keyword filters', () => {
+  it('combines project and keyword filters, and finds todos by requester or project', () => {
     const items = [
       overdue,
-      todo({ title: 'Review PR', requester: 'Zhang', notes: 'EEPROM writes' }),
-      todo({ title: 'Other', requester: 'Zhang' }),
+      todo({ title: 'Review PR', project: 'Aries 2', requester: 'Zhang', notes: 'EEPROM writes' }),
+      todo({ title: 'Other', project: 'Aries 2' }),
+      todo({ title: 'Loose end' }),
     ];
+    const titles = (project: string | null, query: string) =>
+      filterTodos(items, { view: 'all', day: null, project, query }, NOW).map((item) => item.title);
 
-    expect(
-      filterTodos(items, { view: 'all', day: null, requester: 'Zhang', query: 'eeprom' }, NOW).map((item) => item.title)
-    ).toEqual(['Review PR']);
+    expect(titles('Aries 2', 'eeprom')).toEqual(['Review PR']);
+    expect(titles(NO_PROJECT_KEY, '')).toEqual(['Loose end']);
+    expect(titles(null, 'zhang')).toEqual(['Review PR']);
+    expect(titles(null, 'virgo')).toEqual(['overdue']);
   });
 
   it('intersects the done view with the selected day', () => {
@@ -91,17 +96,23 @@ describe('todo grouping and views', () => {
       todo({ status: 'done', due_at: null }),
       todo({ status: 'pending', due_at: at(19) }),
     ];
-    expect(filterTodos(items, { view: 'done', day: at(19), requester: null, query: '' }, NOW)).toEqual([done]);
-    expect(filterTodos(items, { view: 'done', day: null, requester: null, query: '' }, NOW)).toEqual(items.slice(0, 3));
+    expect(filterTodos(items, { view: 'done', day: at(19), project: null, query: '' }, NOW)).toEqual([done]);
+    expect(filterTodos(items, { view: 'done', day: null, project: null, query: '' }, NOW)).toEqual(items.slice(0, 3));
   });
 
-  it('counts open items per requester and marks calendar days', () => {
-    expect(requesterCounts(all)).toEqual([{ name: 'Li', count: 1 }]);
-    const marks = dayMarks(all, NOW);
-    expect([...(marks.get(at(18)) ?? [])]).toEqual(['focus']);
-    expect([...(marks.get(at(23)) ?? [])]).toEqual(['waiting']);
-    expect([...(marks.get(at(26)) ?? [])]).toEqual(['planned']);
-    expect(marks.has(at(19))).toBe(false);
+  it('counts open items per project, busiest first, those without a project last', () => {
+    const items = [
+      ...all,
+      todo({ title: 'aries', project: 'Aries 2' }),
+      todo({ title: 'aries-2', project: 'Aries 2' }),
+    ];
+
+    expect(projectCounts(items)).toEqual([
+      { key: 'Aries 2', name: 'Aries 2', count: 2 },
+      { key: 'Virgo 06', name: 'Virgo 06', count: 1 },
+      { key: NO_PROJECT_KEY, name: null, count: 4 },
+    ]);
+    expect(projectNames(items)).toEqual(['Aries 2', 'Virgo 06']);
   });
 });
 

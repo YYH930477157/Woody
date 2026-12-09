@@ -25,6 +25,7 @@ const ToolsSettings = React.lazy(() => import('@renderer/pages/settings/ToolsSet
 const WebsitePasswordSettings = React.lazy(
   () => import('@renderer/pages/settings/ToolsSettings/WebsitePasswordSettings')
 );
+const PlaneSettings = React.lazy(() => import('@renderer/pages/settings/ToolsSettings/PlaneSettings'));
 const AppearanceSettings = React.lazy(() => import('@renderer/pages/settings/AppearanceSettings'));
 const ModeSettings = React.lazy(() => import('@renderer/pages/settings/ModeSettings'));
 const SystemSettings = React.lazy(() => import('@renderer/pages/settings/SystemSettings'));
@@ -37,7 +38,7 @@ const LoginPage = React.lazy(() => import('@renderer/pages/login'));
 const ComponentsShowcase = React.lazy(() => import('@renderer/pages/TestShowcase'));
 const ScheduledTasksPage = React.lazy(() => import('@renderer/pages/cron/ScheduledTasksPage'));
 const TaskDetailPage = React.lazy(() => import('@renderer/pages/cron/ScheduledTasksPage/TaskDetailPage'));
-const TeamIndex = React.lazy(() => import('@renderer/pages/team'));
+const TeamIndex = React.lazy(() => import('@renderer/pages/team/Workbench'));
 const TodoPage = React.lazy(() => import('@renderer/pages/todo'));
 const EmailScanPage = React.lazy(() => import('@renderer/pages/emailScan'));
 const TerminalPage = React.lazy(() => import('@renderer/pages/terminal'));
@@ -136,6 +137,7 @@ const PanelRoute: React.FC<{ layout: React.ReactElement }> = ({ layout }) => {
             <Route path='/settings/skills-hub' element={<Navigate to='/settings/skills' replace />} />
             <Route path='/settings/appearance' element={withRouteFallback(AppearanceSettings)} />
             <Route path='/settings/website-passwords' element={withRouteFallback(WebsitePasswordSettings)} />
+            <Route path='/settings/plane' element={withRouteFallback(PlaneSettings)} />
             <Route path='/settings/display' element={<Navigate to='/settings/appearance' replace />} />
             <Route path='/settings/webui' element={withRouteFallback(WebuiSettings)} />
             <Route path='/settings/pet' element={withRouteFallback(PetSettings)} />

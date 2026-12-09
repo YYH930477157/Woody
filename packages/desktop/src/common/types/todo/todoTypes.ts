@@ -18,8 +18,12 @@
  * the dependency-free MCP script mirrors it by hand.
  */
 
+import type { TodoPlaneRef } from './planeTypes';
+import type { TodoHandoff } from './workbench';
+
 export type TodoStatus = 'pending' | 'waiting' | 'done';
-export type TodoSource = 'manual' | 'email' | 'agent';
+/** 'plane': synced from a Plane work item assigned to the user; Plane is the source of truth. */
+export type TodoSource = 'manual' | 'email' | 'agent' | 'plane';
 
 /** 执行步骤拆解:卡片显示进度,详情抽屉里可直接勾选。 */
 export interface ITodoSubtask {
@@ -78,11 +82,17 @@ export interface ITodoItem {
   blocked_reason?: string;
   /** 要求人/发起人显示名;邮件待办缺省取 email_ref.from。 */
   requester?: string;
+  /** Project the task belongs to (product, model or project code); the heatmap and the filter group by it. */
+  project?: string;
   /** 执行步骤拆解。 */
   subtasks?: ITodoSubtask[];
   completed_at?: number | null;
   source: TodoSource;
   email_ref?: TodoEmailRef | null;
+  /** Set on todos synced from Plane. */
+  plane_ref?: TodoPlaneRef | null;
+  /** Set when the user handed the todo to a workbench's code team; kept locally, never sent to Plane. */
+  handoff?: TodoHandoff | null;
   created_at: number;
   updated_at: number;
 }

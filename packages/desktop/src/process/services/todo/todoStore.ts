@@ -136,7 +136,8 @@ const readStore = (): TodoStoreData => {
   }
 };
 
-const newId = (): string => `todo_${Date.now().toString(36)}_${randomUUID().slice(0, 8)}`;
+export const newTodoId = (): string => `todo_${Date.now().toString(36)}_${randomUUID().slice(0, 8)}`;
+const newId = newTodoId;
 
 const newSubtaskId = (): string => `st_${Date.now().toString(36)}_${randomUUID().slice(0, 8)}`;
 
@@ -158,11 +159,16 @@ export const sanitizeSubtasks = (input: unknown): { id: string; text: string; do
   return cleaned;
 };
 
+/** One spelling per project: inner whitespace collapsed, capped; empty means no project. The todo MCP does the same. */
+const cleanProject = (value: string | undefined): string | undefined =>
+  (value ?? '').replace(/\s+/g, ' ').trim().slice(0, 60) || undefined;
+
 type TodoDraftInput = {
   title: string;
   notes?: string;
   due_at?: number | null;
   requester?: string;
+  project?: string;
   status?: 'pending' | 'waiting';
   blocked_reason?: string;
   subtasks?: { id: string; text: string; done: boolean }[];
@@ -183,6 +189,7 @@ const buildItem = (
     status,
     blocked_reason: status === 'waiting' ? input.blocked_reason?.trim() || undefined : undefined,
     requester: input.requester?.trim() || undefined,
+    project: cleanProject(input.project),
     subtasks: sanitizeSubtasks(input.subtasks) ?? undefined,
     completed_at: null,
     source: input.source ?? 'manual',
@@ -303,6 +310,7 @@ export const createTodoStoreService = () => ({
     notes?: string;
     due_at?: number | null;
     requester?: string;
+    project?: string;
     status?: 'pending' | 'waiting';
     blocked_reason?: string | null;
     subtasks?: { id: string; text: string; done: boolean }[];
@@ -314,6 +322,7 @@ export const createTodoStoreService = () => ({
       if (input.notes !== undefined) item.notes = input.notes.trim() || undefined;
       if (input.due_at !== undefined) item.due_at = input.due_at;
       if (input.requester !== undefined) item.requester = input.requester.trim() || undefined;
+      if (input.project !== undefined) item.project = cleanProject(input.project);
       if (input.subtasks !== undefined) item.subtasks = sanitizeSubtasks(input.subtasks) ?? undefined;
       // update 允许 pending ↔ waiting,也允许从 done 重开(清 completed_at);
       // 置为 done 仍须经 setDone(要写完成时间戳)。
@@ -337,6 +346,17 @@ export const createTodoStoreService = () => ({
       item.status = input.done ? 'done' : 'pending';
       item.completed_at = input.done ? Date.now() : null;
       if (!input.done) item.blocked_reason = undefined;
+      item.updated_at = Date.now();
+      return { ...item };
+    });
+  },
+
+  /** Record that the user handed the todo to a workbench's code team; Plane todos too, locally. */
+  async handOff(input: { id: string; team_id: string; team_name: string }): Promise<ITodoItem | null> {
+    return withLock((store) => {
+      const item = store.todos.find((todo) => todo.id === input.id);
+      if (!item) return null;
+      item.handoff = { team_id: input.team_id, team_name: input.team_name.trim() || input.team_id, at: Date.now() };
       item.updated_at = Date.now();
       return { ...item };
     });

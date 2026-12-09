@@ -944,6 +944,14 @@ const handleAppReady = async (): Promise<void> => {
     console.error('[CMake] Failed to start build service', error);
   }
 
+  // The todo MCP reads Plane work items through here; its address must be in env before aioncore starts.
+  try {
+    const { ensureTodoAgentRpc } = await import('./process/services/todo/agentRpc');
+    await ensureTodoAgentRpc();
+  } catch (error) {
+    console.error('[Todo] Failed to start the agent endpoint; Plane details are unavailable to agents', error);
+  }
+
   const debugBackendStartupFailure = resolveDebugBackendStartupFailure();
   if (debugBackendStartupFailure) {
     applyDebugBackendStartupFailure(debugBackendStartupFailure);

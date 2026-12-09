@@ -17,6 +17,7 @@ import { blurActiveElement } from '@renderer/utils/ui/focus';
 import { useTeamList } from '@renderer/pages/team/hooks/useTeamList';
 import { useSiderTeamBadges } from '@renderer/pages/team/hooks/useSiderTeamBadges';
 import TeamCreateModal from '@renderer/pages/team/components/TeamCreateModal';
+import { keepOldNameAsAlias, WORKBENCH_SETTINGS_KEY } from '@renderer/pages/todo/workbench/useWorkbenches';
 import { ipcBridge } from '@/common';
 import SiderItem from './SiderItem';
 import type { SiderMenuItem } from './SiderItem';
@@ -77,8 +78,13 @@ const TeamSiderSection: React.FC<TeamSiderSectionProps> = ({
   const handleRenameConfirm = useCallback(async () => {
     if (!renameId || !renameName.trim()) return;
     setRenameLoading(true);
+    const oldName = teams.find((team) => team.id === renameId)?.name ?? '';
     try {
       await ipcBridge.team.renameTeam.invoke({ id: renameId, name: renameName.trim() });
+      // The workbench keeps the todos filed under its old name.
+      await keepOldNameAsAlias(renameId, oldName, renameName.trim())
+        .then(() => globalMutate(WORKBENCH_SETTINGS_KEY))
+        .catch((error: unknown) => console.error('[Workbench] keeping the old name failed:', error));
       await refreshTeams();
       await globalMutate(`team/${renameId}`);
       Message.success(t('team.sider.renameSuccess'));
@@ -91,7 +97,7 @@ const TeamSiderSection: React.FC<TeamSiderSectionProps> = ({
     } finally {
       setRenameLoading(false);
     }
-  }, [globalMutate, refreshTeams, renameId, renameName, t]);
+  }, [globalMutate, refreshTeams, renameId, renameName, t, teams]);
 
   const sortedTeams = useMemo(() => {
     const pinned = teams.filter((team) => pinnedIds.includes(team.id));

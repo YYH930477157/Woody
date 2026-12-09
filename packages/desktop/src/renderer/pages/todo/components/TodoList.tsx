@@ -6,7 +6,7 @@
 
 import React, { useState } from 'react';
 import { Button, Empty, Input, Radio, Spin, Tag, Tooltip } from '@arco-design/web-react';
-import { Calendar, Filter, Mail, Plus, Search, User } from '@icon-park/react';
+import { Calendar, Filter, FolderClose, Mail, Plus, Search } from '@icon-park/react';
 import classNames from 'classnames';
 import { useTranslation } from 'react-i18next';
 import type { ITodoItem, TodoStatusInfo } from '@/common/types/todo/todoTypes';
@@ -33,16 +33,19 @@ export default function TodoList({
   title,
   view,
   onViewChange,
+  heatmap,
+  onOpenHeatmap,
   compact,
   query,
   onQueryChange,
   dayLabel,
   onClearDay,
-  requester,
-  onClearRequester,
+  projectLabel,
+  onClearProject,
   scanInfo,
   scanning,
   onScan,
+  syncAction,
   skippedCount,
   onOpenSkipped,
   onCreate,
@@ -53,20 +56,28 @@ export default function TodoList({
   groupTitle,
   selectedId,
   actions,
+  content,
+  count,
 }: {
   title: string;
   view: TodoView;
   onViewChange: (view: TodoView) => void;
+  /** The heatmap is on screen; `content` holds it. */
+  heatmap: boolean;
+  onOpenHeatmap: () => void;
   compact: boolean;
   query: string;
   onQueryChange: (query: string) => void;
   dayLabel: string | null;
   onClearDay: () => void;
-  requester: string | null;
-  onClearRequester: () => void;
+  /** Name of the project filter, null when every project shows. */
+  projectLabel: string | null;
+  onClearProject: () => void;
   scanInfo: TodoStatusInfo | null;
   scanning: boolean;
   onScan: () => void;
+  /** Another source's sync button (Plane), shown before the email scan. */
+  syncAction?: React.ReactNode;
   /** Emails the scan kept off the list; reviewed in a drawer. */
   skippedCount: number;
   onOpenSkipped: () => void;
@@ -78,13 +89,17 @@ export default function TodoList({
   groupTitle: (group: TodoGroup) => string;
   selectedId: string | null;
   actions: TodoRowActions;
+  /** Shown instead of the grouped sections, e.g. the heatmap. */
+  content?: React.ReactNode;
+  /** Header count when `content` replaces the sections. */
+  count?: number;
 }) {
   const { t, i18n } = useTranslation();
   const locale = i18n?.language || 'en-US';
   const [draft, setDraft] = useState('');
   const [adding, setAdding] = useState(false);
-  const filtered = Boolean(dayLabel || requester || query.trim());
-  const total = sections.reduce((sum, section) => sum + section.items.length, 0);
+  const filtered = Boolean(dayLabel || projectLabel || query.trim());
+  const total = count ?? sections.reduce((sum, section) => sum + section.items.length, 0);
   const scanFailed = scanInfo?.last_scan_status?.startsWith('snapshot-failed') ?? false;
   const lastScan = scanInfo?.last_scan_at
     ? new Intl.DateTimeFormat(locale, {
@@ -136,6 +151,7 @@ export default function TodoList({
             </Button>
           </Tooltip>
         )}
+        {syncAction}
         <Tooltip
           content={
             lastScan
@@ -170,12 +186,15 @@ export default function TodoList({
           <Radio.Group
             type='button'
             size='small'
-            value={view}
-            onChange={onViewChange}
-            options={(['all', 'focus', 'waiting', 'upcoming', 'done'] as const).map((key) => ({
-              value: key,
-              label: t(`todo.tab.${key}`),
-            }))}
+            value={heatmap ? 'heatmap' : view}
+            onChange={(value: TodoView | 'heatmap') => (value === 'heatmap' ? onOpenHeatmap() : onViewChange(value))}
+            options={[
+              ...(['all', 'focus', 'waiting', 'upcoming', 'done'] as const).map((key) => ({
+                value: key,
+                label: t(`todo.tab.${key}`),
+              })),
+              { value: 'heatmap', label: t('todo.heatmap.title') },
+            ]}
           />
         </div>
       )}
@@ -192,14 +211,14 @@ export default function TodoList({
               {dayLabel}
             </Tag>
           )}
-          {requester && (
+          {projectLabel && (
             <Tag
               closable
               bordered={false}
-              onClose={onClearRequester}
-              icon={<User theme='outline' fill='currentColor' size='12' />}
+              onClose={onClearProject}
+              icon={<FolderClose theme='outline' fill='currentColor' size='12' />}
             >
-              {requester}
+              {projectLabel}
             </Tag>
           )}
           {query.trim() && (
@@ -217,7 +236,7 @@ export default function TodoList({
             type='text'
             onClick={() => {
               onClearDay();
-              onClearRequester();
+              onClearProject();
               onQueryChange('');
             }}
           >
@@ -268,6 +287,8 @@ export default function TodoList({
                 </Button>
               </div>
             </div>
+          ) : content ? (
+            content
           ) : sections.length === 0 ? (
             <div className='py-60px flex flex-col items-center gap-6px text-center'>
               <span className='text-14px font-500 text-t-primary'>

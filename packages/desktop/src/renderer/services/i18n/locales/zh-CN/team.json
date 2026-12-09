@@ -1,24 +1,24 @@
 {
   "sider": {
-    "title": "团队",
-    "createTeam": "新建团队",
+    "title": "工作台",
+    "createTeam": "新建工作台",
     "pin": "置顶",
     "unpin": "取消置顶",
     "rename": "重命名",
     "delete": "删除",
-    "renameTitle": "重命名团队",
-    "renamePlaceholder": "团队名称",
-    "deleteConfirm": "删除此团队？",
+    "renameTitle": "重命名工作台",
+    "renamePlaceholder": "工作台名称（项目名）",
+    "deleteConfirm": "删除此工作台？",
     "deleteConfirmContent": "此操作不可撤销。",
     "deleteOk": "删除",
     "deleteCancel": "取消",
     "renameOk": "保存",
     "renameCancel": "取消",
-    "renameSuccess": "团队已重命名",
-    "deleteSuccess": "团队已删除",
+    "renameSuccess": "工作台已重命名",
+    "deleteSuccess": "工作台已删除",
     "archive": "归档",
-    "archiveSuccess": "已归档团队",
-    "archiveFailed": "归档团队失败"
+    "archiveSuccess": "已归档工作台",
+    "archiveFailed": "归档工作台失败"
   },
   "newAgent": "新助手",
   "noMessages": "暂无消息。",
@@ -37,8 +37,8 @@
     "placeholder": "向团队 Leader 助手发消息..."
   },
   "create": {
-    "title": "新建团队",
-    "namePlaceholder": "团队名称",
+    "title": "新建工作台",
+    "namePlaceholder": "项目名，例如 北辰 A1",
     "dispatchAgentPlaceholder": "选择团队 Leader 助手",
     "subAgentsPlaceholder": "选择协作助手",
     "confirm": "确认创建",
@@ -52,12 +52,12 @@
       "subAgents": "团队成员",
       "workspace": "项目"
     },
-    "nameRequired": "请输入团队名称",
+    "nameRequired": "请输入工作台名称",
     "leaderRequired": "请选择团队 Leader",
     "selectFolder": "选择文件夹",
     "recentLabel": "最近使用",
     "chooseDifferentFolder": "选择其他目录",
-    "error": "创建团队失败",
+    "error": "创建工作台失败",
     "selectedMembers": "已选成员",
     "teamLeader": "Team Leader",
     "currentLeader": "当前 Leader",
@@ -65,8 +65,8 @@
     "teammate": "队员",
     "selectAtLeastOneMember": "请至少选择一个助手当团队 Leader。",
     "selectOneLeader": "请选择一个 Team Leader",
-    "subtitle": "让多个 AI 助手组队协作。建议一个团队只专注一个目标，不同任务分开建。",
-    "nameLabel": "团队名",
+    "subtitle": "一个项目一个工作台：里面有代码团队、按项目名取来的待办和需求文档。名称用项目名，待办会按它归到这个工作台。",
+    "nameLabel": "工作台名（项目名）",
     "workspaceLabel": "工作空间",
     "allAssistantsWithCount": "所有助手 ({{count}})",
     "selectedMembersWithCount": "已选成员 {{count}} · ⚑ = Leader",
@@ -559,6 +559,97 @@
       "send": "发给总管",
       "sent": "已发给总管",
       "failed": "发送失败，请重试"
+    }
+  },
+  "workbench": {
+    "tabs": {
+      "overview": "概览",
+      "team": "代码团队",
+      "todos": "待办",
+      "docs": "需求文档"
+    },
+    "chips": {
+      "defects": "缺陷 {{count}}",
+      "overdue": "逾期 {{count}}"
+    },
+    "settings": {
+      "open": "工作台设置",
+      "title": "工作台设置 · {{name}}",
+      "save": "保存",
+      "cancel": "取消",
+      "aliases": "待办的其他项目名",
+      "aliasesPlaceholder": "输入项目名后回车，例如 北辰A1、BC-A1",
+      "aliasesHint": "项目为「{{name}}」或这些名字的待办都归到这个工作台。空格、大小写和全半角不同也算同一个名字。",
+      "requirements": "需求文档位置",
+      "requirementsHint": "可以是本机或共享盘上的文件夹。团队成员（包括文档专家）从这里读需求文档，不会往里写文件。",
+      "saved": "工作台设置已保存"
+    },
+    "saveFailed": "保存失败，请重试",
+    "refresh": "刷新",
+    "listSeparator": "、",
+    "todos": {
+      "all": "查看全部",
+      "footer": "取自“待办事项”里项目为 {{names}} 的待办；在这里的改动会同步到待办页和 Plane。",
+      "empty": "“{{name}}”没有未完成的待办",
+      "summary": "未完成 {{open}} · 缺陷 {{defects}} · 逾期 {{overdue}}",
+      "defect": "缺陷"
+    },
+    "team": {
+      "enter": "进入团队",
+      "footer": "交给团队处理中的待办 {{count}} 个",
+      "lead": "组长",
+      "status": {
+        "pending": "准备中",
+        "idle": "空闲",
+        "active": "工作中",
+        "completed": "已完成",
+        "failed": "出错",
+        "dormant": "未启动"
+      }
+    },
+    "docs": {
+      "all": "打开",
+      "folder": "存放位置",
+      "folderUnset": "还没有选择",
+      "openFolder": "打开文件夹",
+      "changeFolder": "更换位置",
+      "chooseFolder": "选择位置",
+      "folderSaved": "需求文档位置已保存",
+      "problem": {
+        "missing": "找不到文件夹 {{dir}}",
+        "unreadable": "无法读取文件夹 {{dir}}"
+      },
+      "empty": "这个文件夹里还没有文档",
+      "more": "还有 {{count}} 个",
+      "openFailed": "无法打开这个文件",
+      "expertName": "文档专家",
+      "expertSkills": "Word / Excel / PDF 技能 + 代码库记忆",
+      "openExpert": "打开对话",
+      "noExpert": "团队里还没有文档专家。",
+      "addExpert": "加入文档专家",
+      "expertAdded": "文档专家已加入团队",
+      "writeManual": "生成用户手册",
+      "checkRequirements": "检查需求与代码是否一致",
+      "needFolder": "先选择需求文档位置",
+      "sent": "已交给{{name}}",
+      "sendFailed": "发送失败，请重试",
+      "outputs": "团队成品",
+      "noOutputFolder": "这个团队没有成品文件夹（创建时没有选择工作区）",
+      "noOutputs": "还没有成品文件",
+      "count": "{{count}} 份",
+      "folderHint": "选择需求文档所在的文件夹后，这里会列出其中的 Word、Excel、PDF 和 Markdown 文档。",
+      "manualFile": "{{project}}_用户手册_{{date}}.docx",
+      "checkFile": "{{project}}_需求与代码一致性检查_{{date}}.xlsx",
+      "task": {
+        "manualIntro": "请为工作台“{{name}}”编写用户手册。",
+        "checkIntro": "请对照代码检查工作台“{{name}}”的需求文档。",
+        "code": "代码：{{dir}}",
+        "requirements": "需求文档：{{dir}}",
+        "output": "输出文件：在 {{dir}} 里新建 {{file}}",
+        "outputOwn": "输出文件：在你的成品文件夹里新建 {{file}}",
+        "manualSteps": "按 woody-doc-specialist 技能里“Writing the user manual”一节的流程，用 officecli 生成 Word 文档。完成后回复文件的完整路径，以及“待确认事项”里的条目。",
+        "checkSteps": "按 woody-doc-specialist 技能里“Checking requirements against the code”一节的流程逐条核对，用 officecli 生成 Excel。完成后回复文件的完整路径、各结论的数量（从表里数）和最重要的不一致。"
+      }
     }
   }
 }

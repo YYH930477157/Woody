@@ -6,11 +6,12 @@
 
 import React from 'react';
 import { Button, Checkbox, Popconfirm, Tooltip } from '@arco-design/web-react';
-import { Delete, Edit, Hourglass, ListCheckbox, Mail, PlayOne } from '@icon-park/react';
+import { Delete, Edit, FolderClose, Hourglass, ListCheckbox, Mail, Peoples, PlayOne } from '@icon-park/react';
 import classNames from 'classnames';
 import { useTranslation } from 'react-i18next';
 import type { ITodoItem } from '@/common/types/todo/todoTypes';
-import { dueInfo, formatDue, requesterOf, subtaskProgress, summaryOf } from '../todoModel';
+import { PlaneBadge } from '../plane/PlaneDetail';
+import { dueInfo, formatDue, projectOf, requesterOf, subtaskProgress, summaryOf } from '../todoModel';
 import styles from './TodoRow.module.css';
 
 const DUE_TONE = {
@@ -44,6 +45,7 @@ export default function TodoRow({
   const done = item.status === 'done';
   const waiting = item.status === 'waiting';
   const due = dueInfo(item);
+  const project = projectOf(item);
   const requester = requesterOf(item);
   const progress = subtaskProgress(item);
   const summary = summaryOf(item);
@@ -52,10 +54,32 @@ export default function TodoRow({
       ? new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric' }).format(new Date(item.completed_at))
       : null;
   const meta = [
+    item.plane_ref && <PlaneBadge key='plane' plane={item.plane_ref} />,
+    item.plane_ref && !done && (
+      <span key='state' className='shrink-0 max-w-120px truncate'>
+        {item.plane_ref.state_name}
+      </span>
+    ),
     waiting && (
       <span key='waiting' className='inline-flex items-center gap-4px text-warning min-w-0'>
         <Hourglass theme='outline' fill='currentColor' size='12' className='shrink-0' />
         <span className='truncate'>{item.blocked_reason || t('todo.drawer.waiting.default')}</span>
+      </span>
+    ),
+    item.handoff && !done && (
+      <span
+        key='handoff'
+        className='shrink-0 inline-flex items-center gap-4px max-w-140px min-w-0 text-success'
+        data-testid='todo-row-handoff'
+      >
+        <Peoples theme='outline' fill='currentColor' size='12' className='shrink-0' />
+        <span className='truncate'>{t('todo.workbench.handedOffShort')}</span>
+      </span>
+    ),
+    project && (
+      <span key='project' className='shrink-0 inline-flex items-center gap-4px max-w-160px min-w-0 text-t-secondary'>
+        <FolderClose theme='outline' fill='currentColor' size='12' className='shrink-0' />
+        <span className='truncate'>{project}</span>
       </span>
     ),
     (requester || item.source === 'email') && (
@@ -155,14 +179,17 @@ export default function TodoRow({
               onClick={onEdit}
             />
           </Tooltip>
-          <Popconfirm title={t('todo.confirmDelete')} onOk={onRemove} position='br'>
-            <Button
-              size='mini'
-              type='text'
-              aria-label={t('todo.delete')}
-              icon={<Delete theme='outline' fill='currentColor' size='14' />}
-            />
-          </Popconfirm>
+          {/* A Plane work item leaves the list when it is closed or reassigned in Plane. */}
+          {!item.plane_ref && (
+            <Popconfirm title={t('todo.confirmDelete')} onOk={onRemove} position='br'>
+              <Button
+                size='mini'
+                type='text'
+                aria-label={t('todo.delete')}
+                icon={<Delete theme='outline' fill='currentColor' size='14' />}
+              />
+            </Popconfirm>
+          )}
         </div>
         <span
           className={classNames(

@@ -10,16 +10,18 @@ import { Left, Right } from '@icon-park/react';
 import classNames from 'classnames';
 import dayjs from 'dayjs';
 import { useTranslation } from 'react-i18next';
-import { startOfDay, type DayMark } from '../todoModel';
+import { HEAT_TONE, heatLevel, type DayLoad } from '../heatmapModel';
+import { startOfDay } from '../todoModel';
+import { HeatLegend } from './TodoHeatmap';
+import styles from './TodoHeatmap.module.css';
 
-const MARK_CLASS: Record<DayMark, string> = { focus: 'bg-danger', waiting: 'bg-warning', planned: 'bg-primary' };
-
+/** Month calendar shaded by how many open todos are due each day. */
 export default function MiniCalendar({
-  marks,
+  load,
   selectedDay,
   onSelectDay,
 }: {
-  marks: Map<number, Set<DayMark>>;
+  load: Map<number, DayLoad>;
   selectedDay: number | null;
   onSelectDay: (day: number | null) => void;
 }) {
@@ -35,7 +37,21 @@ export default function MiniCalendar({
     const format = new Intl.DateTimeFormat(locale, { weekday: 'narrow' });
     return cells.slice(0, 7).map((cell) => format.format(cell.toDate()));
   }, [cells, locale]);
+  // The scale follows the busiest day on screen.
+  const max = useMemo(
+    () => cells.reduce((most, cell) => Math.max(most, load.get(cell.valueOf())?.total ?? 0), 0),
+    [cells, load]
+  );
   const title = new Intl.DateTimeFormat(locale, { year: 'numeric', month: 'long' }).format(month.toDate());
+
+  const dayTip = (day: number, entry: DayLoad) =>
+    [
+      t('todo.cal.load', { count: entry.total }),
+      entry.waiting > 0 && t('todo.cal.loadWaiting', { count: entry.waiting }),
+      day < today && t('todo.cal.pastDue'),
+    ]
+      .filter(Boolean)
+      .join(' · ');
 
   return (
     <div className='select-none'>
@@ -83,7 +99,32 @@ export default function MiniCalendar({
           const inMonth = cell.month() === month.month();
           const isToday = day === today;
           const selected = day === selectedDay;
-          const dayMarks = marks.get(day);
+          const entry = load.get(day);
+          const level = heatLevel(entry?.total ?? 0, max);
+          const select = () => onSelectDay(selected ? null : day);
+          const mark = (
+            <span
+              className={classNames(
+                styles.cell,
+                selected && styles.selected,
+                'relative size-28px rd-6px flex-center text-12px tabular-nums',
+                level > 0
+                  ? HEAT_TONE[level as Exclude<typeof level, 0>]
+                  : inMonth && day >= today
+                    ? 'text-t-primary group-hover:bg-fill-2'
+                    : inMonth
+                      ? 'text-t-tertiary group-hover:bg-fill-2'
+                      : 'text-t-disabled group-hover:bg-fill-2',
+                level > 0 && !inMonth && 'opacity-50',
+                (isToday || selected) && 'font-700'
+              )}
+            >
+              {cell.date()}
+              {isToday && (
+                <i className='absolute bottom-3px left-1/2 -translate-x-1/2 block w-10px h-2px rd-1px bg-current' />
+              )}
+            </span>
+          );
           return (
             <div
               key={day}
@@ -92,53 +133,28 @@ export default function MiniCalendar({
               aria-pressed={selected}
               aria-label={cell.format('YYYY-MM-DD')}
               className='h-32px flex-center cursor-pointer outline-none group'
-              onClick={() => onSelectDay(selected ? null : day)}
+              onClick={select}
               onKeyDown={(event) => {
                 if (event.key === 'Enter' || event.key === ' ') {
                   event.preventDefault();
-                  onSelectDay(selected ? null : day);
+                  select();
                 }
               }}
             >
-              <span
-                className={classNames(
-                  'relative size-28px rd-full flex-center text-12px transition-colors',
-                  selected
-                    ? 'bg-primary text-white font-600'
-                    : isToday
-                      ? 'text-primary font-600 border border-[var(--primary)]'
-                      : inMonth
-                        ? day < today
-                          ? 'text-t-tertiary group-hover:bg-fill-2'
-                          : 'text-t-primary group-hover:bg-fill-2'
-                        : 'text-t-disabled group-hover:bg-fill-2'
-                )}
-              >
-                {cell.date()}
-                {dayMarks && (
-                  <span className='absolute bottom-2px left-1/2 -translate-x-1/2 flex gap-2px'>
-                    {(['focus', 'waiting', 'planned'] as const)
-                      .filter((mark) => dayMarks.has(mark))
-                      .map((mark) => (
-                        <i
-                          key={mark}
-                          className={classNames('block size-4px rd-full', selected ? 'bg-white' : MARK_CLASS[mark])}
-                        />
-                      ))}
-                  </span>
-                )}
-              </span>
+              {entry ? (
+                <Tooltip content={dayTip(day, entry)} mini>
+                  {mark}
+                </Tooltip>
+              ) : (
+                mark
+              )}
             </div>
           );
         })}
       </div>
-      <div className='flex items-center gap-12px px-4px mt-6px text-11px text-t-tertiary'>
-        {(['focus', 'waiting', 'planned'] as const).map((mark) => (
-          <span key={mark} className='inline-flex items-center gap-4px'>
-            <i className={classNames('block size-6px rd-full', MARK_CLASS[mark])} />
-            {t(`todo.cal.${mark}`)}
-          </span>
-        ))}
+      <div className='flex items-center justify-between gap-8px px-4px mt-6px'>
+        <span className='text-11px text-t-tertiary truncate'>{t('todo.cal.heatHint')}</span>
+        <HeatLegend />
       </div>
     </div>
   );

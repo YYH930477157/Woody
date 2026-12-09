@@ -10,14 +10,22 @@ import { useTranslation } from 'react-i18next';
 import dayjs from 'dayjs';
 import { ipcBridge } from '@/common';
 import type { ITodoItem, ITodoSubtask, TodoSkippedEmail, TodoStatusInfo } from '@/common/types/todo/todoTypes';
+import { planeErrorKey } from './plane/planeErrors';
 
 const BACKGROUND_REFRESH_MS = 15_000;
+
+/** Plane's own reason (offline, token rejected, ...) for a Plane todo; the generic message otherwise. */
+const failureKey = (error: unknown): string => {
+  const message = error instanceof Error ? error.message : '';
+  return message.includes('PLANE_') ? planeErrorKey(error) : 'todo.opFailed';
+};
 
 export type TodoDraft = {
   title: string;
   notes: string;
   due_at: number | null;
   requester: string;
+  project: string;
   /** Omitted when editing a finished todo, so saving does not reopen it. */
   status?: 'pending' | 'waiting';
 };
@@ -67,18 +75,23 @@ export function useTodos(enabled: boolean) {
     };
   }, [enabled, refresh]);
 
-  /** Apply the change locally first; frequent actions such as ticking should not wait for IPC. */
+  /**
+   * Apply the change locally first; frequent actions such as ticking should not wait for IPC. A Plane
+   * todo is re-read afterwards: Plane picked the state it moved to.
+   */
   const optimistic = useCallback(
     async (id: string, patch: (item: ITodoItem) => ITodoItem, request: () => Promise<unknown>) => {
+      const fromPlane = todos.some((item) => item.id === id && item.plane_ref);
       setTodos((items) => items.map((item) => (item.id === id ? patch(item) : item)));
       try {
         await request();
-      } catch {
-        Message.error(t('todo.opFailed'));
+        if (fromPlane) void refresh();
+      } catch (error) {
+        Message.error(t(failureKey(error)));
         void refresh();
       }
     },
-    [refresh, t]
+    [refresh, t, todos]
   );
 
   const setDone = useCallback(
@@ -151,8 +164,8 @@ export function useTodos(enabled: boolean) {
           : await ipcBridge.todo.create.invoke(draft);
         await refresh();
         return { ok: true, ...(saved ? { item: saved } : {}) };
-      } catch {
-        Message.error(t('todo.opFailed'));
+      } catch (error) {
+        Message.error(t(failureKey(error)));
         return { ok: false };
       }
     },

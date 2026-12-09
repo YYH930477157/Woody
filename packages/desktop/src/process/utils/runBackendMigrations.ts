@@ -12,7 +12,7 @@ import { migrateConfigStorage, migrateLegacyMcpConfigToDb, migrateProviders } fr
 import { httpRequest } from '@/common/adapter/httpBridge';
 import { mcpService } from '@/common/adapter/ipcBridge';
 import type { ImageGenerationModelSetting } from '@/common/config/clientSettings';
-import { BUILTIN_BROWSER_MCP_NAME } from '@/common/config/constants';
+import { BUILTIN_BROWSER_MCP_NAME, TODO_MCP_NAME } from '@/common/config/constants';
 import {
   removeImageGenerationEnvKeys,
   resolveImageGenerationMcpEnv,
@@ -30,17 +30,6 @@ type MigrationStepResult = boolean;
 type McpImportServer = Partial<IMcpServer> & Pick<IMcpServer, 'name' | 'transport'>;
 type BackendClientPreferences = Record<string, unknown>;
 const BUILTIN_CHROME_DEVTOOLS_NAME = 'chrome-devtools';
-
-/**
- * 待办 MCP 条目名。注册为 enabled 且非 builtin:按 aioncore 的会话快照规则,
- * 这类条目自动挂进所有新建会话(用户无需在 MCP 选择器里勾选),定时扫描
- * 拉起的会话同样带上——这是 agent 能读写待办、扫描任务能写库的前提。
- *
- * Todo MCP row name. Registered enabled + non-builtin so aioncore's session
- * snapshot auto-attaches it to every new conversation (no manual MCP picker
- * selection), including conversations spawned by the scheduled scan job.
- */
-const TODO_MCP_NAME = 'aionui-todo';
 
 /**
  * 内置「应用内浏览器」MCP。
@@ -706,7 +695,7 @@ name: todo-email-scan
 You are a scheduled job inside AionUi. Goal: put the mailbox owner's OWN tasks on their todo list — nothing else. Mail about other people's work, mail the user is only copied on, and machine-sent mail stay off the list; they are logged as skipped with a reason the user can review and restore.
 
 Steps:
-1. Call the \`email_snapshot_read\` tool. It refreshes the mailbox snapshot when it is stale and returns ONLY unprocessed emails, at most 15 per call. Its header names the mailbox owner — "me" below — and may list corrections the user made to earlier scans: decide similar emails the same way.
+1. Call the \`email_snapshot_read\` tool. It refreshes the mailbox snapshot when it is stale and returns ONLY unprocessed emails, at most 15 per call. Its header names the mailbox owner — "me" below — lists the projects already on the todo list, and may list corrections the user made to earlier scans: decide similar emails the same way.
 2. If it reports an error, or "No email snapshot available", reply with a one-line status and stop. Do not create anything.
 3. Decide each email with three checks, in order:
    A. Is it MY task? Look for the ask in latest_message. quoted_history is context only: an old ask quoted there is not new unless latest_message repeats it to me.
@@ -722,12 +711,13 @@ Steps:
       - my_role is "sender": I asked others; their reply or acknowledgement is not my task unless it asks me something new.
       A mail that gives several people tasks: create todos ONLY for my part.
       Unclear whose it is: create it when my_role is "to" or "self"; otherwise skip it as not_mine with a note.
-   B. Is there something for me to DO? Announcements, information, meeting minutes without my action items, receipts, newsletters, automated reports, alerts and spam are skipped (reason fyi or automated; automated=true marks bulk or machine-sent mail). A meeting invitation is a todo only when it needs preparation from me.
-   C. Is it already tracked? thread_todo is a todo made from the same mail thread. While it is not done, do not create a second todo for the same ask: if the new mail moves its deadline, call \`todo_update\` with its id and the new due_at; if it now has to wait on someone, set status "waiting" with blocked_reason. Then skip the mail with reason tracked. A NEW, different ask for me in the thread is a new todo. Mail of one thread is listed together: judge it together, the newest message decides.
+   B. Is there something for me to DO? Announcements, information, meeting minutes without my action items, receipts, newsletters, automated reports, alerts and spam are skipped (reason fyi or automated; automated=true marks bulk or machine-sent mail). A meeting invitation is a todo only when it needs preparation from me. Notification mail from the Plane task platform about work items (assigned, state changed, commented) is synced into the todo list separately: skip it with reason tracked.
+   C. Is it already tracked? thread_todo is a todo made from the same mail thread. While it is not done, do not create a second todo for the same ask: if the new mail moves its deadline, call \`todo_update\` with its id and the new due_at; if it now has to wait on someone, set status "waiting" with blocked_reason; if thread_todo has no project and this mail names one, set its project. Then skip the mail with reason tracked. A NEW, different ask for me in the thread is a new todo. Mail of one thread is listed together: judge it together, the newest message decides.
 4. Call \`email_mark_skipped\` once per batch with every email that gets no new todo: {message_id (VERBATIM), reason, owner (for not_mine: whose task it is), note (one short line on why, in the email's language)}. Every email returned must end up either in todo_create (with email_ref) or in email_mark_skipped.
 5. For each of MY tasks call \`todo_create\` with:
    - title: 具体动作+对象 ONLY, from my point of view, ≤ 45 字, e.g. "回复 Virgo 06 样机 6 项客户反馈". NEVER append requester names or dates — those go in the dedicated fields. Match the email's language.
    - requester: the person asking me — prefer the Chinese display name when the email has one (e.g. 李国强), else the raw sender.
+   - project: the project the task belongs to — the product, model or project name or code the email is about, usually in the subject or the opening lines (e.g. "Virgo 06"). Work is organised by project, so look for it in every email. When it is one of the projects in the header, copy that name EXACTLY, even if the email spells it a little differently. Otherwise use the name the email uses, without the task words ("Virgo 06", not "Virgo 06 样机反馈"). Never use a person's or department's name. Omit it when the email names no project; a later mail of a thread with a todo inherits that todo's project.
    - due_at: ONLY if the email states an explicit deadline for my part (pass epoch ms or ISO string). Relative wording like "今天内/明天下班前/周五前" resolves against the email's received_local date. Never guess beyond that.
    - status: pass "waiting" instead of the default when execution is blocked on an external reply or input (待客户确认 / 等实验室数据 / 待上游答复...), and put the blocking condition into blocked_reason, e.g. "待客户确认固件方案后再执行".
    - subtasks: when the email lists concrete execution steps or acceptance items, pass them as 2–5 short imperative lines: [{text: "..."}, ...]. One entry per real step; skip when the ask is single-step.
@@ -751,7 +741,7 @@ Rules:
 `;
 
 /** Bump with every TODO_SCAN_SKILL change so existing scan jobs get the new text. */
-export const TODO_SCAN_SKILL_FLAG = 'migration.todoScanSkillV6';
+export const TODO_SCAN_SKILL_FLAG = 'migration.todoScanSkillV8';
 
 interface CronJobApiShape {
   id: string;

@@ -27,6 +27,19 @@
  * with its reason (skipped_emails) so the user can review and restore it;
  * the user's corrections (scan_feedback) are shown to later scans.
  *
+ * Projects: every todo may name the project it belongs to (the heatmap and the
+ * filter group by it). email_snapshot_read lists the project names already in
+ * use so the scan reuses one spelling, and a todo from a known thread takes the
+ * thread's project when the scan names none.
+ *
+ * Plane: todos synced from Plane carry plane_ref. plane_item reads a whole work
+ * item live through the Woody main process (AIONUI_TODO_RPC_PORT / _TOKEN), which
+ * holds the API token; this process never sees it.
+ *
+ * Workbenches: one per team, for one project. workbench_info asks the main process
+ * for the workbench of this session's workspace (AIONUI_WORKSPACE): its folders,
+ * code team and open todos. A todo's handoff field says the user gave it to a team.
+ *
  * Protocol notes: stdio MCP uses newline-delimited JSON-RPC. stdout is the
  * protocol channel — all diagnostics go to stderr only.
  */
@@ -51,6 +64,8 @@ const PROCESSED_IDS_LIMIT = 2000;
 const SKIPPED_EMAILS_LIMIT = 300;
 const SCAN_FEEDBACK_LIMIT = 30;
 const SCAN_FEEDBACK_SHOWN = 10;
+// Project names listed in the email_snapshot_read header so the scan reuses one spelling.
+const KNOWN_PROJECTS_SHOWN = 40;
 const LATEST_MESSAGE_MAX_CHARS = 1800;
 const QUOTED_HISTORY_MAX_CHARS = 500;
 const RECIPIENTS_SHOWN = 6;
@@ -361,6 +376,48 @@ function threadSubject(subject) {
   return text.toLowerCase().replace(/\s+/g, ' ');
 }
 
+/** One spelling per project: inner whitespace collapsed, capped; empty means no project. Mirrors todoStore. */
+function cleanProject(value) {
+  return (
+    String(value ?? '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 60) || undefined
+  );
+}
+
+/**
+ * The form two spellings of one project share ("北辰 A1" = "北辰A1"): width, case, spaces and joining
+ * punctuation ignored. Mirrors normalizeProjectName in common/types/todo/workbench.ts.
+ */
+function projectKey(value) {
+  return String(value ?? '')
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/[\s\-_·.,，、/\\]+/g, '');
+}
+
+/** Project names in use, those of open and recently touched todos first. */
+function knownProjects(todos) {
+  const ordered = [...todos].sort(
+    (a, b) => Number(a.status === 'done') - Number(b.status === 'done') || (b.updated_at || 0) - (a.updated_at || 0)
+  );
+  const names = [];
+  for (const todo of ordered) {
+    const name = cleanProject(todo.project);
+    if (name && !names.includes(name)) names.push(name);
+    if (names.length >= KNOWN_PROJECTS_SHOWN) break;
+  }
+  return names;
+}
+
+// Todos synced from Plane change in Plane (the app writes them back); a change here would be
+// overwritten by the next sync, so agents are told where to make it instead.
+const PLANE_READONLY = {
+  updated: false,
+  reason: 'plane: this todo is a Plane work item; change it on the todo page or in Plane',
+};
+
 /** The todo already made from this mail's thread, open ones first. */
 function findThreadTodo(todos, email) {
   const subject = threadSubject(email.subject);
@@ -374,7 +431,15 @@ function findThreadTodo(todos, email) {
     (a, b) => Number(a.status === 'done') - Number(b.status === 'done') || (b.updated_at || 0) - (a.updated_at || 0)
   );
   const todo = matches[0];
-  return todo ? { id: todo.id, title: todo.title, status: todo.status, due_at: todo.due_at ?? null } : undefined;
+  return todo
+    ? {
+        id: todo.id,
+        title: todo.title,
+        status: todo.status,
+        due_at: todo.due_at ?? null,
+        ...(todo.project ? { project: todo.project } : {}),
+      }
+    : undefined;
 }
 
 /** Local wall-clock time, so relative deadlines ("明天下班前") resolve against the right day. */
@@ -453,9 +518,14 @@ const findSnapshotEmail = (messageId) =>
 
 function toolTodoList(params) {
   const { status, due_before, due_after, limit } = params || {};
+  const project = cleanProject(params && params.project);
   let todos = readStore().todos;
   if (status === 'pending' || status === 'waiting' || status === 'done')
     todos = todos.filter((todo) => todo.status === status);
+  if (project) {
+    const key = projectKey(project);
+    todos = todos.filter((todo) => projectKey(todo.project) === key);
+  }
   if (typeof due_before === 'number')
     todos = todos.filter((todo) => todo.due_at !== null && todo.due_at !== undefined && todo.due_at <= due_before);
   if (typeof due_after === 'number')
@@ -469,6 +539,62 @@ function toolTodoList(params) {
   const capped = typeof limit === 'number' && limit > 0 ? todos.slice(0, limit) : todos;
   const open = readStore().todos.filter((todo) => todo.status !== 'done').length;
   return `${capped.length} todo(s), ${open} open total\n${JSON.stringify(capped, null, 2)}`;
+}
+
+const PLANE_ITEM_TIMEOUT_MS = 90000;
+
+/**
+ * Plane work items are read by the Woody main process, which holds the API token; this process
+ * only knows the address and secret of that endpoint (inherited from Woody through aioncore).
+ */
+/** One request to the Woody main process; `what` names the thing that could not be reached. */
+async function callWoody(body, what) {
+  const port = Number(process.env.AIONUI_TODO_RPC_PORT);
+  const token = (process.env.AIONUI_TODO_RPC_TOKEN || '').trim();
+  if (!Number.isInteger(port) || port <= 0 || !token) {
+    throw new Error(`${what} is not reachable from here: Woody did not pass its todo endpoint to this process`);
+  }
+  let response;
+  try {
+    response = await fetch(`http://127.0.0.1:${port}/todo`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(PLANE_ITEM_TIMEOUT_MS),
+    });
+  } catch (error) {
+    throw new Error(`Woody did not answer: ${error && error.message ? error.message : error}`);
+  }
+  const reply = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(reply.error || `Woody answered ${response.status}`);
+  if (reply.error) throw new Error(reply.text || `${what} could not be read`);
+  return String(reply.text || '');
+}
+
+async function toolPlaneItem(params) {
+  const query = {};
+  for (const key of ['todo_id', 'identifier', 'url']) {
+    const value = params && typeof params[key] === 'string' ? params[key].trim() : '';
+    if (value) query[key] = value;
+  }
+  if (Object.keys(query).length === 0) {
+    throw new Error('give todo_id (from todo_list), identifier (e.g. METER-12) or url');
+  }
+  return callWoody({ action: 'plane_item', ...query }, 'Plane');
+}
+
+/**
+ * The workbench (project desk) of the agent's workspace, or the one named: its folders (code,
+ * requirement documents, team output), its code team and its open todos. The workspace comes from
+ * AIONUI_WORKSPACE, which aioncore sets for the MCP servers of a session.
+ */
+async function toolWorkbenchInfo(params) {
+  const name = params && typeof params.name === 'string' ? params.name.trim() : '';
+  const workspace = (process.env.AIONUI_WORKSPACE || '').trim();
+  return callWoody(
+    { action: 'workbench', ...(name ? { name } : {}), ...(workspace ? { workspace } : {}) },
+    'The workbench'
+  );
 }
 
 async function toolTodoCreate(params) {
@@ -507,6 +633,8 @@ async function toolTodoCreate(params) {
     }
     const now = Date.now();
     const status = params && params.status === 'waiting' ? 'waiting' : 'pending';
+    // A later ask in a known thread belongs to the same project unless the scan says otherwise.
+    const threadTodo = emailRef ? findThreadTodo(store.todos, { ...emailRef, ...(source || {}) }) : undefined;
     const item = {
       id: newId(),
       title,
@@ -516,6 +644,7 @@ async function toolTodoCreate(params) {
       blocked_reason:
         status === 'waiting' ? String((params && params.blocked_reason) || '').trim() || undefined : undefined,
       requester: String((params && params.requester) || '').trim() || undefined,
+      project: cleanProject(params && params.project) || (threadTodo && threadTodo.project) || undefined,
       subtasks: sanitizeSubtasks(params && params.subtasks) || undefined,
       completed_at: null,
       source: emailRef ? 'email' : 'agent',
@@ -534,6 +663,7 @@ async function toolTodoUpdate(params) {
   return withLock((store) => {
     const item = store.todos.find((todo) => todo.id === params.id);
     if (!item) return { updated: false, reason: 'not found' };
+    if (item.plane_ref) return PLANE_READONLY;
     if (params.title !== undefined) {
       const title = String(params.title).trim();
       if (title) item.title = title;
@@ -541,6 +671,7 @@ async function toolTodoUpdate(params) {
     if (params.notes !== undefined) item.notes = String(params.notes).trim() || undefined;
     if (params.due_at !== undefined) item.due_at = normalizeDueAt(params.due_at);
     if (params.requester !== undefined) item.requester = String(params.requester).trim() || undefined;
+    if (params.project !== undefined) item.project = cleanProject(params.project);
     if (params.subtasks !== undefined) item.subtasks = sanitizeSubtasks(params.subtasks) || undefined;
     // pending ↔ waiting 互转;从 done 重开也允许(清 completed_at)。
     // 置为 done 仍须经 todo_complete(要写完成时间戳)。
@@ -563,6 +694,7 @@ async function toolTodoComplete(params) {
   return withLock((store) => {
     const item = store.todos.find((todo) => todo.id === params.id);
     if (!item) return { updated: false, reason: 'not found' };
+    if (item.plane_ref) return PLANE_READONLY;
     item.status = done ? 'done' : 'pending';
     item.completed_at = done ? Date.now() : null;
     if (!done) item.blocked_reason = undefined;
@@ -574,6 +706,9 @@ async function toolTodoComplete(params) {
 async function toolTodoDelete(params) {
   if (!params || !params.id) throw new Error('id is required');
   return withLock((store) => {
+    if (store.todos.some((todo) => todo.id === params.id && todo.plane_ref)) {
+      return { deleted: false, reason: PLANE_READONLY.reason };
+    }
     const before = store.todos.length;
     store.todos = store.todos.filter((todo) => todo.id !== params.id);
     return { deleted: store.todos.length < before };
@@ -605,6 +740,12 @@ async function toolEmailSnapshotRead() {
     describeMailbox(snapshot),
     `${capped.length} unprocessed email(s) in this batch, ${(snapshot.emails || []).length} in snapshot, fetched_at=${snapshot.fetched_at}. ${next}`,
   ];
+  const projects = knownProjects(store.todos);
+  if (projects.length) {
+    lines.push(
+      `Projects already on the todo list — reuse the exact name when a task belongs to one: ${projects.join(', ')}`
+    );
+  }
   const corrections = describeFeedback(store.scan_feedback);
   if (corrections.length) {
     lines.push('Corrections the user made to earlier scans — decide similar emails the same way:', ...corrections);
@@ -674,7 +815,7 @@ const TOOLS = [
   {
     name: 'todo_list',
     description:
-      "List the user's todos. Filter by status ('pending'|'waiting'|'done') and due-date range (epoch ms). Use this before creating tasks to avoid duplicates and to find task ids.",
+      "List the user's todos. Filter by status ('pending'|'waiting'|'done') and due-date range (epoch ms). Use this before creating tasks to avoid duplicates and to find task ids. Todos with plane_ref are work items synced from the user's Plane (plane_ref.kind 'defect' or 'task'); their notes hold only the start of the description, so read the whole item with plane_item. In a team every member may read the list; the lead hands out the work, and todos are changed only when the user asked for it.",
     inputSchema: {
       type: 'object',
       properties: {
@@ -685,7 +826,32 @@ const TOOLS = [
         },
         due_before: { type: 'number', description: 'Epoch ms — only todos due at or before this time.' },
         due_after: { type: 'number', description: 'Epoch ms — only todos due at or after this time.' },
+        project: { type: 'string', description: 'Only todos of this project; spaces, case and width are ignored.' },
         limit: { type: 'number', description: 'Max items to return.' },
+      },
+    },
+  },
+  {
+    name: 'plane_item',
+    description:
+      "Read one work item (defect or task ticket) live from the user's Plane: state, priority, assignees, labels, dates, the whole description, the comments, links and attachment names. Pass the todo id of a todo with plane_ref, the readable id such as METER-12, or the link to its Plane page; the readable id also finds items that are not on the user's todo list, such as a linked requirement. Reading only: it never changes Plane, and the API token stays in Woody.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        todo_id: { type: 'string', description: 'Id of a todo with plane_ref, from todo_list.' },
+        identifier: { type: 'string', description: 'Readable id of the work item, e.g. METER-12.' },
+        url: { type: 'string', description: 'Link to the work item page in Plane.' },
+      },
+    },
+  },
+  {
+    name: 'workbench_info',
+    description:
+      "The user's workbench for this project: the project names its todos carry, the code folder, the folder holding the requirement documents, the team's output folder, the code team's members and the open todos (with Plane ids and whether the user handed them to the team). Without a name it finds the workbench whose code folder is your workspace; when none matches it lists the workbenches. Use it to find the requirement documents, or to see which todos belong to this project.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        name: { type: 'string', description: 'Workbench (project) name; omit to use your workspace.' },
       },
     },
   },
@@ -703,6 +869,11 @@ const TOOLS = [
           type: 'string',
           description:
             'Display name of the person asking for this task (prefer the Chinese name when the email has one).',
+        },
+        project: {
+          type: 'string',
+          description:
+            'Project the task belongs to: the product, model or project name or code the email is about (e.g. "Virgo 06"). Reuse the exact spelling of a project already on the list; omit when the email names none. A todo from a known thread inherits its project when omitted.',
         },
         status: {
           type: 'string',
@@ -734,7 +905,7 @@ const TOOLS = [
   },
   {
     name: 'todo_update',
-    description: 'Update a todo (title / notes / due_at / requester / status / subtasks) by id.',
+    description: 'Update a todo (title / notes / due_at / requester / project / status / subtasks) by id.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -743,6 +914,7 @@ const TOOLS = [
         notes: { type: 'string' },
         due_at: { description: 'Epoch ms or ISO 8601 string; null clears.' },
         requester: { type: 'string' },
+        project: { type: 'string', description: 'Empty string clears.' },
         status: { type: 'string', enum: ['pending', 'waiting'] },
         blocked_reason: { type: 'string', description: 'Empty string clears.' },
         subtasks: {
@@ -775,7 +947,7 @@ const TOOLS = [
   {
     name: 'email_snapshot_read',
     description:
-      "Read unprocessed emails from the mailbox snapshot (refreshed automatically when older than 10 minutes). Call this first when scanning emails for tasks. The header names the mailbox owner (the user) and lists the user's corrections of earlier scans; each email carries message_id, subject, sender, received_local, my_role (the user's place in the mail: to / cc / not_listed / sender / self / unknown), to / cc, automated, flagged, thread_todo (an existing todo of the same thread), latest_message (the new text) and quoted_history (older mail in the thread). Returns at most 15 per call: handle each one with todo_create (email_ref) or email_mark_skipped before calling again.",
+      "Read unprocessed emails from the mailbox snapshot (refreshed automatically when older than 10 minutes). Call this first when scanning emails for tasks. The header names the mailbox owner (the user), the projects already on the todo list and the user's corrections of earlier scans; each email carries message_id, subject, sender, received_local, my_role (the user's place in the mail: to / cc / not_listed / sender / self / unknown), to / cc, automated, flagged, thread_todo (an existing todo of the same thread, with its project), latest_message (the new text) and quoted_history (older mail in the thread). Returns at most 15 per call: handle each one with todo_create (email_ref) or email_mark_skipped before calling again.",
     inputSchema: { type: 'object', properties: {} },
   },
   {
@@ -811,6 +983,8 @@ const TOOLS = [
 
 const TOOL_HANDLERS = {
   todo_list: toolTodoList,
+  plane_item: toolPlaneItem,
+  workbench_info: toolWorkbenchInfo,
   todo_create: toolTodoCreate,
   todo_update: toolTodoUpdate,
   todo_complete: toolTodoComplete,

@@ -7,18 +7,26 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Empty } from '@arco-design/web-react';
 import { useTranslation } from 'react-i18next';
+import { useNavigate } from 'react-router-dom';
 import type { ITodoItem, TodoSkippedEmail } from '@/common/types/todo/todoTypes';
+import { belongsToWorkbench } from '@/common/types/todo/workbench';
 import { useLayoutContext } from '@renderer/hooks/context/LayoutContext';
 import SkippedEmails from './components/SkippedEmails';
 import TodoDetail, { TodoDetailPlaceholder } from './components/TodoDetail';
 import TodoEditor from './components/TodoEditor';
-import TodoList from './components/TodoList';
+import TodoHeatmap from './components/TodoHeatmap';
+import TodoList, { type TodoRowActions } from './components/TodoList';
 import TodoSidebar from './components/TodoSidebar';
+import { PlaneSection, PlaneStateSelect } from './plane/PlaneDetail';
+import PlaneSyncButton from './plane/PlaneSyncButton';
+import { usePlane } from './plane/usePlane';
+import { dayLoad, type HeatSelection } from './heatmapModel';
 import {
   buildSections,
-  dayMarks,
   filterTodos,
-  requesterCounts,
+  NO_PROJECT_KEY,
+  projectCounts,
+  projectNames,
   startOfDay,
   subjectAsTitle,
   viewCounts,
@@ -26,28 +34,62 @@ import {
   type TodoView,
 } from './todoModel';
 import { useTodos, type TodoDraft } from './useTodos';
+import { useHandOff } from './workbench/useHandOff';
+import { useWorkbenches, type WorkbenchEntry } from './workbench/useWorkbenches';
+import WorkbenchSection from './workbench/WorkbenchSection';
 
 // Page widths (px) at which the side columns fit beside a readable list.
 const SIDEBAR_MIN_WIDTH = 900;
 const DETAIL_COLUMN_MIN_WIDTH = 1240;
 
+/** Whether the grouped list or the heatmap fills the middle column; remembered between visits. */
+type TodoLayout = 'list' | 'heatmap';
+const LAYOUT_STORAGE_KEY = 'todo.layout';
+
+function readLayout(): TodoLayout {
+  try {
+    return localStorage.getItem(LAYOUT_STORAGE_KEY) === 'heatmap' ? 'heatmap' : 'list';
+  } catch {
+    return 'list';
+  }
+}
+
+type TodoPageProps = {
+  /** Inside a workbench: only its todos show, and new todos get its project. */
+  scope?: WorkbenchEntry;
+  /** A todo to open on arrival. */
+  initialSelectedId?: string | null;
+};
+
 /**
- * Todo workspace: views, calendar and requesters on the left, grouped list in the middle,
- * details with steps and the source email on the right.
+ * Todo workspace: views, heat calendar and projects on the left, the grouped list or the
+ * project x deadline heatmap in the middle, details with steps and the source email on the right.
+ * Details name the todo's workbench and hand the todo to its code team.
  */
-const TodoPage: React.FC = () => {
+const TodoPage: React.FC<TodoPageProps> = ({ scope, initialSelectedId = null }) => {
   const { t, i18n } = useTranslation();
+  const navigate = useNavigate();
   const locale = i18n?.language || 'en-US';
   const isMobile = useLayoutContext()?.isMobile ?? false;
   const isDesktop = typeof window !== 'undefined' && Boolean((window as { electronAPI?: unknown }).electronAPI);
   const data = useTodos(isDesktop);
-  const { todos } = data;
+  const scopeNames = scope?.names;
+  const todos = useMemo(
+    () => (scopeNames ? data.todos.filter((item) => belongsToWorkbench(item.project, scopeNames)) : data.todos),
+    [data.todos, scopeNames]
+  );
+  const planeControls = usePlane(isDesktop, data.refresh);
+  const { workbenchOf } = useWorkbenches(isDesktop && !scope);
+  const { handOff, pendingId } = useHandOff(() => void data.refresh());
 
   const [view, setView] = useState<TodoView>('all');
+  const [layout, setLayoutState] = useState<TodoLayout>(readLayout);
+  const [heatSelection, setHeatSelection] = useState<HeatSelection | null>(null);
   const [day, setDay] = useState<number | null>(null);
-  const [requester, setRequester] = useState<string | null>(null);
+  // A project key (see projectKey); null shows every project.
+  const [project, setProject] = useState<string | null>(null);
   const [query, setQuery] = useState('');
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(initialSelectedId);
   // `restore`: the editor turns a skipped email into a todo.
   const [editor, setEditor] = useState<{ open: boolean; item: ITodoItem | null; restore?: TodoSkippedEmail }>({
     open: false,
@@ -70,11 +112,18 @@ const TodoPage: React.FC = () => {
 
   const now = Date.now();
   const counts = useMemo(() => viewCounts(todos), [todos]);
-  const marks = useMemo(() => dayMarks(todos), [todos]);
-  const requesters = useMemo(() => requesterCounts(todos), [todos]);
+  const load = useMemo(() => dayLoad(todos), [todos]);
+  const projects = useMemo(() => projectCounts(todos), [todos]);
+  const knownProjects = useMemo(() => projectNames(todos), [todos]);
+  const heatmap = layout === 'heatmap';
+  // The heatmap covers every open todo; the project and search filters still narrow it.
+  const openItems = useMemo(
+    () => (heatmap ? filterTodos(todos, { view: 'all', day: null, project, query }) : []),
+    [heatmap, todos, project, query]
+  );
   const sections = useMemo(
-    () => buildSections(filterTodos(todos, { view, day, requester, query })),
-    [todos, view, day, requester, query]
+    () => buildSections(filterTodos(todos, { view, day, project, query })),
+    [todos, view, day, project, query]
   );
   const selected = todos.find((item) => item.id === selectedId) ?? null;
 
@@ -88,13 +137,14 @@ const TodoPage: React.FC = () => {
   const groupTitle = (group: TodoGroup) =>
     group === 'today' ? t('todo.group.todayFull', { date: formatDay(now) }) : t(`todo.group.${group}`);
 
-  // New todos follow what is on screen: the picked day, or the waiting / focus view.
+  // New todos follow what is on screen: the picked project and day, or the waiting / focus view.
   const createDefaults = useMemo<Partial<TodoDraft>>(
     () => ({
       due_at: day ?? (view === 'focus' ? startOfDay(Date.now()) : null),
       status: view === 'waiting' ? 'waiting' : 'pending',
+      project: project && project !== NO_PROJECT_KEY ? project : (scope?.team.name ?? ''),
     }),
-    [day, view]
+    [day, view, project, scope?.team.name]
   );
 
   const restoreDefaults = useMemo<Partial<TodoDraft> | undefined>(
@@ -126,8 +176,39 @@ const TodoPage: React.FC = () => {
   }
 
   const openCreate = () => setEditor({ open: true, item: null });
-  const viewTitle = day !== null ? formatDay(day) : t(`todo.tab.${view}`);
+  const viewTitle = heatmap ? t('todo.heatmap.title') : day !== null ? formatDay(day) : t(`todo.tab.${view}`);
 
+  const setLayout = (next: TodoLayout) => {
+    setLayoutState(next);
+    try {
+      localStorage.setItem(LAYOUT_STORAGE_KEY, next);
+    } catch {
+      // Storage unavailable: the choice lasts for this visit only.
+    }
+  };
+  const openView = (next: TodoView) => {
+    setDay(null);
+    setView(next);
+    setLayout('list');
+  };
+  const openHeatmap = () => {
+    setDay(null);
+    setLayout('heatmap');
+  };
+  // A picked day is a list of that day's todos.
+  const selectDay = (next: number | null) => {
+    setDay(next);
+    if (next !== null) setLayout('list');
+  };
+  const rowActions: TodoRowActions = {
+    onSelect: (item: ITodoItem) => setSelectedId(item.id),
+    onToggle: (item: ITodoItem, done: boolean) => void data.setDone(item, done),
+    onUnblock: (item: ITodoItem) => void data.unblock(item),
+    onEdit: (item: ITodoItem) => setEditor({ open: true, item }),
+    onRemove: (item: ITodoItem) => void data.remove(item),
+  };
+
+  const selectedWorkbench = selected ? (scope ?? workbenchOf(selected)) : null;
   const detail = selected && (
     <TodoDetail
       item={selected}
@@ -138,6 +219,40 @@ const TodoPage: React.FC = () => {
       onEdit={() => setEditor({ open: true, item: selected })}
       onRemove={() => void data.remove(selected)}
       onNotMine={() => void data.dismiss(selected)}
+      workbenchSection={
+        <WorkbenchSection
+          item={selected}
+          workbench={selectedWorkbench}
+          pending={pendingId === selected.id}
+          onHandOff={() => {
+            if (selectedWorkbench) void handOff(selected, selectedWorkbench);
+          }}
+          onOpen={
+            scope || !selectedWorkbench
+              ? undefined
+              : () =>
+                  void navigate(`/team/${selectedWorkbench.team.id}?tab=todos&todo=${encodeURIComponent(selected.id)}`)
+          }
+        />
+      }
+      planeState={
+        selected.plane_ref ? (
+          <PlaneStateSelect
+            item={{ ...selected, plane_ref: selected.plane_ref }}
+            loadStates={planeControls.states}
+            onChange={(stateId) => planeControls.setState(selected, stateId)}
+          />
+        ) : undefined
+      }
+      planeSection={
+        selected.plane_ref ? (
+          <PlaneSection
+            item={{ ...selected, plane_ref: selected.plane_ref }}
+            connectionName={planeControls.connectionOf(selected)?.name ?? null}
+            onComment={(text) => planeControls.comment(selected, text)}
+          />
+        ) : undefined
+      }
     />
   );
 
@@ -150,45 +265,55 @@ const TodoPage: React.FC = () => {
         <TodoSidebar
           view={view}
           counts={counts}
-          onViewChange={setView}
-          marks={marks}
+          onViewChange={openView}
+          heatmapActive={heatmap}
+          onOpenHeatmap={openHeatmap}
+          load={load}
           selectedDay={day}
-          onSelectDay={setDay}
-          requesters={requesters}
-          selectedRequester={requester}
-          onSelectRequester={setRequester}
+          onSelectDay={selectDay}
+          projects={projects}
+          selectedProject={project}
+          onSelectProject={setProject}
           onCreate={openCreate}
         />
       )}
       <TodoList
         title={viewTitle}
         view={view}
-        onViewChange={(next) => {
-          setDay(null);
-          setView(next);
-        }}
+        onViewChange={openView}
+        heatmap={heatmap}
+        onOpenHeatmap={openHeatmap}
         compact={compact}
         query={query}
         onQueryChange={setQuery}
         dayLabel={day !== null ? formatDay(day) : null}
         onClearDay={() => setDay(null)}
-        requester={requester}
-        onClearRequester={() => setRequester(null)}
+        projectLabel={project === null ? null : project === NO_PROJECT_KEY ? t('todo.noProject') : project}
+        onClearProject={() => setProject(null)}
         scanInfo={data.scanInfo}
         scanning={data.scanning}
         onScan={() => void data.scan()}
-        skippedCount={data.skipped.length}
+        syncAction={
+          <PlaneSyncButton
+            connections={planeControls.active}
+            syncing={planeControls.syncing}
+            compact={compact}
+            onSync={() => void planeControls.sync()}
+          />
+        }
+        skippedCount={scope ? 0 : data.skipped.length}
         onOpenSkipped={() => setSkippedOpen(true)}
         onCreate={openCreate}
         onQuickAdd={
-          view === 'done' && day === null
+          heatmap || (view === 'done' && day === null)
             ? null
             : (title) =>
                 saveDraft(
                   {
                     title,
                     notes: '',
-                    requester: requester ?? '',
+                    requester: '',
+                    project: createDefaults.project ?? '',
                     due_at: createDefaults.due_at ?? null,
                     status: createDefaults.status,
                   },
@@ -200,13 +325,20 @@ const TodoPage: React.FC = () => {
         sections={sections}
         groupTitle={groupTitle}
         selectedId={selectedId}
-        actions={{
-          onSelect: (item) => setSelectedId(item.id),
-          onToggle: (item, done) => void data.setDone(item, done),
-          onUnblock: (item) => void data.unblock(item),
-          onEdit: (item) => setEditor({ open: true, item }),
-          onRemove: (item) => void data.remove(item),
-        }}
+        actions={rowActions}
+        count={heatmap ? openItems.length : undefined}
+        content={
+          heatmap ? (
+            <TodoHeatmap
+              items={openItems}
+              selection={heatSelection}
+              onSelect={setHeatSelection}
+              selectedId={selectedId}
+              actions={rowActions}
+              compact={compact}
+            />
+          ) : undefined
+        }
       />
       {detailColumn ? (
         <aside
@@ -245,6 +377,7 @@ const TodoPage: React.FC = () => {
         item={editor.item}
         defaults={restoreDefaults ?? createDefaults}
         heading={editor.restore ? t('todo.skipped.restore') : undefined}
+        projects={knownProjects}
         onCancel={() => {
           // Back to the list the email came from.
           if (editor.restore) setSkippedOpen(true);

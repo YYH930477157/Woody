@@ -1,0 +1,18 @@
+/* Heat cells (matrix and calendar): hover lifts with a hairline, a pick gets a ring off a surface gap. */
+.cell {
+  transition: box-shadow 0.12s ease;
+  outline: none;
+}
+
+.cell:hover,
+.cell:focus-visible {
+  box-shadow: 0 0 0 1.5px var(--color-border-4);
+}
+
+.cell.selected,
+.cell.selected:hover,
+.cell.selected:focus-visible {
+  box-shadow:
+    0 0 0 2px var(--bg-base),
+    0 0 0 3.5px var(--text-primary);
+}

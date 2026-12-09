@@ -12,14 +12,27 @@
  * agent turn does the LLM extraction. The cron job itself is created in
  * runBackendMigrations (see TODO_SCAN_JOB_NAME there). Scheduled runs skip
  * phase (1) here; the todo MCP refreshes a stale snapshot on first read.
+ *
+ * Todos synced from Plane are changed in Plane first: ticking and edits go
+ * through the Plane service, which updates todo.json once Plane accepted.
+ *
+ * Workbenches (one per team) keep their project aliases and requirement folder
+ * in workbench.json; their team's output folder comes from the backend.
  */
 
 import { ipcBridge } from '@/common';
 import { httpRequest } from '@/common/adapter/httpBridge';
 import { fetchEmailSnapshot, resolveEmailScriptPath } from '@process/services/todo/emailSource';
 import { mapTodoScanSession, type CronConversationApi } from '@process/services/todo/emailScanSessions';
-import { createTodoStoreService, getTodoSnapshotPath } from '@process/services/todo/todoStore';
+import { setTodoAgentHandlers } from '@process/services/todo/agentRpc';
+import { createPlaneService, PlaneApiError } from '@process/services/todo/plane';
+import { describePlaneItem, planeErrorText } from '@process/services/todo/plane/details';
+import { createTodoStoreService, getTodoDir, getTodoSnapshotPath, newTodoId } from '@process/services/todo/todoStore';
+import { backendWorkbenchApi, teamOutputDir, workbenchInfo } from '@process/services/todo/workbenchInfo';
+import { createWorkbenchStore, listDocuments } from '@process/services/todo/workbenchStore';
+import { net, safeStorage } from 'electron';
 import fs from 'fs';
+import path from 'path';
 import type { ICronJob } from '@/common/adapter/ipcBridge';
 import type { TodoScanSession } from '@/common/types/todo/todoTypes';
 
@@ -29,29 +42,102 @@ let scanInFlight = false;
 
 export function initTodoBridge(): void {
   const store = createTodoStoreService();
+  const plane = createPlaneService({
+    configFile: path.join(getTodoDir(), 'plane.json'),
+    cipher: {
+      isAvailable: () => safeStorage.isEncryptionAvailable(),
+      encrypt: (plaintext) => safeStorage.encryptString(plaintext),
+      decrypt: (encrypted) => safeStorage.decryptString(encrypted),
+    },
+    store,
+    // Chromium's network stack: the system's certificates and proxy rules, which an intranet Plane needs.
+    fetch: (url, init) => net.fetch(url, init),
+    newId: newTodoId,
+  });
+  const planeItem = (id: string) => store.list().find((todo) => todo.id === id && todo.plane_ref);
+  const workbenches = createWorkbenchStore(path.join(getTodoDir(), 'workbench.json'));
+
+  // Agents read a work item through the todo MCP; the token stays here.
+  setTodoAgentHandlers({
+    planeItem: async (query) => {
+      try {
+        return { text: describePlaneItem(await plane.itemDetails(query)) };
+      } catch (error) {
+        return { text: planeErrorText(error instanceof PlaneApiError ? error.code : 'HTTP'), error: true };
+      }
+    },
+    workbench: async (query) => {
+      try {
+        return await workbenchInfo(backendWorkbenchApi, (id) => workbenches.get(id), store.list(), query);
+      } catch (error) {
+        console.warn('[TodoBridge] workbench_info failed:', error);
+        return { text: 'The workbench list could not be read right now; try again in a moment.', error: true };
+      }
+    },
+  });
+
+  ipcBridge.workbench.list.provider(async () => workbenches.list());
+  ipcBridge.workbench.get.provider(async ({ team_id }) => workbenches.get(team_id));
+  ipcBridge.workbench.save.provider(async ({ name, ...input }) => workbenches.save(input, name));
+  ipcBridge.workbench.documents.provider(async ({ team_id, folder }) => {
+    if (folder === 'requirements') return listDocuments(workbenches.get(team_id).requirements_dir);
+    const team = (await backendWorkbenchApi.teams()).find((entry) => entry.id === team_id);
+    const outputs = await listDocuments(team ? await teamOutputDir(backendWorkbenchApi, team) : null);
+    // The team's output folder appears with the first file a member writes: until then it is empty.
+    if (outputs.problem !== 'missing') return outputs;
+    const { problem: _missing, ...empty } = outputs;
+    return empty;
+  });
+
+  ipcBridge.todo.handOff.provider(({ id, team_id, team_name }) => store.handOff({ id, team_id, team_name }));
 
   ipcBridge.todo.list.provider(() => store.list());
 
-  ipcBridge.todo.create.provider(({ title, notes, due_at, requester, status, blocked_reason, subtasks }) =>
-    store.create({ title, notes, due_at, requester, status, blocked_reason, subtasks, source: 'manual' })
+  ipcBridge.todo.create.provider(({ title, notes, due_at, requester, project, status, blocked_reason, subtasks }) =>
+    store.create({ title, notes, due_at, requester, project, status, blocked_reason, subtasks, source: 'manual' })
   );
 
-  ipcBridge.todo.update.provider(({ id, title, notes, due_at, requester, status, blocked_reason, subtasks }) =>
-    store.update({ id, title, notes, due_at, requester, status, blocked_reason, subtasks })
+  ipcBridge.todo.update.provider(({ id, title, notes, due_at, requester, project, status, blocked_reason, subtasks }) =>
+    planeItem(id)
+      ? plane.update(id, { title, due_at, subtasks })
+      : store.update({ id, title, notes, due_at, requester, project, status, blocked_reason, subtasks })
   );
 
-  ipcBridge.todo.setDone.provider(({ id, done }) => store.setDone({ id, done }));
+  ipcBridge.todo.setDone.provider(({ id, done }) =>
+    planeItem(id) ? plane.setDone(id, done) : store.setDone({ id, done })
+  );
 
   ipcBridge.todo.skippedEmails.provider(async () => store.skippedEmails());
 
   ipcBridge.todo.dismissEmail.provider(({ id }) => store.dismissEmailTodo({ id }));
 
   ipcBridge.todo.restoreEmail.provider(
-    ({ message_id, title, notes, due_at, requester, status, blocked_reason, subtasks }) =>
-      store.restoreSkippedEmail({ message_id, title, notes, due_at, requester, status, blocked_reason, subtasks })
+    ({ message_id, title, notes, due_at, requester, project, status, blocked_reason, subtasks }) =>
+      store.restoreSkippedEmail({
+        message_id,
+        title,
+        notes,
+        due_at,
+        requester,
+        project,
+        status,
+        blocked_reason,
+        subtasks,
+      })
   );
 
-  ipcBridge.todo.remove.provider(({ id }) => store.remove({ id }));
+  // A Plane work item leaves the list when it is closed or reassigned in Plane, not by deleting it here.
+  ipcBridge.todo.remove.provider(async ({ id }) => (planeItem(id) ? false : store.remove({ id })));
+
+  ipcBridge.plane.config.provider(() => plane.view());
+  ipcBridge.plane.save.provider((input) => plane.save(input));
+  ipcBridge.plane.test.provider((input) => plane.test(input));
+  ipcBridge.plane.remove.provider(({ id }) => plane.remove(id));
+  ipcBridge.plane.sync.provider((input) => plane.sync(input?.id));
+  ipcBridge.plane.states.provider(({ id }) => plane.states(id));
+  ipcBridge.plane.setState.provider(({ id, state_id }) => plane.setState(id, state_id));
+  ipcBridge.plane.comment.provider(({ id, text }) => plane.comment(id, text));
+  plane.start();
 
   ipcBridge.todo.scanNow.provider(async () => {
     if (scanInFlight) {

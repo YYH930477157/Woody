@@ -15,7 +15,8 @@
   "source": {
     "email": "邮件",
     "agent": "Agent",
-    "manual": "手动"
+    "manual": "手动",
+    "plane": "Plane"
   },
   "group": {
     "overdue": "已逾期 · 需立即处理",
@@ -59,15 +60,13 @@
     "addStep": "添加步骤，按 Enter 保存",
     "removeStep": "删除步骤"
   },
-  "searchPlaceholder": "搜索标题、要求人、邮件…",
+  "searchPlaceholder": "搜索标题、项目、要求人…",
+  "noProject": "未归属项目",
   "dueNone": "待排期",
   "delete": "删除",
   "unblockConfirm": "已确认,开始执行",
   "markDone": "完成该待办",
   "markUndone": "恢复为未完成",
-  "senderFilter": "按要求人筛选",
-  "senderClear": "清除",
-  "senderEmpty": "暂无邮件来源待办",
   "tab": {
     "all": "全部待办",
     "focus": "今日与逾期",
@@ -77,23 +76,28 @@
   },
   "cal": {
     "today": "今天",
-    "focus": "逾期/今日",
-    "waiting": "等待中",
-    "planned": "计划",
     "prev": "上个月",
-    "next": "下个月"
+    "next": "下个月",
+    "load": "{{count}} 条待办",
+    "loadWaiting": "{{count}} 条等待确认",
+    "pastDue": "已过截止日",
+    "heatHint": "按当天截止的待办着色"
   },
   "filter": {
-    "sender": "要求人",
+    "project": "项目",
+    "clear": "清除",
+    "projectEmpty": "还没有项目。邮件扫描会自动识别，也可以在编辑待办时填写",
     "clearAll": "清除全部筛选"
   },
   "emptyFiltered": {
     "title": "当前筛选条件下没有匹配的待办",
-    "hint": "清除日期、要求人或关键词过滤,恢复全量列表"
+    "hint": "清除日期、项目或关键词过滤,恢复全量列表"
   },
   "editor": {
     "requester": "要求人",
     "requesterPlaceholder": "如:李国强(可选)",
+    "project": "项目",
+    "projectPlaceholder": "如:Virgo 06(可选)",
     "statusGroup": "状态",
     "statusActive": "进行中",
     "statusWaiting": "等待前置确认",
@@ -104,6 +108,7 @@
     "placeholder": "点击左侧待办查看详情、执行步骤与来源邮件",
     "summary": "执行目标与说明",
     "subtasks": "执行步骤",
+    "project": "项目",
     "requester": "要求人",
     "email": "来源邮件",
     "waiting": {
@@ -118,6 +123,28 @@
   },
   "nav": {
     "calendar": "日历"
+  },
+  "heatmap": {
+    "title": "热力图",
+    "matrixTitle": "项目 × 截止时间",
+    "total": "合计",
+    "allOpen": "全部未完成",
+    "less": "少",
+    "more": "多",
+    "hint": "点击格子、项目或列标题，查看对应的待办",
+    "empty": "没有未完成的待办",
+    "selectionEmpty": "这里已经没有待办了",
+    "clearSelection": "收起",
+    "cellTip": "{{name}} · {{bucket}}：{{count}} 条",
+    "bucket": {
+      "overdue": "逾期",
+      "today": "今天",
+      "tomorrow": "明天",
+      "week": "7 天内",
+      "later": "更晚",
+      "unscheduled": "待排期",
+      "waiting": "等待确认"
+    }
   },
   "row": {
     "completedAt": "{{date}} 完成"
@@ -152,5 +179,72 @@
     "notMine": "不是我的",
     "notMineTip": "移出待办，之后的扫描会参考这次判断",
     "dismissed": "已移到已过滤的邮件"
+  },
+  "plane": {
+    "sync": "Plane 同步",
+    "noActive": "没有激活的 Plane 连接，请到 设置 → Plane配置 里开启",
+    "synced": "Plane 已同步，共 {{count}} 项",
+    "syncFailed": "{{name}} 同步失败：{{reason}}",
+    "tipOk": "{{name}}：{{time}} 已同步",
+    "tipFailed": "{{name}}：{{time}} 同步失败（{{reason}}）",
+    "tipNever": "{{name}}：还没同步过",
+    "state": "Plane 状态",
+    "section": "Plane 工作项",
+    "open": "在 Plane 中打开",
+    "from": "来自 {{name}}",
+    "comment": "发表评论",
+    "commentPlaceholder": "写评论，发到 Plane 的这个工作项下",
+    "commentSent": "评论已发到 Plane",
+    "editorHint": "标题和截止日期会同步回 Plane；项目、描述等其他内容请在 Plane 里修改。",
+    "kind": {
+      "task": "任务单",
+      "defect": "缺陷单"
+    },
+    "priority": {
+      "urgent": "紧急",
+      "high": "高优先级",
+      "medium": "中优先级",
+      "low": "低优先级",
+      "none": "无优先级"
+    },
+    "errors": {
+      "INVALID_URL": "网址不对：请填 Plane 工作区的地址，如 https://plane.example.com/工作区/",
+      "NO_TOKEN": "请填写 API 令牌",
+      "AUTH": "令牌无效或已过期，请在 Plane 里重新生成",
+      "NOT_FOUND": "在 Plane 里找不到它，可能已被删除或移走",
+      "RATE_LIMIT": "Plane 访问太频繁，请稍后再试",
+      "NETWORK": "连不上 Plane，请检查网络（内网 Plane 需要连上公司网络）",
+      "HTTP": "Plane 返回了错误，请稍后再试",
+      "UNAVAILABLE": "系统钥匙串不可用，令牌无法加密保存",
+      "NOT_CONFIGURED": "这个 Plane 连接还没配置好",
+      "generic": "Plane 操作失败"
+    }
+  },
+  "workbench": {
+    "label": "工作台",
+    "open": "打开工作台",
+    "handOff": "交给团队",
+    "handOffAgain": "再次交给团队",
+    "handOffAgainConfirm": "这个待办已经交给团队了，要再发一次吗？",
+    "handedOff": "{{time}} 已交给“{{name}}”的团队",
+    "handedOffShort": "团队处理中",
+    "handedOffToast": "已交给“{{name}}”的组长",
+    "handOffFailed": "交给团队失败，请重试",
+    "handoff": {
+      "intro": "请处理工作台“{{name}}”的这个待办：",
+      "title": "标题：{{title}}",
+      "todoId": "待办 id：{{id}}",
+      "plane": "Plane 工作项：{{identifier}}（{{kind}}） {{url}}",
+      "kind": {
+        "defect": "缺陷",
+        "task": "任务"
+      },
+      "due": "截止：{{date}}",
+      "requester": "提出人：{{name}}",
+      "notes": "摘要：{{notes}}",
+      "requirements": "需求文档：{{dir}}",
+      "steps": "请先弄清楚这个待办，需要时用 workbench_info 找到需求文档，再把工作分派给合适的成员。完成后向我汇报结论；待办由我来关闭。",
+      "stepsPlane": "请先用 plane_item（传上面的待办 id）读 Plane 上的完整描述和评论，需要时用 workbench_info 找到需求文档，再把工作分派给合适的成员。完成后向我汇报结论；待办由我来关闭。"
+    }
   }
 }

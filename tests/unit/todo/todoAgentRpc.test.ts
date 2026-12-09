@@ -1,0 +1,78 @@
+/**
+ * @license
+ * Copyright 2026 AionUi (aionui.com)
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { startTodoAgentRpc, type TodoAgentHandlers } from '@process/services/todo/agentRpc';
+
+describe('the todo MCP endpoint in the main process', () => {
+  let close: (() => Promise<void>) | undefined;
+  afterEach(async () => {
+    await close?.();
+    close = undefined;
+  });
+
+  const start = async (handlers: TodoAgentHandlers | undefined) => {
+    const rpc = await startTodoAgentRpc(() => handlers);
+    close = rpc.close;
+    const post = (body: unknown, headers: Record<string, string> = {}) =>
+      fetch(`http://127.0.0.1:${rpc.port}/todo`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${rpc.token}`, ...headers },
+        body: JSON.stringify(body),
+      });
+    return { rpc, post };
+  };
+
+  it('answers a Plane work item request with the handler text', async () => {
+    const planeItem = vi.fn(async () => ({ text: 'BC-2 · defect · 显示屏偶发花屏' }));
+    const { post } = await start({ planeItem, workbench: vi.fn() });
+    const response = await post({ action: 'plane_item', identifier: ' BC-2 ' });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ text: 'BC-2 · defect · 显示屏偶发花屏' });
+    expect(planeItem).toHaveBeenCalledWith({ identifier: 'BC-2' });
+  });
+
+  it('refuses requests without the secret, from a browser page, or of another shape', async () => {
+    const planeItem = vi.fn(async () => ({ text: 'never' }));
+    const workbench = vi.fn(async () => ({ text: 'never' }));
+    const { rpc, post } = await start({ planeItem, workbench });
+    const url = `http://127.0.0.1:${rpc.port}/todo`;
+    expect((await post({ action: 'plane_item', identifier: 'BC-2' }, { authorization: 'Bearer wrong' })).status).toBe(
+      403
+    );
+    expect((await fetch(url)).status).toBe(403);
+    expect(
+      (await post({ action: 'plane_item', identifier: 'BC-2' }, { origin: 'https://evil.example.test' })).status
+    ).toBe(403);
+    expect((await post({ action: 'todo_delete', id: 'x' })).status).toBe(400);
+    const empty = await post({ action: 'plane_item' });
+    expect(empty.status).toBe(400);
+    expect((await empty.json()).error).toContain('METER-12');
+    expect((await post({ action: 'plane_item', identifier: 'x'.repeat(10_000) })).status).toBe(400);
+    expect((await post({ action: 'workbench', name: 'x'.repeat(500) })).status).toBe(400);
+    expect((await post({ action: 'workbench', team_id: 'other' })).status).toBe(400);
+    expect(planeItem).not.toHaveBeenCalled();
+    expect(workbench).not.toHaveBeenCalled();
+  });
+
+  it('answers a workbench request with the workspace and name the todo MCP sends', async () => {
+    const workbench = vi.fn(async () => ({ text: 'Workbench: 北辰 A1' }));
+    const { post } = await start({ planeItem: vi.fn(), workbench });
+    const response = await post({ action: 'workbench', workspace: 'D:\\work\\beichen', name: ' 北辰A1 ' });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ text: 'Workbench: 北辰 A1' });
+    expect(workbench).toHaveBeenCalledWith({ workspace: 'D:\\work\\beichen', name: '北辰A1' });
+    expect((await post({ action: 'workbench' })).status).toBe(200);
+    expect(workbench).toHaveBeenLastCalledWith({});
+  });
+
+  it('says so while the todo bridge is not ready yet', async () => {
+    const { post } = await start(undefined);
+    const response = await post({ action: 'plane_item', todo_id: 'todo_2' });
+    expect(response.status).toBe(503);
+    expect((await response.json()).error).toContain('starting');
+  });
+});

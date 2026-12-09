@@ -18,6 +18,12 @@ import { bridge } from '@/common/platform/bridge';
 import type * as GitStorage from '@/common/types/sourceControl/storageTypes';
 import { replyProvider } from '@/common/platform/replyProvider';
 import type {
+  WorkbenchDocumentList,
+  WorkbenchFolder,
+  WorkbenchSaveParams,
+  WorkbenchSettings,
+} from '@/common/types/todo/workbench';
+import type {
   GitOperationOutcome,
   GitOperationProgress,
   GitOperationRequest,
@@ -60,6 +66,14 @@ import type {
   TodoSkippedEmail,
   TodoStatusInfo,
 } from '../types/todo/todoTypes';
+import type {
+  PlaneConfigView,
+  PlaneSaveInput,
+  PlaneSaveResult,
+  PlaneStateOption,
+  PlaneSyncResult,
+  PlaneTestResult,
+} from '../types/todo/planeTypes';
 import type {
   ICssTheme,
   IMcpServer,
@@ -1774,6 +1788,7 @@ export type ITodoCreateParams = {
   notes?: string;
   due_at?: number | null;
   requester?: string;
+  project?: string;
   status?: 'pending' | 'waiting';
   blocked_reason?: string;
   subtasks?: { id: string; text: string; done: boolean }[];
@@ -1785,6 +1800,8 @@ export type ITodoUpdateParams = {
   notes?: string;
   due_at?: number | null;
   requester?: string;
+  /** Empty string clears the project. */
+  project?: string;
   status?: 'pending' | 'waiting';
   /** null clears the blocked reason. */
   blocked_reason?: string | null;
@@ -1794,8 +1811,9 @@ export type ITodoUpdateParams = {
 export const todo = {
   list: bridge.buildProvider<ITodoItem[], void>('todo.list'),
   create: bridge.buildProvider<ITodoItem, ITodoCreateParams>('todo.create'),
-  update: bridge.buildProvider<ITodoItem | null, ITodoUpdateParams>('todo.update'),
-  setDone: bridge.buildProvider<ITodoItem | null, { id: string; done: boolean }>('todo.set-done'),
+  // Reply providers: a todo synced from Plane is changed in Plane first, and that can fail.
+  update: replyProvider<ITodoItem | null, ITodoUpdateParams>('todo.update'),
+  setDone: replyProvider<ITodoItem | null, { id: string; done: boolean }>('todo.set-done'),
   remove: bridge.buildProvider<boolean, { id: string }>('todo.remove'),
   scanNow: bridge.buildProvider<TodoScanResult, void>('todo.scan-now'),
   scanSessions: bridge.buildProvider<TodoScanSession[], void>('todo.scan-sessions'),
@@ -1808,6 +1826,37 @@ export const todo = {
   restoreEmail: bridge.buildProvider<ITodoItem | null, ITodoCreateParams & { message_id: string }>(
     'todo.restore-email'
   ),
+  /** Mark a todo as handed to a workbench's code team (local only; Plane is not changed). */
+  handOff: replyProvider<ITodoItem | null, { id: string; team_id: string; team_name: string }>('todo.hand-off'),
+};
+
+/** Workbenches: per-team settings beside the team record, and the documents in their folders. */
+export const workbench = {
+  list: replyProvider<WorkbenchSettings[], void>('workbench.list'),
+  get: replyProvider<WorkbenchSettings, { team_id: string }>('workbench.get'),
+  /** `name` is the workbench's current name, kept out of its aliases. */
+  save: replyProvider<WorkbenchSettings, WorkbenchSaveParams & { name?: string }>('workbench.save'),
+  /** The documents in the requirement folder, or in the team's output folder. */
+  documents: replyProvider<WorkbenchDocumentList, { team_id: string; folder: WorkbenchFolder }>('workbench.documents'),
+};
+
+/**
+ * Plane sync (Electron-only), one or more Plane connections. Failures reject with an Error whose
+ * message names a PlaneErrorCode as PLANE_<CODE>. Tokens are sent in, never read back.
+ */
+export const plane = {
+  config: replyProvider<PlaneConfigView, void>('plane.config'),
+  save: replyProvider<PlaneSaveResult, PlaneSaveInput>('plane.save'),
+  /** Check an address and token without saving; an omitted token uses the saved one of `id`. */
+  test: replyProvider<PlaneTestResult, { id?: string; url: string; token?: string }>('plane.test'),
+  /** Delete a connection with its token and the todos synced from it. */
+  remove: replyProvider<PlaneConfigView, { id: string }>('plane.remove'),
+  /** Sync one connection, or every active one when `id` is omitted. */
+  sync: replyProvider<PlaneSyncResult, { id?: string }>('plane.sync'),
+  /** States of the project a synced todo belongs to. */
+  states: replyProvider<PlaneStateOption[], { id: string }>('plane.states'),
+  setState: replyProvider<ITodoItem | null, { id: string; state_id: string }>('plane.set-state'),
+  comment: replyProvider<boolean, { id: string; text: string }>('plane.comment'),
 };
 
 export const gitStorage = {
