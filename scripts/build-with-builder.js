@@ -837,6 +837,15 @@ try {
     repo: resolveAioncoreRepo(projectRoot),
   });
 
+  // The office skills need officecli on computers that cannot download it: ship the pinned,
+  // verified build inside the backend bundle prepared above. A failure stops packaging.
+  if (process.platform === 'win32') {
+    execSync('node scripts/bundled-mcp/prepareOfficeCli.js', {
+      stdio: 'inherit',
+      env: { ...process.env, AIONUI_BACKEND_ARCH: targetArch },
+    });
+  }
+
   // 6. Prepare hub resources (index.json + extension zips for offline fallback)
   execSync('node scripts/prepareHubResources.js', { stdio: 'inherit', env: process.env });
 
