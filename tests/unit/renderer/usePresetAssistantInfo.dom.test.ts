@@ -176,6 +176,34 @@ describe('usePresetAssistantInfo', () => {
     });
   });
 
+  it('names a conversation assistant snapshot in the active language when the catalog knows it', () => {
+    currentLanguage = 'zh-CN';
+    const catalog = [
+      { id: 'woody-doc-specialist', name: 'Documentation Expert', name_i18n: { 'zh-CN': '文档专家' } },
+      { id: 'assistant-social', name: 'Social Job Publisher', name_i18n: {} },
+    ];
+    useSWRMock.mockImplementation((key: unknown) => {
+      if (key === 'assistants.list') return { data: catalog, isLoading: false };
+      if (key === 'extensions.acpAdapters') return { data: [], isLoading: false };
+      return { data: undefined, isLoading: false };
+    });
+    const withSnapshot = (id: string, name: string) =>
+      ({
+        ...makeConversation({ assistant_id: id, backend: 'aionrs' }),
+        assistant: { id, source: 'builtin', name, avatar: '📝', backend: 'aionrs' },
+      }) as TChatConversation;
+
+    const builtin = renderHook(() =>
+      usePresetAssistantInfo(withSnapshot('woody-doc-specialist', 'Documentation Expert'))
+    );
+    expect(builtin.result.current.info?.name).toBe('文档专家');
+    expect(builtin.result.current.info?.assistantId).toBe('woody-doc-specialist');
+
+    // No translation for the language: the snapshot's own name stays.
+    const custom = renderHook(() => usePresetAssistantInfo(withSnapshot('assistant-social', 'My Publisher')));
+    expect(custom.result.current.info?.name).toBe('My Publisher');
+  });
+
   it('restores local absolute assistant snapshot avatars from the backend assistant catalog', () => {
     useSWRMock.mockImplementation((key: unknown) => {
       if (key === 'assistants.list') {

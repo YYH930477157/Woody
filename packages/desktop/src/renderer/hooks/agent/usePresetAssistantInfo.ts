@@ -229,12 +229,21 @@ function buildPresetInfoFromAssistant(assistant: Assistant, locale: string): Pre
   };
 }
 
+/**
+ * Build assistant info from a conversation's assistant snapshot. The snapshot
+ * stores one name; a catalog entry with the same id supplies the name in the
+ * active language (built-in assistants keep their English name in snapshots).
+ */
 function buildPresetInfoFromConversationAssistant(
-  assistant: NonNullable<TChatConversation['assistant']>
+  assistant: NonNullable<TChatConversation['assistant']>,
+  locale: string,
+  assistants?: Assistant[] | null
 ): PresetAssistantInfo {
   const normalized = normalizeAvatar(assistant.avatar);
+  const names = assistants?.find((candidate) => candidate.id === assistant.id)?.name_i18n;
+  const localized = names?.[resolveLocaleKey(locale)] || names?.[locale];
   return {
-    name: resolveAgentDisplayName(assistant.name),
+    name: resolveAgentDisplayName(localized || assistant.name),
     logo: normalized.logo,
     isEmoji: normalized.isEmoji,
     isFallback: normalized.isFallback,
@@ -323,7 +332,7 @@ export function usePresetAssistantInfo(conversation: TChatConversation | undefin
       }
 
       return {
-        info: buildPresetInfoFromConversationAssistant(conversation.assistant),
+        info: buildPresetInfoFromConversationAssistant(conversation.assistant, locale, assistantsList),
         isLoading: false,
       };
     }
