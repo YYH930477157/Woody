@@ -541,6 +541,22 @@ describe('CMake build panel', () => {
     expect(mocks.save.mock.calls[0][0].config.tools.cmake).toBe('D:/tools/cmake.exe');
     expect(mocks.save.mock.invocationCallOrder[0]).toBeLessThan(mocks.start.mock.invocationCallOrder[0]);
   });
+  it('shows automatic parallel jobs with the CPU thread count and lets the user choose a number', async () => {
+    mocks.inspect.mockResolvedValue({ ...project, cpuThreads: 12, config: { ...project.config, jobs: 0 } });
+    render(<CmakePanel projectPath={project.projectPath} />);
+    expect(await screen.findByText('tools.cmake.jobsAutoValue')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('tools.cmake.settings'));
+    const jobs = screen.getByRole('spinbutton', { name: 'tools.cmake.jobs' });
+    expect(jobs).toBeDisabled();
+    expect(jobs).toHaveValue('12');
+    const auto = screen.getByRole('checkbox', { name: 'tools.cmake.jobsAuto' });
+    expect(auto).toBeChecked();
+    fireEvent.click(auto);
+    expect(jobs).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'tools.cmake.save' }));
+    await waitFor(() => expect(mocks.save).toHaveBeenCalled());
+    expect(mocks.save.mock.calls[0][0].config.jobs).toBe(12);
+  });
   it('shows project discovery errors without enabling build commands', async () => {
     mocks.discover.mockRejectedValueOnce(new Error('cmake.projectMissing'));
     render(<CmakePanel projectPath={project.projectPath} />);

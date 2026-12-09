@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CmakeService } from '../../../packages/desktop/src/process/services/cmake/cmakeService';
-import { defaultConfiguration } from '../../../packages/desktop/src/process/services/cmake/configuration';
+import { cpuThreads, defaultConfiguration } from '../../../packages/desktop/src/process/services/cmake/configuration';
 import { storeConfiguration } from '../../../packages/desktop/src/process/services/cmake/workspace';
 import type { ProcessRequest, ProcessRunner } from '../../../packages/desktop/src/process/services/cmake/processRunner';
 import type { CmakeJobRead } from '../../../packages/desktop/src/common/types/cmake';
@@ -415,7 +415,7 @@ describe('CMake workbench service', () => {
     const configure = calls.find((call) => call.args.includes('-G'))!;
     expect(configure.args).toContain('-DCMAKE_C_FLAGS=-m32 -Wall');
     expect(configure.cwd).toBe(job.buildDirectory);
-    expect(calls.some((call) => call.args.join(' ') === '--build . -- -j2')).toBe(true);
+    expect(calls.some((call) => call.args.join(' ') === `--build . -- -j${cpuThreads()}`)).toBe(true);
   });
   it('rejects concurrent operations and releases its project lock after child exit', async () => {
     let release: (() => void) | undefined;
@@ -622,5 +622,153 @@ describe('CMake workbench service', () => {
     const job = await instance.start(project, 'check');
     await expect(instance.start(alias, 'check')).rejects.toThrow(/busy/);
     await instance.cancel(job.id);
+  });
+});
+
+describe('CMake tool check history', () => {
+  const historyFile = () => path.join(project, '.woody', 'cmake', 'history.json');
+  const recording = async (): Promise<{ instance: CmakeService; calls: ProcessRequest[] }> => {
+    const calls: ProcessRequest[] = [];
+    const instance = await service(async (request) => {
+      calls.push(request);
+      return normalRunner(request);
+    });
+    return { instance, calls };
+  };
+  const run = async (instance: CmakeService, action: 'build' | 'configure'): Promise<CmakeJobRead> => {
+    const read = await finish(instance, (await instance.start(project, action)).id);
+    expect(read.job.status).toBe('succeeded');
+    return read;
+  };
+  const checked = (calls: ProcessRequest[]) => ({
+    versions: calls.filter((call) => call.args.includes('--version')).length,
+    probes: calls
+      .filter((call) => call.args.includes('-o'))
+      .map((call) => path.extname(call.args[call.args.indexOf('-o') - 1])),
+    configured: calls.some((call) => call.args.includes('-G')),
+    built: calls.some((call) => call.args[0] === '--build'),
+  });
+
+  it('checks the tools once, then builds straight away until Configure checks again', async () => {
+    const { instance, calls } = await recording();
+    await run(instance, 'build');
+    expect(checked(calls)).toEqual({ versions: 5, probes: ['.c', '.cpp'], configured: true, built: true });
+    const history = JSON.parse(await fs.readFile(historyFile(), 'utf8'));
+    expect(history.version).toBe(1);
+    expect(history.checks).toHaveLength(1);
+    expect(history.checks[0]).toMatchObject({
+      compilers: ['cCompiler', 'cxxCompiler'],
+      versions: { cmake: 'cmake version 3.5.0' },
+    });
+    expect(Object.keys(history.checks[0].versions).toSorted()).toEqual([
+      'cCompiler',
+      'cmake',
+      'ctest',
+      'cxxCompiler',
+      'make',
+    ]);
+    expect(await fs.readFile(path.join(project, '.woody', 'cmake', '.gitignore'), 'utf8')).toContain('\n*\n');
+
+    calls.length = 0;
+    const second = await run(instance, 'build');
+    expect(checked(calls)).toEqual({ versions: 0, probes: [], configured: false, built: true });
+    expect(second.output).toContain('reusing the check passed at');
+
+    calls.length = 0;
+    await run(instance, 'configure');
+    expect(checked(calls)).toEqual({ versions: 5, probes: ['.c', '.cpp'], configured: true, built: false });
+    expect(JSON.parse(await fs.readFile(historyFile(), 'utf8')).checks).toHaveLength(1);
+  });
+
+  it('checks again when a tool changes or the project starts using another compiler', async () => {
+    await fs.writeFile(path.join(project, 'CMakeLists.txt'), 'project(test LANGUAGES C)');
+    const { instance, calls } = await recording();
+    await run(instance, 'build');
+    expect(checked(calls).probes).toEqual(['.c']);
+
+    calls.length = 0;
+    await fs.writeFile(path.join(project, 'CMakeLists.txt'), 'project(test LANGUAGES C CXX)');
+    await run(instance, 'build');
+    expect(checked(calls).probes).toEqual(['.c', '.cpp']);
+
+    calls.length = 0;
+    await fs.writeFile(path.join(toolsDir, 'gcc.exe'), 'updated compiler binary');
+    await run(instance, 'build');
+    expect(checked(calls)).toMatchObject({ versions: 5, configured: true });
+    expect(JSON.parse(await fs.readFile(historyFile(), 'utf8')).checks).toHaveLength(2);
+  });
+
+  it('configures again when the build directory lost its cache but the check is still valid', async () => {
+    const { instance, calls } = await recording();
+    const first = await run(instance, 'build');
+    await fs.rm(path.join(first.job.buildDirectory, 'CMakeCache.txt'));
+    calls.length = 0;
+    await run(instance, 'build');
+    expect(checked(calls)).toEqual({ versions: 0, probes: [], configured: true, built: true });
+  });
+
+  it('checks again over an unreadable history and still builds when the result cannot be saved', async () => {
+    await fs.mkdir(path.dirname(historyFile()), { recursive: true });
+    await fs.writeFile(historyFile(), 'not json');
+    const { instance, calls } = await recording();
+    await run(instance, 'build');
+    expect(checked(calls).versions).toBe(5);
+    expect(JSON.parse(await fs.readFile(historyFile(), 'utf8')).checks).toHaveLength(1);
+
+    await fs.rm(path.join(project, '.woody'), { recursive: true });
+    await fs.writeFile(path.join(project, '.woody'), 'a file, not a folder');
+    calls.length = 0;
+    const read = await run(instance, 'build');
+    expect(checked(calls).versions).toBe(5);
+    expect(read.output).toContain('Tool check not saved to .woody/cmake/history.json');
+  });
+});
+
+describe('CMake parallel jobs', () => {
+  const settingsFile = async (): Promise<string> => {
+    const [name] = (await fs.readdir(storage)).filter((file) => file.endsWith('.json'));
+    return path.join(storage, name);
+  };
+
+  it('builds and tests with one job per CPU thread by default and with the chosen number otherwise', async () => {
+    const calls: ProcessRequest[] = [];
+    const instance = await service(async (request) => {
+      calls.push(request);
+      return normalRunner(request);
+    });
+    const inspected = await instance.inspect(project);
+    expect(inspected.config.jobs).toBe(0);
+    expect(inspected.cpuThreads).toBe(cpuThreads());
+    expect((await finish(instance, (await instance.start(project, 'build')).id)).job.status).toBe('succeeded');
+    expect(calls.at(-1)!.args).toEqual(['--build', '.', '--', `-j${cpuThreads()}`]);
+
+    await instance.save(project, { ...inspected.config, jobs: 3 });
+    calls.length = 0;
+    expect((await finish(instance, (await instance.start(project, 'build')).id)).job.status).toBe('succeeded');
+    expect(calls.at(-1)!.args).toEqual(['--build', '.', '--', '-j3']);
+    expect((await finish(instance, (await instance.start(project, 'test')).id)).job.status).toBe('succeeded');
+    expect(calls.at(-1)!.args).toEqual(['--output-on-failure', '-j', '3']);
+  });
+
+  it('reads the old default of two jobs as automatic once, and keeps a two chosen later', async () => {
+    await storeConfiguration(storage, project, { ...defaultConfiguration(), jobs: 2 });
+    const file = await settingsFile();
+    const { format: _format, ...legacy } = JSON.parse(await fs.readFile(file, 'utf8'));
+    await fs.writeFile(file, JSON.stringify(legacy));
+    const instance = await service();
+    const migrated = await instance.inspect(project);
+    expect(migrated.config.jobs).toBe(0);
+
+    await instance.save(project, { ...migrated.config, jobs: 2 });
+    expect(JSON.parse(await fs.readFile(file, 'utf8'))).toMatchObject({ jobs: 2, format: 2 });
+    expect((await (await service()).inspect(project)).config.jobs).toBe(2);
+  });
+
+  it('keeps other job counts from old settings files', async () => {
+    await storeConfiguration(storage, project, { ...defaultConfiguration(), jobs: 6 });
+    const file = await settingsFile();
+    const { format: _format, ...legacy } = JSON.parse(await fs.readFile(file, 'utf8'));
+    await fs.writeFile(file, JSON.stringify(legacy));
+    expect((await (await service()).inspect(project)).config.jobs).toBe(6);
   });
 });

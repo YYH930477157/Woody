@@ -95,6 +95,8 @@
     "autoDetect": "Auto-detect",
     "target": "Build target (optional)",
     "jobs": "Parallel jobs",
+    "jobsAuto": "Auto: one job per CPU thread ({{count}} on this computer)",
+    "jobsAutoValue": "Auto ({{count}})",
     "timeoutMinutes": "Timeout (minutes)",
     "runExecutable": "Executable relative to build directory",
     "runArguments": "Run arguments (one per line)",

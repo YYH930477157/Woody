@@ -30,6 +30,7 @@ export type CmakeToolCheck = {
 export type CmakeConfiguration = {
   tools: CmakeTools;
   selections: Record<string, string>;
+  /** Parallel build jobs; 0 means one per CPU thread of the computer that builds. */
   jobs: number;
   target: string;
   runExecutable: string;
@@ -81,6 +82,8 @@ export type CmakeProject = {
   buildDirectory: string;
   latestJob?: CmakeJob;
   invalidSelections?: string[];
+  /** CPU threads of the computer that builds: the job count when `config.jobs` is 0. */
+  cpuThreads?: number;
 };
 export type CmakeWorkspace = {
   workspacePath: string;

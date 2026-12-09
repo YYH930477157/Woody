@@ -25,6 +25,7 @@ export default function SettingsView({
   const project = state.project!;
   const value = state.draft!;
   const onChange = state.setDraft;
+  const threads = project.cpuThreads ?? 1;
   const checks = deepEqual(value.tools, project.config.tools) ? project.toolChecks : undefined;
   const rows = toolRows(value.tools, checks);
 
@@ -90,9 +91,18 @@ export default function SettingsView({
                   min={1}
                   max={32}
                   precision={0}
-                  value={value.jobs}
+                  disabled={locked || value.jobs === 0}
+                  value={value.jobs || threads}
                   onChange={(jobs) => onChange({ ...value, jobs: jobs || 1 })}
                 />
+                <Checkbox
+                  className='mt-6px'
+                  disabled={locked}
+                  checked={value.jobs === 0}
+                  onChange={(auto) => onChange({ ...value, jobs: auto ? 0 : Math.min(threads, 32) })}
+                >
+                  {t('tools.cmake.jobsAuto', { count: threads })}
+                </Checkbox>
               </Form.Item>
               <Form.Item label={t('tools.cmake.timeoutMinutes')}>
                 <InputNumber

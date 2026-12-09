@@ -216,7 +216,9 @@ export default function BuildView({
             </div>
             <div className={styles.field}>
               <span className={styles.fieldLabel}>{t('tools.cmake.jobs')}</span>
-              <span className={styles.fieldValue}>{draft.jobs}</span>
+              <span className={styles.fieldValue}>
+                {draft.jobs || t('tools.cmake.jobsAutoValue', { count: project.cpuThreads ?? 1 })}
+              </span>
             </div>
           </section>
         </aside>

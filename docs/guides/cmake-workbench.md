@@ -23,7 +23,10 @@ Settings marks unsaved edits.
 - **Settings**: tool paths with their check results, build options (target,
   parallel jobs, timeout, 32-bit verification), the program to run, and how the
   variants file is read. Save stores them; Build and the other actions also save
-  current edits first.
+  current edits first. Parallel jobs default to Auto, one job per CPU thread of
+  the computer that builds, as VS Code's CMake Tools does; clear Auto to enter a
+  number from 1 to 32. Settings saved by releases without Auto that still hold
+  the old default of 2 are read as Auto once.
 
 ## Project setup
 
@@ -76,8 +79,16 @@ and link probe as appropriate for the project. With the default 32-bit option,
 probes use `-m32` and their PE headers must be x86. The probe is never executed.
 A 64-bit GCC installation may lack the required 32-bit runtime libraries.
 
+Configure and the first Build of a configuration run the same version checks and
+link probes, then record the result in `.woody/cmake/history.json` in the
+workspace (that folder has its own `.gitignore`). A later Build with the same
+configuration hash skips the checks, and skips configuring too when its build
+directory still holds `CMakeCache.txt`; CMake reconfigures by itself when
+`CMakeLists.txt` changes. A changed tool or variant changes the hash, so the checks
+run again. Configure always checks again and refreshes the record.
+
 Configure uses the `MinGW Makefiles` generator and sets
-`CMAKE_EXPORT_COMPILE_COMMANDS=ON`. Build configures first. Outputs are isolated in
+`CMAKE_EXPORT_COMPILE_COMMANDS=ON`. Outputs are isolated in
 `build/woody/<configuration-hash>/`; selections, effective settings and toolchain
 identity affect the hash. The exact directory is shown in the panel and AI tool
 results. `compile_commands.json` remains there; point clangd at that directory.

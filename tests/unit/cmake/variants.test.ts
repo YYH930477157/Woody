@@ -258,7 +258,11 @@ describe('CMake variants and commands', () => {
     expect(configurationHash(config, resolved)).toBe(configurationHash({ ...config, jobs: 8 }, resolved));
   });
   it('validates bounded process settings', () => {
-    expect(() => normalizeConfiguration({ ...defaultConfiguration(), jobs: 0 })).toThrow();
+    expect(() => normalizeConfiguration({ ...defaultConfiguration(), jobs: -1 })).toThrow();
+    expect(() => normalizeConfiguration({ ...defaultConfiguration(), jobs: 33 })).toThrow();
+    // 0 means one job per CPU thread, the default.
+    expect(normalizeConfiguration({ ...defaultConfiguration(), jobs: 0 }).jobs).toBe(0);
+    expect(defaultConfiguration().jobs).toBe(0);
     expect(() => normalizeConfiguration({ ...defaultConfiguration(), timeoutMs: 86400001 })).toThrow();
     expect(() => normalizeConfiguration({ ...defaultConfiguration(), runArguments: ['a\0b'] })).toThrow();
   });

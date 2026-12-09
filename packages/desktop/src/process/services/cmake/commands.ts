@@ -1,4 +1,5 @@
 import type { CmakeConfiguration, CmakeTools } from '@/common/types/cmake';
+import { buildJobs } from './configuration';
 import type { ResolvedVariants } from './variants';
 
 export type CmakeCommand = { executable: string; args: string[] };
@@ -34,6 +35,6 @@ export function configureCommand(
 export function buildCommand(config: CmakeConfiguration, tools: CmakeTools): CmakeCommand {
   return {
     executable: tools.cmake,
-    args: ['--build', '.', ...(config.target ? ['--target', config.target] : []), '--', `-j${config.jobs}`],
+    args: ['--build', '.', ...(config.target ? ['--target', config.target] : []), '--', `-j${buildJobs(config.jobs)}`],
   };
 }

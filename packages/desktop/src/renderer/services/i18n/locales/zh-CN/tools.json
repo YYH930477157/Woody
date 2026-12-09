@@ -95,6 +95,8 @@
     "autoDetect": "自动检测",
     "target": "编译目标（可选）",
     "jobs": "并行任务数",
+    "jobsAuto": "自动：按 CPU 线程数（本机 {{count}} 个）",
+    "jobsAutoValue": "自动（{{count}} 个）",
     "timeoutMinutes": "超时（分钟）",
     "runExecutable": "可执行文件（相对于构建目录）",
     "runArguments": "运行参数（每行一个）",

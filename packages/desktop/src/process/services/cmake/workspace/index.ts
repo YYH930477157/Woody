@@ -256,19 +256,29 @@ export async function storeProjectWorkspace(storage: string, root: string, works
   await writeJson(`${configurationFile(storage, root)}.context`, workspace);
 }
 
+/**
+ * Settings files carry a format number. Files without one come from releases whose default was 2 parallel jobs and
+ * that had no automatic setting, so their 2 is read as automatic once; a 2 chosen and saved afterwards stays 2.
+ */
+const SETTINGS_FORMAT = 2;
+
 export async function loadConfiguration(storage: string, root: string): Promise<CmakeConfiguration> {
+  let stored: unknown;
   try {
-    return normalizeStoredConfiguration(
-      JSON.parse(await readBounded(configurationFile(storage, root))) as CmakeConfiguration
-    );
+    stored = JSON.parse(await readBounded(configurationFile(storage, root)));
   } catch (error) {
     if (missing(error)) return defaultConfiguration();
     throw error;
   }
+  if (!stored || typeof stored !== 'object' || Array.isArray(stored))
+    return normalizeStoredConfiguration(stored as CmakeConfiguration);
+  const { format, ...config } = stored as CmakeConfiguration & { format?: unknown };
+  if (format === undefined && config.jobs === 2) config.jobs = 0;
+  return normalizeStoredConfiguration(config);
 }
 
 export async function storeConfiguration(storage: string, root: string, config: CmakeConfiguration): Promise<void> {
-  await writeJson(configurationFile(storage, root), config);
+  await writeJson(configurationFile(storage, root), { ...config, format: SETTINGS_FORMAT });
 }
 
 export async function loadWorkspaceSelection(storage: string, root: string): Promise<string | undefined> {

@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import os from 'node:os';
 import path from 'node:path';
 import type { CmakeConfiguration, CmakeTools } from '@/common/types/cmake';
 import { powerShellExecutableName } from './workspace/powershell';
@@ -8,7 +9,7 @@ export function defaultConfiguration(): CmakeConfiguration {
   return {
     tools: { cmake: '', ctest: '', cCompiler: '', cxxCompiler: '', make: '' },
     selections: {},
-    jobs: 2,
+    jobs: 0,
     target: '',
     runExecutable: '',
     runArguments: [],
@@ -17,6 +18,16 @@ export function defaultConfiguration(): CmakeConfiguration {
     gdbPath: '',
     read: { mode: 'auto', encoding: 'auto', powershellPath: '' },
   };
+}
+
+/** Logical processors of this computer, as VS Code's CMake Tools counts them for its default job count. */
+export function cpuThreads(): number {
+  return Math.max(1, os.availableParallelism?.() ?? os.cpus().length);
+}
+
+/** The job count to pass to make and CTest: the saved number, or one per CPU thread when it is 0. */
+export function buildJobs(jobs: number): number {
+  return jobs > 0 ? jobs : cpuThreads();
 }
 
 /** Older releases accepted any absolute .exe; the reader may only start pwsh. */
@@ -48,8 +59,8 @@ export function normalizeConfiguration(input: CmakeConfiguration): CmakeConfigur
   )
     throw new Error('cmake.invalidConfiguration: invalid path or target');
   if (config.target.startsWith('-')) throw new Error('cmake.invalidConfiguration: target cannot start with dash');
-  if (!Number.isInteger(config.jobs) || config.jobs < 1 || config.jobs > 32)
-    throw new Error('cmake.invalidConfiguration: jobs must be 1..32');
+  if (!Number.isInteger(config.jobs) || config.jobs < 0 || config.jobs > 32)
+    throw new Error('cmake.invalidConfiguration: jobs must be 0 (automatic) or 1..32');
   if (!Number.isInteger(config.timeoutMs) || config.timeoutMs < 1000 || config.timeoutMs > 86400000)
     throw new Error('cmake.invalidConfiguration: timeout must be 1000..86400000ms');
   if (

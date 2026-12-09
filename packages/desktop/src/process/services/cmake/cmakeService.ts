@@ -12,7 +12,7 @@ import type {
   CmakeWorkspace,
 } from '@/common/types/cmake';
 import { deepEqual } from '@/common/utils/deepEqual';
-import { childEnvironment, configurationHash, normalizeConfiguration } from './configuration';
+import { buildJobs, childEnvironment, configurationHash, cpuThreads, normalizeConfiguration } from './configuration';
 import { buildCommand, configureCommand, type CmakeCommand } from './commands';
 import { runProcess, type ProcessRunner } from './processRunner';
 import { resolveVariants, type ResolvedVariants } from './variants';
@@ -37,6 +37,13 @@ import {
   ConfigurationReader,
   isInside,
 } from './workspace';
+import {
+  CHECK_HISTORY_FILE,
+  findToolCheck,
+  recordToolCheck,
+  type CheckedCompiler,
+  type ToolCheckRecord,
+} from './workspace/checkHistory';
 
 type Dependencies = {
   runner?: ProcessRunner;
@@ -52,6 +59,29 @@ type JobState = {
   completion: Promise<void>;
 };
 type ProjectState = { project: CmakeProject; variants: ResolvedVariants; tools: CmakeTools; hash: string };
+
+/** The first non-empty line of a tool's `--version` output, bounded for the check history. */
+function firstLine(text: string): string {
+  return (
+    text
+      .split(/[\r\n]/)
+      .find((line) => line.trim())
+      ?.trim()
+      .slice(0, 240) ?? ''
+  );
+}
+
+/** True when the build directory was configured for this hash and still holds its CMake cache. */
+async function configuredFor(build: string, hash: string): Promise<boolean> {
+  try {
+    return (
+      JSON.parse(await readBounded(path.join(build, '.woody-configured.json'))).hash === hash &&
+      (await fs.stat(path.join(build, 'CMakeCache.txt'))).isFile()
+    );
+  } catch {
+    return false;
+  }
+}
 
 /** Shared desktop/agent CMake operations with one active operation per canonical project. */
 export class CmakeService {
@@ -134,6 +164,7 @@ export class CmakeService {
             ])
           ),
           buildDirectory: '',
+          cpuThreads: cpuThreads(),
           ...(last ? { latestJob: structuredClone(last) } : {}),
         },
         variants: { selection: {}, settings: {}, env: {} },
@@ -165,6 +196,7 @@ export class CmakeService {
         dimensions,
         selection: variants.selection,
         buildDirectory: build,
+        cpuThreads: cpuThreads(),
         ...(last ? { latestJob: structuredClone(last) } : {}),
         ...(invalidSelections.length ? { invalidSelections } : {}),
       },
@@ -297,15 +329,7 @@ export class CmakeService {
     try {
       const { project, tools, variants, hash } = await this.project(root);
       const { config, buildDirectory: build } = project;
-      try {
-        if (
-          JSON.parse(await readBounded(path.join(build, '.woody-configured.json'))).hash !== hash ||
-          !(await fs.stat(path.join(build, 'CMakeCache.txt'))).isFile()
-        )
-          throw new Error('missing');
-      } catch {
-        throw new Error('cmake.notConfigured');
-      }
+      if (!(await configuredFor(build, hash))) throw new Error('cmake.notConfigured');
       const executable = await validateExecutable(build, config.runExecutable, config.require32Bit);
       const env = childEnvironment(
         this.env,
@@ -543,18 +567,13 @@ export class CmakeService {
     assertActive();
     const marker = path.join(project.buildDirectory, '.woody-configured.json');
     if (['test', 'run'].includes(state.job.action)) {
-      try {
-        if (JSON.parse(await readBounded(marker)).hash !== hash) throw new Error('mismatch');
-        if (!(await fs.stat(path.join(project.buildDirectory, 'CMakeCache.txt'))).isFile()) throw new Error('missing');
-      } catch {
-        throw new Error('cmake.notConfigured');
-      }
+      if (!(await configuredFor(project.buildDirectory, hash))) throw new Error('cmake.notConfigured');
       if (state.job.action === 'test') {
         await requireTools(tools, ['ctest']);
         const list = await invoke({ executable: tools.ctest, args: ['-N'] });
         const count = /Total Tests:\s*(\d+)/i.exec(list);
         if (!count || Number(count[1]) === 0) throw new Error('cmake.noTests');
-        await invoke({ executable: tools.ctest, args: ['--output-on-failure', '-j', String(config.jobs)] });
+        await invoke({ executable: tools.ctest, args: ['--output-on-failure', '-j', String(buildJobs(config.jobs))] });
       } else {
         const executable = await validateExecutable(project.buildDirectory, config.runExecutable, config.require32Bit);
         await invoke({ executable, args: config.runArguments });
@@ -569,50 +588,71 @@ export class CmakeService {
       const explicitLanguage = declaration.some((token) => ['C', 'CXX', 'NONE'].includes(token));
       const c = !explicitLanguage || declaration.includes('C');
       const cxx = !explicitLanguage || declaration.includes('CXX');
-      await requireTools(tools, [
-        'cmake',
-        'ctest',
-        'make',
+      const compilers: CheckedCompiler[] = [
         ...(c ? ['cCompiler' as const] : []),
         ...(cxx ? ['cxxCompiler' as const] : []),
-      ]);
-      const version = await invoke({ executable: tools.cmake, args: ['--version'] });
-      const match = /cmake version\s+(\d+)\.(\d+)/i.exec(version);
-      if (!match || Number(match[1]) < 3 || (Number(match[1]) === 3 && Number(match[2]) < 5))
-        throw new Error('cmake.version: CMake >= 3.5 required');
-      for (const name of [
-        'ctest',
-        'make',
-        ...(c ? ['cCompiler'] : []),
-        ...(cxx ? ['cxxCompiler'] : []),
-      ] as (keyof CmakeTools)[])
-        await invoke({ executable: tools[name], args: ['--version'] });
-      const probe = path.join(project.buildDirectory, `.woody-probe-${state.job.id}`);
-      await fs.mkdir(probe);
-      try {
-        for (const [compiler, extension] of [
-          [tools.cCompiler, 'c'],
-          [tools.cxxCompiler, 'cpp'],
-        ]) {
-          if ((extension === 'c' && !c) || (extension === 'cpp' && !cxx)) continue;
-          assertActive();
-          const source = path.join(probe, `probe.${extension}`);
-          const output = path.join(probe, `${extension}.exe`);
-          await fs.writeFile(source, 'int main(void) { return 0; }\n');
-          await invoke({
-            executable: compiler,
-            args: [...(config.require32Bit ? ['-m32'] : []), source, '-o', output],
-          });
-          await verifyArchitecture(output, config.require32Bit);
-          this.append(state, `\n${extension}: ${config.require32Bit ? 'Win32 -m32' : 'Windows'} link probe passed\n`);
+      ];
+      await requireTools(tools, ['cmake', 'ctest', 'make', ...compilers]);
+      const checkTools = async (): Promise<ToolCheckRecord['versions']> => {
+        const version = await invoke({ executable: tools.cmake, args: ['--version'] });
+        const match = /cmake version\s+(\d+)\.(\d+)/i.exec(version);
+        if (!match || Number(match[1]) < 3 || (Number(match[1]) === 3 && Number(match[2]) < 5))
+          throw new Error('cmake.version: CMake >= 3.5 required');
+        const versions: ToolCheckRecord['versions'] = { cmake: firstLine(version) };
+        for (const name of ['ctest', 'make', ...compilers] as (keyof CmakeTools)[])
+          versions[name] = firstLine(await invoke({ executable: tools[name], args: ['--version'] }));
+        const probe = path.join(project.buildDirectory, `.woody-probe-${state.job.id}`);
+        await fs.mkdir(probe);
+        try {
+          for (const [compiler, extension] of [
+            [tools.cCompiler, 'c'],
+            [tools.cxxCompiler, 'cpp'],
+          ]) {
+            if ((extension === 'c' && !c) || (extension === 'cpp' && !cxx)) continue;
+            assertActive();
+            const source = path.join(probe, `probe.${extension}`);
+            const output = path.join(probe, `${extension}.exe`);
+            await fs.writeFile(source, 'int main(void) { return 0; }\n');
+            await invoke({
+              executable: compiler,
+              args: [...(config.require32Bit ? ['-m32'] : []), source, '-o', output],
+            });
+            await verifyArchitecture(output, config.require32Bit);
+            this.append(state, `\n${extension}: ${config.require32Bit ? 'Win32 -m32' : 'Windows'} link probe passed\n`);
+          }
+        } finally {
+          await fs.rm(probe, { recursive: true, force: true });
         }
-      } finally {
-        await fs.rm(probe, { recursive: true, force: true });
+        return versions;
+      };
+      // Build reuses a check that passed for the same hash; Configure always checks again and refreshes the record.
+      const build = state.job.action === 'build';
+      const workspace = project.workspacePath || project.projectPath;
+      const earlier = build ? await findToolCheck(workspace, hash) : undefined;
+      if (earlier && compilers.every((name) => earlier.compilers.includes(name)))
+        this.append(
+          state,
+          `\nTools: reusing the check passed at ${new Date(earlier.checkedAt).toLocaleString()} (${CHECK_HISTORY_FILE}); Configure checks again.\n`
+        );
+      else {
+        const versions = await checkTools();
+        await recordToolCheck(workspace, { hash, checkedAt: new Date().toISOString(), compilers, versions }).catch(
+          (error: unknown) =>
+            this.append(
+              state,
+              `\nTool check not saved to ${CHECK_HISTORY_FILE}: ${error instanceof Error ? error.message : String(error)}\n`
+            )
+        );
       }
-      await fs.rm(marker, { force: true });
-      await invoke(configureCommand(project.projectPath, config, variants, tools));
-      await fs.writeFile(marker, JSON.stringify({ hash }));
-      if (state.job.action === 'build') await invoke(buildCommand(config, tools));
+      assertActive();
+      if (build && (await configuredFor(project.buildDirectory, hash)))
+        this.append(state, '\nAlready configured; CMake reconfigures by itself when CMakeLists.txt changes.\n');
+      else {
+        await fs.rm(marker, { force: true });
+        await invoke(configureCommand(project.projectPath, config, variants, tools));
+        await fs.writeFile(marker, JSON.stringify({ hash }));
+      }
+      if (build) await invoke(buildCommand(config, tools));
     }
     assertActive();
     state.job.status = 'succeeded';

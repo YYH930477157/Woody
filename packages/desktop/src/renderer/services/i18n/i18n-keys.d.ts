@@ -3969,6 +3969,8 @@ export type I18nKey =
   | 'tools.cmake.issueUnsupported'
   | 'tools.cmake.jobNotFound'
   | 'tools.cmake.jobs'
+  | 'tools.cmake.jobsAuto'
+  | 'tools.cmake.jobsAutoValue'
   | 'tools.cmake.lineLocation'
   | 'tools.cmake.localTools'
   | 'tools.cmake.location'
