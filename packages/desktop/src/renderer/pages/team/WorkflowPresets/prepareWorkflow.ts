@@ -1,4 +1,6 @@
 import { ipcBridge } from '@/common';
+import { mcpService } from '@/common/adapter/ipcBridge';
+import { BUILTIN_BROWSER_MCP_NAME, WEBSITE_LOGIN_SKILL_NAME } from '@/common/config/constants';
 import type { TeamAssistantInput } from '@/common/adapter/teamMapper';
 import type {
   AssistantDefaultScalar,
@@ -25,9 +27,27 @@ type RoleSettings = Pick<CreateAssistantRequest, 'enabled_skills' | 'disabled_bu
 /**
  * A role of a team made from a template: its name in the team, the rules appended to the
  * base assistant's, skills this role has on top of the base assistant's, and an optional
- * file write-scope policy enforced by AionCore `TeamWriteGuard`.
+ * file write-scope policy enforced by AionCore `TeamWriteGuard`. A `browser` role also
+ * gets the in-app browser and the website login skill, like the built-in verifier.
  */
-export type RoleSpec = { name: string; rules: string; skills?: string[]; writePolicy?: TeamMemberWritePolicy };
+export type RoleSpec = {
+  name: string;
+  rules: string;
+  skills?: string[];
+  writePolicy?: TeamMemberWritePolicy;
+  browser?: boolean;
+};
+
+/** The in-app browser's MCP row, when it is switched on; a role simply goes without it otherwise. */
+async function resolveBrowserMcpId(): Promise<string | undefined> {
+  try {
+    const servers = await mcpService.listServers.invoke();
+    return servers?.find((server) => server.name === BUILTIN_BROWSER_MCP_NAME && server.builtin && server.enabled)?.id;
+  } catch (error) {
+    console.warn('[Team] The in-app browser is unavailable for the team roles', error);
+    return undefined;
+  }
+}
 
 /** A fixed setting keeps its value; an auto one takes the last-used value, or stays auto without one. */
 function fixedScalar(setting: AssistantDefaultScalar, last: string | undefined): AssistantDefaultScalar {
@@ -94,13 +114,16 @@ export async function prepareRoles(params: {
     if (!detail?.team_selectable || !detail.engine?.agent_id) throw new Error('Assistant unavailable');
     const model = await resolveDefaultTeamAgentModel({ assistant_id: base.id, assistant_backend: base.backend });
     const settings = roleSettings(detail, model, await resolveCodebaseMemoryAccess(workspace));
+    const browserId = roles.some((role) => role.browser) ? await resolveBrowserMcpId() : undefined;
     const members: TeamAssistantInput[] = [];
     // Finish each copy before starting another so rollback sees every completed mutation.
     /* eslint-disable no-await-in-loop */
     for (const [index, role] of roles.entries()) {
-      const roleSkills = role.skills ?? [];
+      const browser = role.browser ? browserId : undefined;
+      const roleSkills = [...(role.skills ?? []), ...(browser ? [WEBSITE_LOGIN_SKILL_NAME] : [])];
       const skills = roleSkills.reduce(withItem, settings.enabled_skills ?? []);
       const disabled = (settings.disabled_builtin_skills ?? []).filter((id) => !roleSkills.includes(id));
+      const mcps = settings.defaults?.mcps;
       const assistant = await ipcBridge.assistants.create.invoke({
         name: `${teamName.trim()} · ${role.name}`,
         agent_id: detail.engine.agent_id,
@@ -109,7 +132,13 @@ export async function prepareRoles(params: {
         ...settings,
         enabled_skills: skills,
         disabled_builtin_skills: disabled,
-        defaults: { ...settings.defaults, skills: { mode: 'fixed', value: skills } },
+        defaults: {
+          ...settings.defaults,
+          skills: { mode: 'fixed', value: skills },
+          ...(browser && mcps?.mode === 'fixed'
+            ? { mcps: { mode: 'fixed', value: withItem(mcps.value, browser) } }
+            : {}),
+        },
       });
       if (!assistant?.id) throw new Error('Assistant creation failed');
       createdIds.push(assistant.id);
@@ -150,6 +179,8 @@ export async function prepareWorkflow(params: {
     roles: WORKFLOW_PRESETS[preset].map((role) => ({
       name: labels[role],
       rules: buildWorkflowRules(preset, role, labels),
+      // The testing stage verifies the work, also in the in-app browser.
+      browser: role === 'testing',
     })),
   });
 }

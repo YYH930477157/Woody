@@ -26,6 +26,15 @@ describe('module expert team roles', () => {
     expect(buildExpertTeamRoles(plan).map((role) => role.name)).toEqual(['总管', 'Sensor 专家', 'UI 专家', '验证员']);
   });
 
+  it('gives only the verifier the in-app browser, to look without changing anything', () => {
+    const roles = buildExpertTeamRoles(plan);
+    expect(roles.filter((role) => role.browser).map((role) => role.name)).toEqual(['验证员']);
+    const verifier = roles.at(-1)!;
+    expect(verifier.rules).toContain('check it in the in-app browser');
+    expect(verifier.rules).toContain('woody-website-login');
+    expect(verifier.rules).toContain('do not submit forms or change data there');
+  });
+
   it('gives the dispatcher the routing table, the confirmation step and the dispatch order', () => {
     const [dispatcher] = buildExpertTeamRoles(plan);
     expect(dispatcher.rules).toContain('Woody module expert team contract (v1)');

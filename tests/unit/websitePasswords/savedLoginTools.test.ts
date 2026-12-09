@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi, type Mock } from 'vitest';
 
 vi.mock('electron', () => ({ webContents: { fromId: vi.fn() } }));
 
@@ -6,15 +6,24 @@ import { startCdpBridge, type CdpBridgeHandle } from '@process/resources/builtin
 import {
   createSavedLoginProxy,
   describeSavedLogin,
+  describeSavedSites,
+  MAX_AGENT_SITES,
   requestSavedLogin,
   SAVED_LOGIN_TOOLS,
+  sitesForAgent,
 } from '@process/resources/builtinMcp/savedLoginTools';
+import type { WebsiteAccount } from '@/common/types/websitePasswords';
 
 const site = 'https://login.test';
+type Call = Parameters<typeof createSavedLoginProxy>[0]['call'];
 
 describe('saved-login tools in the browser MCP stream', () => {
   const setup = (
-    call = vi.fn(async () => ({ site, account: 'saved' as const, result: 'password-submitted' as const }))
+    call: Mock<Call> = vi.fn<Call>(async () => ({
+      site,
+      account: 'saved' as const,
+      result: 'password-submitted' as const,
+    }))
   ) => {
     const toClient = vi.fn();
     const toServer = vi.fn();
@@ -65,8 +74,25 @@ describe('saved-login tools in the browser MCP stream', () => {
     expect(reply.result.content[0].text).toContain('submitted the login form');
   });
 
+  it('lists the saved sites through the same call', async () => {
+    const { proxy, call, toClient, toServer } = setup(
+      vi.fn<Call>(async () => ({
+        account: 'saved' as const,
+        sites: [{ name: '项目任务平台', address: 'https://tasks.example.test' }],
+      }))
+    );
+    proxy.fromClient('{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"list_saved_sites"}}');
+    await vi.waitFor(() => expect(toClient).toHaveBeenCalledOnce());
+    expect(call).toHaveBeenCalledWith('sites');
+    expect(toServer).not.toHaveBeenCalled();
+    const text = (JSON.parse(toClient.mock.calls[0][0]) as { result: { content: { text: string }[] } }).result
+      .content[0].text;
+    expect(text).toContain('- 项目任务平台 — https://tasks.example.test');
+    expect(text).toContain('navigate_page');
+  });
+
   it('reports an unreachable Woody as a tool error', async () => {
-    const { proxy, toClient } = setup(vi.fn(async () => Promise.reject(new Error('offline'))));
+    const { proxy, toClient } = setup(vi.fn<Call>(async () => Promise.reject(new Error('offline'))));
     proxy.fromClient('{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"saved_login_status"}}');
     await vi.waitFor(() => expect(toClient).toHaveBeenCalledOnce());
     expect(JSON.parse(toClient.mock.calls[0][0])).toMatchObject({ id: 5, result: { isError: true } });
@@ -81,6 +107,57 @@ describe('saved-login tools in the browser MCP stream', () => {
     ).toContain('captcha');
     expect(describeSavedLogin('status', { site, account: 'saved' })).toContain('call login_with_saved_account');
     expect(describeSavedLogin('login', { site, account: 'saved', result: 'username-submitted' })).toContain('username');
+  });
+
+  it('groups accounts by site and never shows a username, even inside an imported name', () => {
+    const account = (overrides: Partial<WebsiteAccount>): WebsiteAccount => ({
+      id: overrides.username ?? 'a',
+      name: '',
+      origin: 'https://oa.example.test',
+      username: 'zhang.san',
+      isDefault: false,
+      ...overrides,
+    });
+    const result = sitesForAgent({
+      available: true,
+      enabled: true,
+      accounts: [
+        account({ name: 'OA 办公', username: 'zhang.san' }),
+        account({ name: 'OA 办公', username: 'li.si' }),
+        account({ name: 'tasks.example.test (Zhang.San)', origin: 'https://tasks.example.test' }),
+        account({ name: '', origin: 'http://10.0.0.8:8080', username: 'tester' }),
+      ],
+    });
+    expect(result).toEqual({
+      account: 'saved',
+      sites: [
+        { name: '10.0.0.8', address: 'http://10.0.0.8:8080' },
+        { name: 'OA 办公', address: 'https://oa.example.test' },
+        { name: 'tasks.example.test', address: 'https://tasks.example.test' },
+      ],
+    });
+    expect(JSON.stringify(result)).not.toMatch(/zhang|li\.si|tester/i);
+    expect(sitesForAgent({ available: false, enabled: false, accounts: [] })).toEqual({
+      account: 'unavailable',
+      sites: [],
+    });
+    expect(sitesForAgent({ available: true, enabled: true, accounts: [] }).account).toBe('none');
+    expect(sitesForAgent({ available: true, enabled: false, accounts: [account({})] }).account).toBe('disabled');
+  });
+
+  it('tells the agent how to use the saved sites', () => {
+    const sites = [{ name: 'OA', address: 'https://oa.example.test' }];
+    expect(describeSavedSites({ account: 'saved', sites })).toContain('login_with_saved_account');
+    expect(describeSavedSites({ account: 'disabled', sites })).toContain('ask the user to sign in');
+    expect(describeSavedSites({ account: 'none', sites: [] })).toContain('Settings → Website accounts');
+    expect(describeSavedSites({ account: 'unavailable', sites: [] })).toContain('locked');
+    const many = Array.from({ length: MAX_AGENT_SITES + 3 }, (_, index) => ({
+      name: `site ${index}`,
+      address: `https://s${index}.example.test`,
+    }));
+    const text = describeSavedSites({ account: 'saved', sites: many });
+    expect(text).toContain('(3 more not shown)');
+    expect(text.split('\n').filter((line) => line.startsWith('- '))).toHaveLength(MAX_AGENT_SITES);
   });
 
   it('asks the bridge with the token in a header', async () => {
@@ -118,6 +195,7 @@ describe('saved-login route on the CDP bridge', () => {
     const response = await post({ action: 'status' });
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ site, account: 'saved', action: 'status' });
+    expect(await (await post({ action: 'sites' })).json()).toMatchObject({ action: 'sites' });
   });
 
   it('is absent when no handler was given', async () => {

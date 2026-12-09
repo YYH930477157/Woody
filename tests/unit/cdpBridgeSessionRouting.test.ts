@@ -41,7 +41,34 @@
  * misses this easily: the success and catch paths were both correct.
  */
 
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import WebSocket from 'ws';
+
+const browserPartition = vi.hoisted(() => ({ partition: 'browser' }));
+const fakeWebview = vi.hoisted(() => ({
+  id: 7,
+  session: browserPartition,
+  isDestroyed: () => false,
+  getType: () => 'webview',
+  getTitle: () => 'Example',
+  getURL: () => 'https://example.com/',
+  once: () => undefined,
+  removeListener: () => undefined,
+  debugger: {
+    isAttached: () => true,
+    attach: () => undefined,
+    detach: () => undefined,
+    on: () => undefined,
+    removeListener: () => undefined,
+    sendCommand: async () => ({}),
+  },
+}));
+vi.mock('electron', () => ({
+  webContents: { fromId: (id: number) => (id === fakeWebview.id ? fakeWebview : undefined) },
+  session: { fromPartition: () => browserPartition },
+}));
+
+import { startCdpBridge, type CdpBridgeHandle } from '@process/resources/builtinMcp/cdpBridge';
 import {
   SINGLE_SESSION_ID,
   SINGLE_TARGET_ID,
@@ -225,5 +252,40 @@ describe('cdpBridge reply shape — sessionId must be echoed', () => {
      */
     const reply = buildErrorReply(1, 'nope', undefined);
     expect('sessionId' in reply).toBe(false);
+  });
+});
+
+describe('cdpBridge event order — as real Chrome sends it', () => {
+  let bridge: CdpBridgeHandle | undefined;
+  afterEach(async () => {
+    await bridge?.close();
+    bridge = undefined;
+  });
+
+  it('announces the page before answering setDiscoverTargets and setAutoAttach', async () => {
+    /**
+     * puppeteer finishes connecting when setAutoAttach answers and keeps only the pages
+     * announced by then; chrome-devtools-mcp then snapshots that list once. A page announced
+     * after the reply left the agent with "No page selected" on every browser tool.
+     */
+    bridge = await startCdpBridge({ attachWaitTimeoutMs: 50 });
+    expect(bridge.attach(fakeWebview.id)).toEqual({ ok: true });
+    const socket = new WebSocket(`ws://127.0.0.1:${bridge.port}/aionui-cdp?token=${bridge.token}`);
+    const received: { id?: number; method?: string }[] = [];
+    socket.on('message', (data) => received.push(JSON.parse(String(data)) as { id?: number; method?: string }));
+    await new Promise((resolve) => socket.once('open', resolve));
+    socket.send(JSON.stringify({ id: 1, method: 'Target.setDiscoverTargets', params: { discover: true } }));
+    socket.send(JSON.stringify({ id: 2, method: 'Target.setAutoAttach', params: { autoAttach: true, flatten: true } }));
+    socket.send(JSON.stringify({ id: 3, method: 'Target.attachToTarget', params: { targetId: SINGLE_TARGET_ID } }));
+    await vi.waitFor(() => expect(received.some((message) => message.id === 3)).toBe(true));
+    socket.close();
+    expect(received.map((message) => message.method ?? `reply ${message.id}`)).toEqual([
+      'Target.targetCreated',
+      'reply 1',
+      'Target.attachedToTarget',
+      'reply 2',
+      // Already announced on this connection: the reply alone, so puppeteer keeps its session.
+      'reply 3',
+    ]);
   });
 });

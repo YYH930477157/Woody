@@ -2,18 +2,32 @@
  * Saved-login tools for the in-app browser MCP.
  *
  * The browser launcher sits between the MCP client and chrome-devtools-mcp. This module
- * adds two tools to that conversation: it appends them to the server's tool list and
+ * adds three tools to that conversation: it appends them to the server's tool list and
  * answers their calls itself, through Woody's CDP bridge. Every other message passes
- * through unchanged. The agent learns whether a site has a saved account and how a
- * login went; it never receives a username or password.
+ * through unchanged. The agent learns which sites have a saved account, whether the open
+ * page has one and how a login went; it never receives a username or password.
  */
 
-import type { SavedLoginPageStatus } from '@/common/types/websitePasswords';
+import type {
+  SavedLoginAction,
+  SavedLoginPageStatus,
+  SavedSitesForAgent,
+  WebsitePasswordStatus,
+} from '@/common/types/websitePasswords';
 
 /** Woody's own route on the CDP bridge; not part of CDP. */
 export const SAVED_LOGIN_PATH = '/woody/saved-login';
 
+/** Enough for any real list; a longer one is cut and says so. */
+export const MAX_AGENT_SITES = 200;
+
 export const SAVED_LOGIN_TOOLS = [
+  {
+    name: 'list_saved_sites',
+    description:
+      'List the websites the user saved an account for in Woody: a name and the address to open for each. Call it when the user names a site or system without giving its address (an intranet system, a task or ticket platform), or before opening a site that may need a sign-in; then open the matching address with navigate_page. Never returns usernames or passwords.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  },
   {
     name: 'saved_login_status',
     description:
@@ -29,10 +43,64 @@ export const SAVED_LOGIN_TOOLS = [
 ] as const;
 
 type ToolName = (typeof SAVED_LOGIN_TOOLS)[number]['name'];
-const ACTIONS: Record<ToolName, 'status' | 'login'> = {
+const ACTIONS: Record<ToolName, SavedLoginAction> = {
+  list_saved_sites: 'sites',
   saved_login_status: 'status',
   login_with_saved_account: 'login',
 };
+
+/**
+ * The saved sites as the agent may see them: one entry per address. An imported name can
+ * hold the username (some browsers export "site (user)"), so such a name gives way to the
+ * host name.
+ */
+export function sitesForAgent(status: WebsitePasswordStatus): SavedSitesForAgent {
+  if (!status.available) return { account: 'unavailable', sites: [] };
+  const byAddress = new Map<string, { names: string[]; usernames: string[] }>();
+  for (const account of status.accounts) {
+    const entry = byAddress.get(account.origin) ?? { names: [], usernames: [] };
+    entry.names.push(account.name.trim());
+    entry.usernames.push(account.username.trim().toLowerCase());
+    byAddress.set(account.origin, entry);
+  }
+  const sites = [...byAddress].map(([address, { names, usernames }]) => {
+    const safe = names.find(
+      (name) => name && !usernames.some((username) => username && name.toLowerCase().includes(username))
+    );
+    return { name: safe ?? hostOf(address), address };
+  });
+  sites.sort((left, right) => left.name.localeCompare(right.name) || left.address.localeCompare(right.address));
+  if (sites.length === 0) return { account: 'none', sites };
+  return { account: status.enabled ? 'saved' : 'disabled', sites };
+}
+
+const hostOf = (address: string): string => {
+  try {
+    return new URL(address).hostname;
+  } catch {
+    return address;
+  }
+};
+
+/** What the agent reads back from list_saved_sites. */
+export function describeSavedSites(result: SavedSitesForAgent): string {
+  if (result.account === 'unavailable')
+    return 'Saved accounts are locked (system encryption is unavailable or the account file is unreadable). Open the address the user gives you; they sign in themselves in the in-app browser.';
+  if (result.sites.length === 0)
+    return 'No website accounts are saved in Woody. Open the address the user gives you, or ask for it. The user can import accounts under Settings → Website accounts.';
+  const shown = result.sites.slice(0, MAX_AGENT_SITES);
+  const lines = [
+    `Websites with an account saved in Woody (${result.sites.length}), as name — address:`,
+    ...shown.map((site) => `- ${site.name} — ${site.address}`),
+  ];
+  if (result.sites.length > shown.length) lines.push(`(${result.sites.length - shown.length} more not shown)`);
+  lines.push(
+    result.account === 'disabled'
+      ? 'Automatic sign-in is turned off in Woody (Settings → Website accounts): open the matching address with navigate_page and ask the user to sign in in the in-app browser.'
+      : 'Open the matching address with navigate_page. When the page shows its login form, call login_with_saved_account; never type credentials yourself.'
+  );
+  return lines.join('\n');
+}
 
 const REASONS: Record<string, string> = {
   noLoginForm: 'no login form that Woody can fill was found on this page',
@@ -84,7 +152,7 @@ const parse = (line: string): Message | undefined => {
 
 /** Line-based proxy over the MCP stdio stream; unparseable or unrelated lines pass through. */
 export function createSavedLoginProxy(deps: {
-  call: (action: 'status' | 'login') => Promise<SavedLoginPageStatus>;
+  call: (action: SavedLoginAction) => Promise<SavedLoginPageStatus | SavedSitesForAgent>;
   toClient: (line: string) => void;
   toServer: (line: string) => void;
 }) {
@@ -104,7 +172,13 @@ export function createSavedLoginProxy(deps: {
       if (message?.method === 'tools/call' && typeof name === 'string' && name in ACTIONS) {
         const action = ACTIONS[name as ToolName];
         deps.call(action).then(
-          (status) => reply(message.id, describeSavedLogin(action, status)),
+          (result) =>
+            reply(
+              message.id,
+              action === 'sites'
+                ? describeSavedSites(result as SavedSitesForAgent)
+                : describeSavedLogin(action, result as SavedLoginPageStatus)
+            ),
           (error: unknown) =>
             reply(
               message.id,
@@ -138,9 +212,9 @@ export function createSavedLoginProxy(deps: {
 export async function requestSavedLogin(
   browserUrl: string,
   token: string,
-  action: 'status' | 'login',
+  action: SavedLoginAction,
   fetchImpl: typeof fetch = fetch
-): Promise<SavedLoginPageStatus> {
+): Promise<SavedLoginPageStatus | SavedSitesForAgent> {
   const response = await fetchImpl(new URL(SAVED_LOGIN_PATH, browserUrl), {
     method: 'POST',
     headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
@@ -148,5 +222,5 @@ export async function requestSavedLogin(
     signal: AbortSignal.timeout(20_000),
   });
   if (!response.ok) throw new Error(`the in-app browser answered ${response.status}`);
-  return (await response.json()) as SavedLoginPageStatus;
+  return (await response.json()) as SavedLoginPageStatus | SavedSitesForAgent;
 }

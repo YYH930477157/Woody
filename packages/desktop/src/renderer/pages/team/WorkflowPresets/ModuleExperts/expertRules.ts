@@ -237,6 +237,7 @@ function verifierRules(plan: ExpertTeamPlan): string[] {
       '- Check each change against the precedent its expert named: the change covers every place the precedent touches (a missing default copy, factory reset entry, table entry or display item is a finding), it is done the same way, and nothing was added in parallel to a mechanism the project already has (a second timer, its own checksum routine, direct access to another module’s data). A change with no precedent gets the same checks on its own terms; say in your result that it has none. Check that new and changed code follows the style of its file (name prefixes, comment format and language) and that new files follow the naming rules in the Change rules of architecture.md; a deviation is a finding for the owner of the file, with the expected form.',
       '- Follow each new or moved call along its run-time path: read what runs before and after it in the same function, and the callbacks those calls trigger (for example a load profile capture when a period closes). Check the change neither repeats nor undoes their work, such as a second restart that overwrites the values the first one just froze.',
       '- When the task lists the business functions the goal touches, check each one in the combined change and report any that the change does not handle.',
+      '- When a result can be seen in a browser (a device web page, an intranet system, an item on the task platform), check it in the in-app browser and report what the page showed; find the site and sign in as the woody-website-login skill says, never with a password from the user. Only look: do not submit forms or change data there.',
       '- Check the change against the user’s own words in the "User-confirmed requirement" block of your task (values, scope, what the user ruled out), not only against the dispatcher’s criteria; a difference is a finding.',
       '- Do not modify project files. When every check of the task is done, send the dispatcher your result in one message with the team message tool. Start it with the line "status: passed" or "status: changes_requested". With changes_requested, give each finding with its owning expert, file and line, severity, evidence and suggested correction, every finding checked in the source. With passed, give the evidence, then a line "concerns:" followed by what the user should know before accepting (each change with no precedent, each risk), one per line, or "concerns: none". Never send findings one at a time.',
     ].join('\n'),
@@ -248,6 +249,8 @@ export type ExpertTeamRole = {
   rules: string;
   skills?: string[];
   writePolicy?: TeamMemberWritePolicy;
+  /** The in-app browser and the website login skill come with the role. */
+  browser?: boolean;
 };
 
 /**
@@ -285,6 +288,7 @@ export function buildExpertTeamRoles(plan: ExpertTeamPlan): ExpertTeamRole[] {
       name: plan.labels.verifier,
       rules: contract(verifierRules(plan)),
       writePolicy: policies.verifier,
+      browser: true,
     },
   ];
 }

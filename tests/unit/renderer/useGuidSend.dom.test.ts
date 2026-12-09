@@ -6,9 +6,9 @@
 
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { BUILTIN_BROWSER_MCP_NAME } from '@/common/config/constants';
+import { BUILTIN_BROWSER_MCP_NAME, WEBSITE_LOGIN_SKILL_NAME } from '@/common/config/constants';
 import type { IMcpServer } from '@/common/config/storage';
-import { useGuidSend, type GuidSendDeps } from '@/renderer/pages/guid/hooks/useGuidSend';
+import { presetSkills, useGuidSend, type GuidSendDeps } from '@/renderer/pages/guid/hooks/useGuidSend';
 
 const createConversationInvokeMock = vi.fn();
 const swrMutateMock = vi.fn();
@@ -270,6 +270,8 @@ describe('useGuidSend', () => {
     const payload = createConversationInvokeMock.mock.calls[0][0];
     const sent = (payload.extra.selected_session_mcp_servers ?? []) as Array<{ id: string }>;
     expect(sent.map((server) => server.id)).not.toContain('browser-mcp');
+    // Without the browser the login skill has nothing to drive.
+    expect(payload.extra.preset_enabled_skills).toBeUndefined();
   });
 
   it('automatically sends the enabled built-in browser MCP when nothing was picked', async () => {
@@ -290,6 +292,19 @@ describe('useGuidSend', () => {
     expect(payload.extra.selected_session_mcp_servers).toEqual([
       expect.objectContaining({ id: 'browser-mcp', name: BUILTIN_BROWSER_MCP_NAME }),
     ]);
+    // The browser comes with the skill that finds the saved website accounts.
+    expect(payload.extra.preset_enabled_skills).toEqual([WEBSITE_LOGIN_SKILL_NAME]);
+  });
+
+  it('leaves the login skill out when the user switched it off', () => {
+    const browser = [{ name: BUILTIN_BROWSER_MCP_NAME }];
+    expect(presetSkills(['woody-codebase-memory'], browser, undefined)).toEqual([
+      'woody-codebase-memory',
+      WEBSITE_LOGIN_SKILL_NAME,
+    ]);
+    expect(presetSkills([], browser, [WEBSITE_LOGIN_SKILL_NAME])).toBeUndefined();
+    expect(presetSkills([WEBSITE_LOGIN_SKILL_NAME], browser, undefined)).toEqual([WEBSITE_LOGIN_SKILL_NAME]);
+    expect(presetSkills([], [{ name: 'other' }], undefined)).toBeUndefined();
   });
 
   it('does not write legacy preset_assistant_id for preset assistant sends', async () => {

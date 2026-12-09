@@ -34,6 +34,7 @@ import {
   tokensMatch,
   type CdpRequest,
 } from './cdpTargetProtocol';
+import type { SavedLoginAction } from '@/common/types/websitePasswords';
 import { SAVED_LOGIN_PATH } from './savedLoginTools';
 
 const HOST = '127.0.0.1';
@@ -42,8 +43,8 @@ const ATTACH_WAIT_TIMEOUT_MS = 10_000;
 const MAX_SAVED_LOGIN_BODY = 1024;
 
 export type CdpBridgeOptions = {
-  /** Answers the agent's saved-login tools for the attached page; never returns credentials. */
-  savedLogin?: (action: 'status' | 'login') => Promise<unknown>;
+  /** Answers the agent's saved-login tools (the saved sites, the attached page); never returns credentials. */
+  savedLogin?: (action: SavedLoginAction) => Promise<unknown>;
   requestBrowserPanelOpen?: () => void | Promise<void>;
   attachWaitTimeoutMs?: number;
 };
@@ -279,7 +280,12 @@ const handleSocketMessage = async (
   }
 
   if (decision.kind === 'reply' || decision.kind === 'reply-and-emit') {
-    ws.send(JSON.stringify({ id, result: decision.payload, sessionId }));
+    /**
+     * Events go out before the reply, as real Chrome orders them. puppeteer counts the
+     * pages it was told about by the time setAutoAttach answers and finishes connecting
+     * then; an attachedToTarget sent after the reply arrives once chrome-devtools-mcp has
+     * already taken its page snapshot, so every tool then fails with "No page selected".
+     */
     if (decision.kind === 'reply-and-emit') {
       for (const evt of decision.emit) {
         /**
@@ -326,6 +332,7 @@ const handleSocketMessage = async (
         ws.send(JSON.stringify({ method: evt.method, params: evt.params }));
       }
     }
+    ws.send(JSON.stringify({ id, result: decision.payload, sessionId }));
     return;
   }
 
@@ -376,7 +383,7 @@ const handleSavedLogin = (
     } catch {
       action = undefined;
     }
-    if (action !== 'status' && action !== 'login') {
+    if (action !== 'status' && action !== 'login' && action !== 'sites') {
       writeJson(res, { error: 'invalid action' }, 400);
       return;
     }

@@ -8,7 +8,9 @@ const mocks = vi.hoisted(() => ({
   remove: vi.fn(),
   model: vi.fn(),
   access: vi.fn(),
+  servers: vi.fn(),
 }));
+vi.mock('@/common/adapter/ipcBridge', () => ({ mcpService: { listServers: { invoke: mocks.servers } } }));
 vi.mock('@/common', () => ({
   ipcBridge: {
     assistants: { get: { invoke: mocks.get }, create: { invoke: mocks.create }, delete: { invoke: mocks.remove } },
@@ -74,6 +76,7 @@ describe('workflow role preparation', () => {
     mocks.model.mockResolvedValue('configured-provider/model');
     mocks.remove.mockResolvedValue(undefined);
     mocks.access.mockResolvedValue(undefined);
+    mocks.servers.mockResolvedValue([]);
   });
 
   it('creates six independent stages with one leader and the configured model', async () => {
@@ -208,6 +211,41 @@ describe('workflow role preparation', () => {
         },
       });
     }
+  });
+
+  it('gives the testing stage the in-app browser and the website login skill, and no other stage', async () => {
+    mocks.servers.mockResolvedValue([
+      { id: 'browser-row', name: 'aionui-browser', builtin: true, enabled: true },
+      { id: 'other-row', name: 'docs', builtin: false, enabled: true },
+    ]);
+    await prepareWorkflow(params);
+    expect(mocks.servers).toHaveBeenCalledOnce();
+    const requests = mocks.create.mock.calls.map(([request]) => request);
+    const testing = requests[WORKFLOW_ROLES.indexOf('testing')];
+    expect(testing).toMatchObject({
+      enabled_skills: ['test', 'woody-website-login'],
+      defaults: {
+        skills: { mode: 'fixed', value: ['test', 'woody-website-login'] },
+        mcps: { mode: 'fixed', value: ['woody-cmake', 'browser-row'] },
+      },
+    });
+    for (const request of requests.filter((request) => request !== testing)) {
+      expect(request.enabled_skills).not.toContain('woody-website-login');
+      expect(request.defaults.mcps).toEqual({ mode: 'fixed', value: ['woody-cmake'] });
+    }
+  });
+
+  it('leaves the browser and the skill out when the in-app browser is switched off', async () => {
+    mocks.servers.mockResolvedValue([{ id: 'browser-row', name: 'aionui-browser', builtin: true, enabled: false }]);
+    await prepareWorkflow({ ...params, preset: 'bugfix' });
+    for (const [request] of mocks.create.mock.calls) {
+      expect(request.enabled_skills).not.toContain('woody-website-login');
+      expect(request.defaults.mcps.value).not.toContain('browser-row');
+    }
+    // A review workflow has no testing stage and does not even look.
+    mocks.servers.mockClear();
+    await prepareWorkflow({ ...params, preset: 'review' });
+    expect(mocks.servers).not.toHaveBeenCalled();
   });
 
   it('creates any list of roles with the first one leading', async () => {

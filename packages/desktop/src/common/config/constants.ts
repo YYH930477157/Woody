@@ -47,6 +47,12 @@ export const BROWSER_SESSION_PARTITION = 'persist:aionui-browser';
  */
 export const BUILTIN_BROWSER_MCP_NAME = 'aionui-browser';
 
+/**
+ * The built-in skill (shipped by AionCore) that tells the agent how to find the saved
+ * website accounts and sign in with them. It goes wherever the in-app browser goes.
+ */
+export const WEBSITE_LOGIN_SKILL_NAME = 'woody-website-login';
+
 // ===== 文件处理相关常量 =====
 
 /** 临时文件时间戳分隔符 */

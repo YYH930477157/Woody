@@ -5,7 +5,7 @@
  */
 
 import { ipcBridge } from '@/common';
-import { BUILTIN_BROWSER_MCP_NAME } from '@/common/config/constants';
+import { BUILTIN_BROWSER_MCP_NAME, WEBSITE_LOGIN_SKILL_NAME } from '@/common/config/constants';
 import type { SessionFilesRef } from '@/common/adapter/ipcBridge';
 import { type ChatFileRef, chatFileRefPath } from '@/common/types/chatFile';
 import type { IMcpServer, TProviderWithModel } from '@/common/config/storage';
@@ -121,6 +121,26 @@ const appendBuiltinBrowserMcp = (servers: ReturnType<typeof toSessionMcpServer>[
   if (!browserMcp || servers.some((server) => server.id === browserMcp.id)) return servers;
 
   return [...servers, toSessionMcpServer(browserMcp)];
+};
+
+/**
+ * The skills a new chat gets on top of its assistant's: the codebase memory skill when
+ * that server is attached, and the website login skill when the in-app browser is, unless
+ * the user switched it off on the page.
+ */
+export const presetSkills = (
+  codebaseSkills: string[],
+  servers: { name: string }[],
+  excluded: string[] | undefined
+): string[] | undefined => {
+  const skills = [...codebaseSkills];
+  if (
+    servers.some((server) => server.name === BUILTIN_BROWSER_MCP_NAME) &&
+    !excluded?.includes(WEBSITE_LOGIN_SKILL_NAME) &&
+    !skills.includes(WEBSITE_LOGIN_SKILL_NAME)
+  )
+    skills.push(WEBSITE_LOGIN_SKILL_NAME);
+  return skills.length ? skills : undefined;
 };
 
 /**
@@ -293,7 +313,7 @@ export const useGuidSend = (deps: GuidSendDeps): GuidSendResult => {
             session_files: sessionFiles,
             selected_mcp_server_ids: selectedUserMcpServerIdsToSend,
             selected_session_mcp_servers: codebaseMemory.servers,
-            preset_enabled_skills: codebaseMemory.skills.length ? codebaseMemory.skills : undefined,
+            preset_enabled_skills: presetSkills(codebaseMemory.skills, codebaseMemory.servers, excludeBuiltinSkills),
           },
         });
 
@@ -350,7 +370,7 @@ export const useGuidSend = (deps: GuidSendDeps): GuidSendResult => {
           default_files: files.map(chatFileRefPath),
           selected_mcp_server_ids: selectedUserMcpServerIdsToSend,
           selected_session_mcp_servers: codebaseMemory.servers,
-          preset_enabled_skills: codebaseMemory.skills.length ? codebaseMemory.skills : undefined,
+          preset_enabled_skills: presetSkills(codebaseMemory.skills, codebaseMemory.servers, excludeBuiltinSkills),
         },
       });
       if (!conversation || !conversation.id) {

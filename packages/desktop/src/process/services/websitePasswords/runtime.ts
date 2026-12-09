@@ -4,7 +4,8 @@ import path from 'node:path';
 import { getNativeBridgeSender } from '@/common/adapter/main';
 import { websitePasswords } from '@/common/adapter/websitePasswords';
 import { BROWSER_SESSION_PARTITION } from '@/common/config/constants';
-import type { SavedLoginPageStatus } from '@/common/types/websitePasswords';
+import type { SavedLoginAction, SavedLoginPageStatus, SavedSitesForAgent } from '@/common/types/websitePasswords';
+import { sitesForAgent } from '@process/resources/builtinMcp/savedLoginTools';
 import { onConfirmedQuit } from '@process/startup/quitCleanup';
 import { BrowserPasswordController } from './controller';
 import { WebsitePasswordStore } from './store';
@@ -104,11 +105,12 @@ export function getWebsitePasswordRuntime() {
 }
 
 /**
- * The agent's way in, through the in-app browser's CDP bridge: the page's saved-login
- * state, or a login with the saved account. Results name the site and the outcome only.
+ * The agent's way in, through the in-app browser's CDP bridge: the saved sites, the page's
+ * saved-login state, or a login with the saved account. Results name sites and outcomes only.
  */
-export async function savedLoginForAgent(action: 'status' | 'login'): Promise<SavedLoginPageStatus> {
-  const { controller } = getWebsitePasswordRuntime();
+export async function savedLoginForAgent(action: SavedLoginAction): Promise<SavedLoginPageStatus | SavedSitesForAgent> {
+  const { controller, store } = getWebsitePasswordRuntime();
+  if (action === 'sites') return sitesForAgent(await store.status());
   return action === 'login' ? controller.loginNow() : controller.describe();
 }
 

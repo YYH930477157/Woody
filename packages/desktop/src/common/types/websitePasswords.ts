@@ -27,6 +27,17 @@ export type SavedLoginPageStatus = {
   reason?: string;
 };
 
+/** A site with a saved account as the agent sees it: a name and an address, never a username. */
+export type SavedSite = { name: string; address: string };
+
+/** The agent's list of saved sites, with the state of the account store. */
+export type SavedSitesForAgent = {
+  account: 'saved' | 'none' | 'disabled' | 'unavailable';
+  sites: SavedSite[];
+};
+
+export type SavedLoginAction = 'status' | 'login' | 'sites';
+
 export type WebsitePasswordImportResult = {
   cancelled: boolean;
   added: number;
