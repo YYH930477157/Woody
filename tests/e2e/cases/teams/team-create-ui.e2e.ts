@@ -18,7 +18,7 @@ test.describe('Team Create - Full UI Flow', () => {
     }
 
     // Step 1: Wait for Sider Teams section to appear
-    const teamSection = page.locator('text=Teams').or(page.locator('text=团队'));
+    const teamSection = page.getByTestId('team-section-toggle');
     await expect(teamSection.first()).toBeVisible({ timeout: 15_000 });
 
     await page.screenshot({ path: 'tests/e2e/results/team-ui-01-sider.png' });
@@ -32,7 +32,7 @@ test.describe('Team Create - Full UI Flow', () => {
     const modal = page.locator('.arco-modal').last();
     await expect(modal).toBeVisible({ timeout: 5_000 });
 
-    const modalTitle = modal.locator('h3').filter({ hasText: /Create Team|创建团队/ });
+    const modalTitle = modal.locator('h3').filter({ hasText: /New workbench|新建工作台|Create Team|创建团队/ });
     await expect(modalTitle).toBeVisible({ timeout: 5_000 });
 
     await page.screenshot({ path: 'tests/e2e/results/team-ui-02-modal.png' });

@@ -25,11 +25,12 @@ async function clickTeamMenuItem(
   await expect(trigger).toBeVisible({ timeout: 3_000 });
   await trigger.click();
 
-  // 等 dropdown 菜单弹出，点击对应 key 的 menu item（用文本匹配）
+  // 等 dropdown 菜单弹出，点击对应 key 的 menu item（用文本匹配，中英文界面都认）
+  const MENU_TEXT: Record<string, RegExp> = { rename: /rename|重命名/i, pin: /pin|置顶/i };
   const item = page
     .locator('.arco-dropdown-menu-item')
     .or(page.locator('.arco-menu-item'))
-    .filter({ hasText: new RegExp(menuKey, 'i') })
+    .filter({ hasText: MENU_TEXT[menuKey] ?? new RegExp(menuKey, 'i') })
     .first();
   await expect(item).toBeVisible({ timeout: 3_000 });
   await item.click();
@@ -40,7 +41,7 @@ async function clickTeamMenuItem(
  */
 async function getSidebarTeamNames(page: import('@playwright/test').Page): Promise<string[]> {
   // 等 Teams section 加载
-  const section = page.locator('text=Teams').or(page.locator('text=团队'));
+  const section = page.getByTestId('team-section-toggle');
   await expect(section.first()).toBeVisible({ timeout: 10_000 });
 
   // 每个 SiderItem 行里的名称文本

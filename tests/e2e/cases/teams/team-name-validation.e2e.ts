@@ -13,13 +13,13 @@ type ModalHandles = {
 };
 
 async function openCreateModal(page: import('@playwright/test').Page): Promise<ModalHandles> {
-  const createBtn = page.locator('.h-20px.w-20px.rd-4px').first();
+  const createBtn = page.getByTestId('team-create-btn').first();
   await expect(createBtn).toBeVisible({ timeout: 10_000 });
   await createBtn.click();
 
   const modal = page
     .locator('.arco-modal')
-    .filter({ hasText: /New Team|新建团队|Create Team|创建团队/ })
+    .filter({ hasText: /New workbench|新建工作台|New Team|新建团队|Create Team|创建团队/ })
     .first();
   await expect(modal).toBeVisible({ timeout: 5_000 });
 

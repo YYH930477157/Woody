@@ -19,7 +19,7 @@ const BACKEND_UI_PATTERN: Record<string, RegExp> = {
 test.describe('Team Create', () => {
   test('sidebar shows team section with create button', async ({ page }) => {
     // Wait for sidebar to render — no fixed timeout, listen for element
-    const teamSection = page.locator('text=Teams').or(page.locator('text=团队'));
+    const teamSection = page.getByTestId('team-section-toggle');
     await expect(teamSection.first()).toBeVisible({ timeout: 15000 });
 
     // Screenshot: initial state
@@ -40,7 +40,9 @@ test.describe('Team Create', () => {
     await page.screenshot({ path: 'tests/e2e/results/team-02-modal.png' });
 
     // Verify Modal is visible with "Create Team" title
-    const modalTitle = page.locator('.arco-modal h3').filter({ hasText: /New Team|新建团队|Create Team|创建团队/ });
+    const modalTitle = page
+      .locator('.arco-modal h3')
+      .filter({ hasText: /New workbench|新建工作台|New Team|新建团队|Create Team|创建团队/ });
     await expect(modalTitle).toBeVisible({ timeout: 5000 });
 
     // Verify Team name input exists
@@ -74,7 +76,9 @@ test.describe('Team Create', () => {
     await createBtn.click();
 
     // Wait for modal to appear
-    const modalTitle = page.locator('.arco-modal h3').filter({ hasText: /New Team|新建团队|Create Team|创建团队/ });
+    const modalTitle = page
+      .locator('.arco-modal h3')
+      .filter({ hasText: /New workbench|新建工作台|New Team|新建团队|Create Team|创建团队/ });
     await expect(modalTitle).toBeVisible({ timeout: 5000 });
 
     // Fill team name
@@ -137,7 +141,9 @@ async function createTeamWithAgent(
   await createBtn.click();
 
   // Wait for modal to appear
-  const modalTitle = page.locator('.arco-modal h3').filter({ hasText: /New Team|新建团队|Create Team|创建团队/ });
+  const modalTitle = page
+    .locator('.arco-modal h3')
+    .filter({ hasText: /New workbench|新建工作台|New Team|新建团队|Create Team|创建团队/ });
   await expect(modalTitle).toBeVisible({ timeout: 5000 });
 
   // Fill team name

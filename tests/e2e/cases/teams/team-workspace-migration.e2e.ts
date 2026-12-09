@@ -79,10 +79,10 @@ test.describe('Team Workspace Migration', () => {
 
     // ── Step 1: Create team via sidebar UI ──────────────────────────────
 
-    const teamSection = page.locator('text=Teams').or(page.locator('text=团队'));
+    const teamSection = page.getByTestId('team-section-toggle');
     await expect(teamSection.first()).toBeVisible({ timeout: 15_000 });
 
-    const createBtn = page.locator('.h-20px.w-20px.rd-4px').first();
+    const createBtn = page.getByTestId('team-create-btn').first();
     await expect(createBtn).toBeVisible({ timeout: 10_000 });
     await createBtn.click();
 
