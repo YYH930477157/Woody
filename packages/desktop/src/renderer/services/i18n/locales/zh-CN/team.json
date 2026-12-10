@@ -665,6 +665,106 @@
       "specFile": "{{project}}_订货规范_{{date}}.docx",
       "standards": "文档规范",
       "standardsHint": "设置公司的文档模板和规则，文档专家照着写"
+    },
+    "night": {
+      "button": "今晚值守",
+      "runningChip": "值守中 · {{until}} 结束",
+      "title": "夜间值守",
+      "intro": "团队在自己的工作区里继续做你白天确认过的需求，到点自动停下。每个做完的需求由 Woody 在团队分支上提交一次，只在本地，不推送。夜里不能推送、安装、联网或改工作区以外的文件；需要你回答的问题会留到早上。",
+      "move": {
+        "title": "团队还在你选的文件夹里工作",
+        "body": "夜间值守要求团队在独立工作区（自己的 git worktree 和分支）里工作，这样你白天改代码时互不影响。移过去后，成员的工作区换成新文件夹，知识库 .woody 仍用原来那份。",
+        "go": "移到独立工作区",
+        "done": "团队已移到 {{workspace}}"
+      },
+      "start": {
+        "branch": "团队分支 {{branch}}，基于 {{base}}",
+        "behind": "开始前会把 {{base}} 的 {{count}} 个新提交更新到团队分支",
+        "work": "今晚要做的需求（{{count}}）",
+        "endAt": "结束时间",
+        "endHint": "{{day}} {{time}} 结束，共 {{hours}} 小时 {{minutes}} 分钟",
+        "today": "今天",
+        "tomorrow": "明天",
+        "invalid": "时间格式不对",
+        "tooSoon": "结束时间太近，至少要在 10 分钟以后",
+        "go": "开始值守",
+        "started": "值守已开始，{{until}} 结束"
+      },
+      "report": {
+        "running": "值守中，{{until}} 结束（还剩 {{hours}} 小时 {{minutes}} 分钟）",
+        "ended": "{{from}} 到 {{to}}，{{by}}",
+        "endedBy": {
+          "time": "到点结束",
+          "user": "提前结束",
+          "restart": "Woody 启动时已过结束时间"
+        },
+        "branch": "提交在团队分支 {{branch}} 上，没有推送",
+        "requirements": "需求（{{count}}）",
+        "empty": "还没有进展",
+        "outcome": {
+          "done": "已完成",
+          "blocked": "受阻",
+          "unfinished": "未完成"
+        },
+        "stage": {
+          "planning": "规划中",
+          "implementing": "开发中",
+          "verifying": "检查中",
+          "blocked": "受阻",
+          "done": "已完成"
+        },
+        "commit": "提交 {{sha}}",
+        "commitError": {
+          "noChanges": "做完了，但团队报告的文件没有改动，所以没有提交",
+          "noFiles": "做完了，但团队没有报告改了哪些文件，所以没有提交",
+          "other": "提交失败：{{message}}"
+        },
+        "verdict": {
+          "passed": "检查员：通过",
+          "blocked": "检查员：受阻",
+          "changes_requested": "检查员：要求修改"
+        },
+        "evidence": "验证记录",
+        "concerns": "验收前请注意",
+        "questions": "留给你的问题（{{count}} 个待回答）",
+        "unknownMember": "成员",
+        "answerPlaceholder": "你的回答，会发给 {{member}}",
+        "send": "发送",
+        "sent": "回答已发给 {{member}}",
+        "answered": "已回答：{{answer}}",
+        "refusals": "被拦下的操作（{{count}}）",
+        "refusalKind": {
+          "command": "命令",
+          "write": "写文件"
+        },
+        "times": "×{{count}}",
+        "uncommitted": "工作区里没有提交的改动（{{count}}）",
+        "problems": "值守中出的问题",
+        "review": "去团队验收",
+        "endNow": "现在结束值守",
+        "endConfirm": "现在结束值守？团队会停下，做完的需求会提交。",
+        "endedNow": "值守已结束",
+        "last": "上一晚"
+      },
+      "errors": {
+        "pastEnd": "结束时间已经过了",
+        "running": "这个团队已经在值守",
+        "noTeam": "找不到这个团队",
+        "notIsolated": "团队还在你选的文件夹里工作，先移到独立工作区",
+        "dirty": "团队工作区有没提交的修改，先在 Git 面板里提交或丢弃",
+        "operation": "团队工作区有进行中的合并或变基，先处理完",
+        "baseMissing": "找不到团队分支的基准分支",
+        "syncConflict": "把基准分支更新到团队分支时有冲突，已撤回。请在 Git 面板里点“从基准更新”并解决冲突",
+        "syncFailed": "更新团队分支失败",
+        "noWork": "没有已确认、还没做完的需求。先让组长和你确认需求",
+        "noQuestion": "找不到这个问题",
+        "emptyAnswer": "请先写下回答",
+        "notRepository": "团队文件夹不在 Git 仓库里",
+        "detached": "仓库没有在任何分支上，先切到一个分支",
+        "noCommits": "仓库还没有提交",
+        "nameTaken": "同名的团队分支或文件夹已经存在",
+        "worktreeFailed": "创建独立工作区失败"
+      }
     }
   }
 }

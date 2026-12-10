@@ -134,6 +134,42 @@ describe('team worktrees', { timeout: 30_000 }, () => {
     expect(await readFile(path.join(repo, 'src', 'sensor.c'), 'utf8')).toBe('int sensor = 4;\n');
   });
 
+  it('bring the base branch into the team worktree: fast-forward first, a merge once both moved', async () => {
+    const { worktree } = await createTeam();
+    expect(await service.update(worktree)).toMatchObject({ state: 'complete', reason: 'upToDate' });
+    await commit(repo, 'src/uart.c', 'int uart = 2;\n', 'main change');
+    expect(await service.update(worktree)).toMatchObject({ state: 'complete', reason: 'updated' });
+    expect(await run(worktree, ['rev-parse', 'HEAD'])).toBe(await run(repo, ['rev-parse', 'HEAD']));
+
+    await commit(worktree, 'src/sensor.c', 'int sensor = 2;\n', 'team change');
+    await commit(repo, 'src/uart.c', 'int uart = 3;\n', 'main again');
+    expect(await service.update(worktree)).toMatchObject({ state: 'complete', reason: 'updated' });
+    expect(await readFile(path.join(worktree, 'src', 'uart.c'), 'utf8')).toBe('int uart = 3;\n');
+    expect(await readFile(path.join(worktree, 'src', 'sensor.c'), 'utf8')).toBe('int sensor = 2;\n');
+    expect(await service.describe(worktree)).toMatchObject({ behind: 0, ahead: 2 });
+  });
+
+  it('leave update conflicts in the team worktree, or take the merge back when asked', async () => {
+    const { worktree } = await createTeam();
+    await commit(worktree, 'src/sensor.c', 'int sensor = 2;\n', 'team change');
+    await commit(repo, 'src/sensor.c', 'int sensor = 3;\n', 'main change');
+    const teamHead = await run(worktree, ['rev-parse', 'HEAD']);
+
+    expect(await service.update(worktree, true)).toMatchObject({ state: 'conflict', reason: 'aborted' });
+    expect(await run(worktree, ['rev-parse', 'HEAD'])).toBe(teamHead);
+    expect(await service.describe(worktree)).toMatchObject({ operation: null, dirty: false });
+
+    expect(await service.update(worktree)).toMatchObject({ state: 'conflict', reason: 'resolveInWorktree' });
+    expect(await service.update(worktree)).toMatchObject({ state: 'blocked', reason: 'operationInProgress' });
+  });
+
+  it('refuse to update a team worktree with uncommitted changes', async () => {
+    const { worktree } = await createTeam();
+    await commit(repo, 'src/uart.c', 'int uart = 2;\n', 'main change');
+    await writeFile(path.join(worktree, 'src', 'sensor.c'), 'int sensor = 9;\n');
+    expect(await service.update(worktree)).toMatchObject({ state: 'blocked', reason: 'dirtyWorktree' });
+  });
+
   it('block on uncommitted team changes and on base folder changes the merge would overwrite', async () => {
     const { worktree } = await createTeam();
     await commit(worktree, 'src/sensor.c', 'int sensor = 2;\n', 'team change');

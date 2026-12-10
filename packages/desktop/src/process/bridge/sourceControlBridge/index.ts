@@ -86,6 +86,10 @@ export function initGitWorkbenchBridge(runtimePromise: Promise<GitBridgeRuntime>
     const { teamWorktree, rootFor } = await servicesPromise;
     return teamWorktree.merge(await rootFor(scope));
   });
+  ipcBridge.gitWorkbench.teamWorktreeUpdate.provider(async ({ scope }) => {
+    const { teamWorktree, rootFor } = await servicesPromise;
+    return teamWorktree.update(await rootFor(scope));
+  });
   ipcBridge.gitWorkbench.teamWorktreeRemove.provider(async ({ scope, discard }) => {
     const { teamWorktree, rootFor } = await servicesPromise;
     return teamWorktree.remove(await rootFor(scope), discard === true);

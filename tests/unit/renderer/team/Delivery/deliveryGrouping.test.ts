@@ -16,6 +16,7 @@ import {
   buildDeliveryItems,
   confirmationQuestionTitle,
   extractTaskRequirementKeys,
+  isVerifierAssistant,
   parseConcerns,
   parseHandoffSignal,
   stripRequirementPrefix,
@@ -69,6 +70,32 @@ const assistants: TeamAssistant[] = [
 ];
 
 const colorOf = (slotId: string | undefined) => `color:${slotId ?? 'none'}`;
+
+describe('isVerifierAssistant', () => {
+  it('counts the built-in verifier whatever name the lead gave it', () => {
+    // As a meter lead spawned it in a live night run.
+    expect(
+      isVerifierAssistant(makeAssistant({ slot_id: 'v', assistant_name: '复核员', assistant_id: 'woody-verifier' }))
+    ).toBe(true);
+    expect(
+      isVerifierAssistant(makeAssistant({ slot_id: 'v', assistant_name: '小李', assistant_id: 'woody-verifier' }))
+    ).toBe(true);
+    expect(isVerifierAssistant(makeAssistant({ slot_id: 'v', assistant_name: '检查员' }))).toBe(true);
+  });
+
+  it('does not count experts or the lead', () => {
+    expect(
+      isVerifierAssistant(
+        makeAssistant({ slot_id: 'e', assistant_name: '告警专家', assistant_id: 'woody-alarm-expert' })
+      )
+    ).toBe(false);
+    expect(
+      isVerifierAssistant(
+        makeAssistant({ slot_id: 'l', assistant_name: '复核员', assistant_id: 'woody-verifier', role: 'leader' })
+      )
+    ).toBe(false);
+  });
+});
 
 describe('extractTaskRequirementKeys', () => {
   it('extracts multiple bracketed requirement keys from a batched expert task', () => {

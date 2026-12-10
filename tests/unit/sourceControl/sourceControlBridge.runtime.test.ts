@@ -70,6 +70,7 @@ vi.mock('@/common', () => ({
         'teamWorktreeDiscard',
         'teamWorktreeDescribe',
         'teamWorktreeMerge',
+        'teamWorktreeUpdate',
         'teamWorktreeRemove',
       ].map((name) => [name, { provider: dependencies.provider }])
     ),

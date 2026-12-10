@@ -41,6 +41,8 @@ import {
   workbenchInfo,
 } from '@process/services/todo/workbenchInfo';
 import { createWorkbenchStore, listDocuments } from '@process/services/todo/workbenchStore';
+import { createAppNightDutyService } from '@process/services/todo/nightDuty';
+import { getGitBridgeRuntime } from '@process/bridge/sourceControlBridge/runtime';
 import { app, BrowserWindow, dialog, net, safeStorage } from 'electron';
 import fs from 'fs';
 import path from 'path';
@@ -48,6 +50,17 @@ import type { ICronJob } from '@/common/adapter/ipcBridge';
 import type { TodoScanSession } from '@/common/types/todo/todoTypes';
 
 export const TODO_SCAN_JOB_NAME = 'Todo email scan';
+
+/** Nights that were running when Woody stopped resume (or end) once the backend answers. */
+function resumeNightDutyWhenBackendIsUp(resume: () => Promise<void>, attempt = 0): void {
+  const port = (globalThis as typeof globalThis & { __backendPort?: number }).__backendPort;
+  if (!port) {
+    if (attempt < 120) setTimeout(() => resumeNightDutyWhenBackendIsUp(resume, attempt + 1), 5000);
+    return;
+  }
+  // The backend restores its teams a moment after it answers.
+  setTimeout(() => void resume().catch((error) => console.warn('[NightDuty] resume failed:', error)), 5000);
+}
 
 let scanInFlight = false;
 
@@ -119,6 +132,18 @@ export function initTodoBridge(): void {
       : undefined;
     return workbenches.save(input, name, live);
   });
+  // Night duty: AionCore keeps the night; Woody keeps the worktree, the commits and the report.
+  const nightDuty = createAppNightDutyService(getGitBridgeRuntime);
+  ipcBridge.workbench.night.status.provider(async ({ team_id }) => nightDuty.status(team_id));
+  ipcBridge.workbench.night.start.provider(async (params) => nightDuty.start(params));
+  ipcBridge.workbench.night.end.provider(async ({ team_id }) => nightDuty.end(team_id, 'user'));
+  ipcBridge.workbench.night.answer.provider(async ({ team_id, record_id, blocker_id, answer }) =>
+    nightDuty.answer(team_id, record_id, blocker_id, answer)
+  );
+  ipcBridge.workbench.night.moveToWorktree.provider(async ({ team_id }) => nightDuty.moveToWorktree(team_id));
+  resumeNightDutyWhenBackendIsUp(() => nightDuty.resume());
+  app.once('will-quit', () => nightDuty.dispose());
+
   ipcBridge.workbench.documents.provider(async ({ team_id, folder }) => {
     if (folder === 'requirements') return listDocuments(workbenches.get(team_id).requirements_dir);
     const team = (await backendWorkbenchApi.teams()).find((entry) => entry.id === team_id);

@@ -11,6 +11,7 @@ const { git, workbench } = vi.hoisted(() => {
     discard: vi.fn(),
     describe: vi.fn(),
     merge: vi.fn(),
+    update: vi.fn(),
     remove: vi.fn(),
   };
   return {
@@ -21,6 +22,7 @@ const { git, workbench } = vi.hoisted(() => {
       teamWorktreeDiscard: { invoke: mocks.discard },
       teamWorktreeDescribe: { invoke: mocks.describe },
       teamWorktreeMerge: { invoke: mocks.merge },
+      teamWorktreeUpdate: { invoke: mocks.update },
       teamWorktreeRemove: { invoke: mocks.remove },
     },
   };
@@ -170,6 +172,28 @@ describe('team workspace bar in the Git panel', () => {
     git.describe.mockResolvedValueOnce({ ...info, ahead: 0 });
     render(<TeamWorktreeBar scope={scope} />);
     expect(await screen.findByRole('button', { name: /teamWorktree\.merge/ })).toBeDisabled();
+  });
+
+  it('brings the base in and explains an update conflict', async () => {
+    git.describe.mockResolvedValue({ ...info, behind: 3 });
+    git.update.mockResolvedValueOnce({ state: 'conflict', reason: 'resolveInWorktree', output: '', files: ['b.c'] });
+    render(<TeamWorktreeBar scope={scope} />);
+    fireEvent.click(await screen.findByRole('button', { name: /teamWorktree\.update/ }));
+    expect(await screen.findByText(/teamWorktree\.updateConflict/)).toHaveTextContent('b.c');
+    expect(git.update).toHaveBeenCalledWith({ scope });
+    git.update.mockResolvedValueOnce({ state: 'complete', reason: 'updated', output: '' });
+    fireEvent.click(screen.getByRole('button', { name: /teamWorktree\.update/ }));
+    expect(await screen.findByText(/teamWorktree\.updated/)).toBeInTheDocument();
+  });
+
+  it('cannot update with uncommitted changes or when the base has nothing new', async () => {
+    git.describe.mockResolvedValueOnce({ ...info, behind: 3, dirty: true });
+    const { unmount } = render(<TeamWorktreeBar scope={scope} />);
+    expect(await screen.findByRole('button', { name: /teamWorktree\.update/ })).toBeDisabled();
+    unmount();
+    git.describe.mockResolvedValueOnce({ ...info, behind: 0 });
+    render(<TeamWorktreeBar scope={scope} />);
+    expect(await screen.findByRole('button', { name: /teamWorktree\.update/ })).toBeDisabled();
   });
 
   it('asks before deleting, warning about unmerged commits', async () => {

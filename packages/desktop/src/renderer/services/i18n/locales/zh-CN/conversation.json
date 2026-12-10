@@ -1313,7 +1313,11 @@
       "removeConfirm": "删除",
       "removed": "已删除工作区和分支 {{branch}}",
       "removeFailed": "删除失败：{{message}}。如果有文件被占用，请先停止团队成员，并关闭打开这个文件夹的程序。",
-      "branchKept": "文件夹已删除，但分支 {{branch}} 没能删除：{{message}}"
+      "branchKept": "文件夹已删除，但分支 {{branch}} 没能删除：{{message}}",
+      "update": "从 {{base}} 更新",
+      "updated": "已把 {{base}} 的新提交更新到团队分支",
+      "alreadyCurrent": "团队分支已包含 {{base}} 的全部提交",
+      "updateConflict": "把 {{base}} 更新到团队分支时有冲突：{{files}}。请在“Git 历史”→“解决冲突”中处理并提交。"
     }
   },
   "sessionFiles": {

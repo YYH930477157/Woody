@@ -189,6 +189,20 @@ describe('ipcBridge team adapter', () => {
     expect(JSON.stringify(httpBridgeMocks.calls.at(-1)?.body)).not.toContain('member_extras');
   });
 
+  it('team.create tells AionCore a team works in its own worktree', async () => {
+    const { team } = await import('@/common/adapter/ipcBridge');
+
+    await team.create.invoke({
+      user_id: 'user-1',
+      name: 'Alpha',
+      workspace: '/repo-alpha',
+      workspace_mode: 'isolated',
+      agents: [{ role: 'leader', assistant_name: 'Lead', assistant_id: 'assistant-lead', model: 'm' }],
+    });
+
+    expect(httpBridgeMocks.calls.at(-1)?.body).toMatchObject({ workspace: '/repo-alpha', workspace_mode: 'isolated' });
+  });
+
   it('team.create sends the extras every member gets', async () => {
     const { team } = await import('@/common/adapter/ipcBridge');
     const member_extras = {

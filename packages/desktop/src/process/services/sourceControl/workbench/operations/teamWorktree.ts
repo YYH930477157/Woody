@@ -273,6 +273,38 @@ export function createTeamWorktreeService(options: {
   }
 
   /**
+   * Bring the base branch's new commits into the team worktree: a fast-forward when the team
+   * branch has none of its own, otherwise a merge. Conflicts stay in the team worktree for the
+   * user to resolve, unless `abortOnConflict` takes the merge back.
+   */
+  async function update(root: string, abortOnConflict = false): Promise<GitOperationOutcome> {
+    try {
+      return await run(root, async () => {
+        const info = await describe(root);
+        if (!info) throw new OperationBlocked('This is not a team worktree made by Woody', 'notTeamWorktree');
+        if (info.operation || (await conflictedFiles(root, git)).length)
+          throw new OperationBlocked(
+            'An operation or unresolved conflict is already in progress',
+            'operationInProgress'
+          );
+        if (!info.baseExists) throw new OperationBlocked(`Branch ${info.base} no longer exists`, 'baseMissing');
+        if (info.dirty)
+          throw new OperationBlocked('Commit or discard the changes in the team worktree first', 'dirtyWorktree');
+        if (info.behind === 0) return { state: 'complete', reason: 'upToDate', output: '' };
+        const outcome = await runConflictAware(root, userGit, ['merge', '--no-edit', ...noAutostash, info.base]);
+        if (outcome.state === 'conflict') {
+          if (!abortOnConflict) return { ...outcome, reason: 'resolveInWorktree' };
+          await git(root, ['merge', '--abort'], true);
+          return { ...outcome, reason: 'aborted' };
+        }
+        return outcome.state === 'complete' ? { ...outcome, reason: 'updated' } : outcome;
+      });
+    } catch (error) {
+      return failure(error);
+    }
+  }
+
+  /**
    * Remove the worktree folder and its branch. A branch with commits the base lacks is
    * removed only with `dropUnmerged`; uncommitted changes always block, and Git refuses a
    * folder with untracked files.
@@ -322,7 +354,7 @@ export function createTeamWorktreeService(options: {
     }
   }
 
-  return { inspect, describe, create, merge, remove, discard };
+  return { inspect, describe, create, merge, update, remove, discard };
 }
 
 export type TeamWorktreeService = ReturnType<typeof createTeamWorktreeService>;

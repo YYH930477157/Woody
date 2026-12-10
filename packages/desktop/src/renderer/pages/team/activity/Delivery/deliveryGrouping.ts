@@ -101,7 +101,10 @@ export type BuildDeliveryItemsInput = {
 const BRACKET_REQ_PATTERN = /(?:\[|【)\s*(R\d+)\s*(?:\]|】)/gi;
 const LEADING_REQ_PATTERN = /^\s*(R\d+)\s*[:：\-—]\s*/i;
 const INLINE_REQ_PATTERN = /\b(R\d+)\b/gi;
-const VERIFIER_NAME_PATTERN = /\b(verifier|review|reviewer|testing|tester|qa)\b|验证员|校验员|测试验证|代码审查/i;
+const VERIFIER_NAME_PATTERN =
+  /\b(verifier|review|reviewer|testing|tester|qa)\b|验证员|校验员|复核员|检查员|审查员|测试验证|代码审查/i;
+/** The built-in verifier, which stays a verifier whatever name the lead gives the member. */
+const BUILTIN_VERIFIER_ID = 'woody-verifier';
 const VERIFIER_SUBJECT_PATTERN = /\b(verify|verification|check verdicts|review)\b|验证|复核|审查/i;
 const STATUS_PATTERN =
   /(?:\bstatus\b|状态)\s*[:：=]\s*[*`"'“”[]*\s*(passed|blocked|changes_requested|通过|阻塞|需返工|需要修改)/i;
@@ -114,9 +117,11 @@ export function normalizeLookupKey(value: string): string {
 }
 
 /** Identifies non-leader verification / review / testing specialists. */
-export function isVerifierAssistant(assistant: Pick<TeamAssistant, 'role' | 'assistant_name'>): boolean {
+export function isVerifierAssistant(
+  assistant: Pick<TeamAssistant, 'role' | 'assistant_name' | 'assistant_id'>
+): boolean {
   if (assistant.role === 'leader') return false;
-  return VERIFIER_NAME_PATTERN.test(assistant.assistant_name);
+  return assistant.assistant_id === BUILTIN_VERIFIER_ID || VERIFIER_NAME_PATTERN.test(assistant.assistant_name);
 }
 
 /**

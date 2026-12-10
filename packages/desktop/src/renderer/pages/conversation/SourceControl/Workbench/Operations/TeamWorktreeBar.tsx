@@ -59,17 +59,33 @@ export const TeamWorktreeBar: React.FC<{
     files: (outcome?.files ?? []).join(', '),
     message: outcome?.output ?? '',
   });
-  const explain = (outcome: GitOperationOutcome): Notice => {
+  /** `updating`: the outcome of bringing the base in, rather than of merging the team branch out. */
+  const explain = (outcome: GitOperationOutcome, updating = false): Notice => {
     if (outcome.state === 'complete')
       return {
         tone: 'success',
         text:
-          outcome.reason === 'upToDate'
-            ? t('conversation.gitWorkbench.teamWorktree.upToDate', values())
-            : t('conversation.gitWorkbench.teamWorktree.merged', values()),
+          outcome.reason === 'updated'
+            ? t('conversation.gitWorkbench.teamWorktree.updated', values())
+            : outcome.reason === 'upToDate'
+              ? t(
+                  updating
+                    ? 'conversation.gitWorkbench.teamWorktree.alreadyCurrent'
+                    : 'conversation.gitWorkbench.teamWorktree.upToDate',
+                  values()
+                )
+              : t('conversation.gitWorkbench.teamWorktree.merged', values()),
       };
     if (outcome.state === 'conflict')
-      return { tone: 'warning', text: t('conversation.gitWorkbench.teamWorktree.conflict', values(outcome)) };
+      return {
+        tone: 'warning',
+        text: t(
+          updating
+            ? 'conversation.gitWorkbench.teamWorktree.updateConflict'
+            : 'conversation.gitWorkbench.teamWorktree.conflict',
+          values(outcome)
+        ),
+      };
     const reasonKey = outcome.reason ? REASON_KEYS[outcome.reason] : undefined;
     if (reasonKey)
       return { tone: ERROR_REASONS.has(outcome.reason!) ? 'error' : 'warning', text: t(reasonKey, values(outcome)) };
@@ -81,6 +97,20 @@ export const TeamWorktreeBar: React.FC<{
       message: error instanceof Error ? error.message : String(error),
     }),
   });
+
+  /** Bring the base branch's new commits into the team branch. */
+  const update = async () => {
+    setBusy(true);
+    setNotice(undefined);
+    try {
+      setNotice(explain(await gitWorkbench.teamWorktreeUpdate.invoke({ scope }), true));
+    } catch (error) {
+      setNotice(fail(error));
+    } finally {
+      setBusy(false);
+      void load();
+    }
+  };
 
   const merge = async () => {
     setBusy(true);
@@ -161,6 +191,14 @@ export const TeamWorktreeBar: React.FC<{
           onClick={() => void merge()}
         >
           {t('conversation.gitWorkbench.teamWorktree.merge', { base: info.base })}
+        </Button>
+        <Button
+          size='mini'
+          data-testid='team-worktree-update'
+          disabled={busy || !info.baseExists || info.dirty || Boolean(info.operation) || info.behind === 0}
+          onClick={() => void update()}
+        >
+          {t('conversation.gitWorkbench.teamWorktree.update', { base: info.base })}
         </Button>
         <Button size='mini' status='danger' disabled={busy || info.dirty || Boolean(info.operation)} onClick={remove}>
           {t('conversation.gitWorkbench.teamWorktree.remove')}

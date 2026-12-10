@@ -29,6 +29,7 @@ import type {
   WorkbenchSaveParams,
   WorkbenchSettings,
 } from '@/common/types/todo/workbench';
+import type { NightDutyRecord, NightDutyStartParams, NightDutyStatus } from '@/common/types/todo/nightDuty';
 import type {
   GitOperationOutcome,
   GitOperationProgress,
@@ -1845,6 +1846,21 @@ export const workbench = {
   save: replyProvider<WorkbenchSettings, WorkbenchSaveParams & { name?: string }>('workbench.save'),
   /** The documents in the requirement folder, or in the team's output folder. */
   documents: replyProvider<WorkbenchDocumentList, { team_id: string; folder: WorkbenchFolder }>('workbench.documents'),
+  /**
+   * Night duty (Electron-only). Failures reject with an Error whose message is a
+   * team.workbench.night.errors.* key, or the backend's message.
+   */
+  night: {
+    status: replyProvider<NightDutyStatus, { team_id: string }>('workbench.night.status'),
+    start: replyProvider<NightDutyRecord, NightDutyStartParams>('workbench.night.start'),
+    end: replyProvider<NightDutyRecord | null, { team_id: string }>('workbench.night.end'),
+    /** Sends the user's answer to the member who saved a question at night. */
+    answer: replyProvider<NightDutyRecord, { team_id: string; record_id: string; blocker_id: string; answer: string }>(
+      'workbench.night.answer'
+    ),
+    /** Moves the team into its own worktree; returns the new workspace. */
+    moveToWorktree: replyProvider<string, { team_id: string }>('workbench.night.move-to-worktree'),
+  },
 };
 
 /**
@@ -1993,6 +2009,10 @@ export const gitWorkbench = {
   ),
   teamWorktreeMerge: replyProvider<GitOperationOutcome, { scope: GitWorkbenchScope }>(
     'git-workbench.team-worktree-merge'
+  ),
+  /** Brings the base branch's new commits into the team worktree; conflicts stay there. */
+  teamWorktreeUpdate: replyProvider<GitOperationOutcome, { scope: GitWorkbenchScope }>(
+    'git-workbench.team-worktree-update'
   ),
   teamWorktreeRemove: replyProvider<GitOperationOutcome, { scope: GitWorkbenchScope; discard: boolean }>(
     'git-workbench.team-worktree-remove'
@@ -2676,6 +2696,8 @@ export const team = {
       name: p.name,
       agents: p.agents.map(toBackendAssistant),
       ...(p.workspace ? { workspace: p.workspace } : {}),
+      // Shared is AionCore's default; an isolated team says so, so the mode survives a reload.
+      ...(p.workspace && p.workspace_mode === 'isolated' ? { workspace_mode: 'isolated' } : {}),
       ...(p.member_extras ? { member_extras: p.member_extras } : {}),
       ...(p.guardrails ? { guardrails: p.guardrails } : {}),
     })),

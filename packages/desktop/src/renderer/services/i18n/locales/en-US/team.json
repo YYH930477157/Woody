@@ -665,6 +665,106 @@
       "specFile": "{{project}}_Order_Specification_{{date}}.docx",
       "standards": "Document standards",
       "standardsHint": "Set the company templates and rules the documentation expert follows"
+    },
+    "night": {
+      "button": "Night duty",
+      "runningChip": "On duty until {{until}}",
+      "title": "Night duty",
+      "intro": "The team keeps working on the requirements you confirmed by day, in its own workspace, and stops at the end time. Woody commits each finished requirement on the team branch, locally only; nothing is pushed. At night members cannot push, install, go online or change files outside the workspace; questions for you wait until the morning.",
+      "move": {
+        "title": "The team works in the folder you chose",
+        "body": "Night duty needs the team in its own workspace (its own git worktree and branch), so your own changes by day stay apart. After the move the members work in the new folder; the .woody knowledge folder stays the same.",
+        "go": "Move to its own workspace",
+        "done": "The team now works in {{workspace}}"
+      },
+      "start": {
+        "branch": "Team branch {{branch}}, based on {{base}}",
+        "behind": "Before starting, the {{count}} new commits of {{base}} come into the team branch",
+        "work": "Requirements for tonight ({{count}})",
+        "endAt": "End time",
+        "endHint": "Ends {{day}} at {{time}}, {{hours}} h {{minutes}} min from now",
+        "today": "today",
+        "tomorrow": "tomorrow",
+        "invalid": "The time is not valid",
+        "tooSoon": "The end is too close; pick a time at least 10 minutes away",
+        "go": "Start night duty",
+        "started": "Night duty started; it ends at {{until}}"
+      },
+      "report": {
+        "running": "On duty until {{until}} ({{hours}} h {{minutes}} min left)",
+        "ended": "{{from}} to {{to}}, {{by}}",
+        "endedBy": {
+          "time": "ended at the set time",
+          "user": "ended early",
+          "restart": "the end had passed when Woody started"
+        },
+        "branch": "Commits are on the team branch {{branch}}, not pushed",
+        "requirements": "Requirements ({{count}})",
+        "empty": "No progress yet",
+        "outcome": {
+          "done": "Done",
+          "blocked": "Blocked",
+          "unfinished": "Unfinished"
+        },
+        "stage": {
+          "planning": "Planning",
+          "implementing": "Implementing",
+          "verifying": "Verifying",
+          "blocked": "Blocked",
+          "done": "Done"
+        },
+        "commit": "Commit {{sha}}",
+        "commitError": {
+          "noChanges": "Finished, but the files the team reported have no changes, so nothing was committed",
+          "noFiles": "Finished, but the team did not report which files changed, so nothing was committed",
+          "other": "The commit failed: {{message}}"
+        },
+        "verdict": {
+          "passed": "Verifier: passed",
+          "blocked": "Verifier: blocked",
+          "changes_requested": "Verifier: changes requested"
+        },
+        "evidence": "Checks run",
+        "concerns": "Before you accept",
+        "questions": "Questions for you ({{count}} waiting)",
+        "unknownMember": "A member",
+        "answerPlaceholder": "Your answer, sent to {{member}}",
+        "send": "Send",
+        "sent": "Your answer went to {{member}}",
+        "answered": "Answered: {{answer}}",
+        "refusals": "Refused actions ({{count}})",
+        "refusalKind": {
+          "command": "Command",
+          "write": "File write"
+        },
+        "times": "×{{count}}",
+        "uncommitted": "Changes left uncommitted in the workspace ({{count}})",
+        "problems": "Problems during the night",
+        "review": "Review in the team",
+        "endNow": "End night duty now",
+        "endConfirm": "End night duty now? The team stops and finished requirements are committed.",
+        "endedNow": "Night duty ended",
+        "last": "Last night"
+      },
+      "errors": {
+        "pastEnd": "The end time has passed",
+        "running": "This team is already on night duty",
+        "noTeam": "The team was not found",
+        "notIsolated": "The team works in the folder you chose; move it to its own workspace first",
+        "dirty": "The team workspace has uncommitted changes; commit or discard them in the Git panel first",
+        "operation": "A merge or rebase is in progress in the team workspace; finish it first",
+        "baseMissing": "The team branch's base branch was not found",
+        "syncConflict": "Bringing the base branch into the team branch conflicts, so it was undone. Use Update from base in the Git panel and resolve the conflicts",
+        "syncFailed": "The team branch could not be updated",
+        "noWork": "No confirmed requirement is waiting for work. Confirm the requirements with the lead first",
+        "noQuestion": "The question was not found",
+        "emptyAnswer": "Write an answer first",
+        "notRepository": "The team folder is not in a Git repository",
+        "detached": "The repository is not on a branch; switch to one first",
+        "noCommits": "The repository has no commits yet",
+        "nameTaken": "A team branch or folder of that name already exists",
+        "worktreeFailed": "The team's own workspace could not be created"
+      }
     }
   }
 }

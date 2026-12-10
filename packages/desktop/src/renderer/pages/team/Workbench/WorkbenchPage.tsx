@@ -15,6 +15,7 @@ import { toWorkbench, useWorkbenchSettings } from '@renderer/pages/todo/workbenc
 import { useTeamList } from '../hooks/useTeamList';
 import TeamPage, { type TeamFocusRequest } from '../TeamPage';
 import DocsTab from './DocsTab';
+import NightDutyEntry from './NightDuty';
 import OverviewTab from './OverviewTab';
 import { useWorkbenchTodos } from './useWorkbenchData';
 import WorkbenchSettingsModal from './WorkbenchSettingsModal';
@@ -140,6 +141,7 @@ const WorkbenchPage: React.FC<{ team: TTeam }> = ({ team }) => {
             </Tag>
           )}
         </span>
+        <NightDutyEntry team_id={team.id} onOpenTeam={() => setTab('team')} />
         <Tooltip content={t('team.workbench.settings.open')} mini>
           <Button
             size='small'

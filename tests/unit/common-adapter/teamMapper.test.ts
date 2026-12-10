@@ -101,6 +101,20 @@ describe('teamMapper', () => {
     expect(team.agents).toHaveLength(1);
   });
 
+  it('reads the workspace mode AionCore returns, and takes an unknown or missing one as shared', () => {
+    const base = {
+      id: 'team-1',
+      name: 'Alpha',
+      workspace: '/repo-alpha',
+      assistants: [],
+      created_at: 1,
+      updated_at: 2,
+    };
+    expect(fromBackendTeam({ ...base, workspace_mode: 'isolated' }).workspace_mode).toBe('isolated');
+    expect(fromBackendTeam({ ...base, workspace_mode: 'elsewhere' }).workspace_mode).toBe('shared');
+    expect(fromBackendTeam(base).workspace_mode).toBe('shared');
+  });
+
   it('prefers the concrete backend over generic agent_type when hydrating assistant runtime fields', () => {
     const assistant = fromBackendAssistant({
       ...contextResetReady,

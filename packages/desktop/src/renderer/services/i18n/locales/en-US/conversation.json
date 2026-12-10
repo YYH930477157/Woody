@@ -1313,7 +1313,11 @@
       "removeConfirm": "Delete",
       "removed": "Deleted the workspace and branch {{branch}}",
       "removeFailed": "Could not delete: {{message}}. If files are in use, stop the team members and close programs that have this folder open.",
-      "branchKept": "The folder was deleted, but branch {{branch}} could not be: {{message}}"
+      "branchKept": "The folder was deleted, but branch {{branch}} could not be: {{message}}",
+      "update": "Update from {{base}}",
+      "updated": "The new commits of {{base}} are now in the team branch",
+      "alreadyCurrent": "The team branch already has every commit of {{base}}",
+      "updateConflict": "Updating the team branch from {{base}} conflicts in {{files}}. Resolve them in Git history → Resolve conflicts and commit."
     }
   },
   "sessionFiles": {
