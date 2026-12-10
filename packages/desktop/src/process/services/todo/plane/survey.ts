@@ -559,13 +559,12 @@ export async function collectPlaneSurvey(input: PlaneSurveyInput): Promise<Plane
   }
 
   const fieldsOut: PlaneSurveyField[] = [...fields]
-    .map(([key, stat]) => ({
-      key,
-      types: [...stat.types].toSorted(),
-      filled: stat.filled,
-      standard: STANDARD_FIELDS.has(key),
-      ...(stat.nested?.size ? { nested: [...stat.nested].toSorted() } : {}),
-    }))
+    .map(([key, stat]) =>
+      Object.assign(
+        { key, types: [...stat.types].toSorted(), filled: stat.filled, standard: STANDARD_FIELDS.has(key) },
+        stat.nested?.size ? { nested: [...stat.nested].toSorted() } : {}
+      )
+    )
     .toSorted((a, b) => Number(a.standard) - Number(b.standard) || a.key.localeCompare(b.key))
     .slice(0, FIELDS_MAX);
 
