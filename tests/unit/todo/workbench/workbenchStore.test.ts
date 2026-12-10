@@ -11,7 +11,9 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   belongsToWorkbench,
   cleanAliases,
+  cleanPlaneProjects,
   normalizeProjectName,
+  workbenchFor,
   workbenchProjectNames,
 } from '@/common/types/todo/workbench';
 import { createWorkbenchStore, listDocuments } from '@process/services/todo/workbenchStore';
@@ -28,17 +30,69 @@ describe('workbench project names', () => {
   it('matches a todo to the workbench name or one of its aliases, never an empty project', () => {
     const names = workbenchProjectNames('北辰 A1', ['BC-A1', '北辰A1', '']);
     expect(names).toEqual(['北辰 A1', 'BC-A1']);
-    expect(belongsToWorkbench('bc a1', names)).toBe(true);
-    expect(belongsToWorkbench('北辰A1', names)).toBe(true);
-    expect(belongsToWorkbench('天枢', names)).toBe(false);
-    expect(belongsToWorkbench(undefined, names)).toBe(false);
-    expect(belongsToWorkbench('  ', names)).toBe(false);
+    const scope = { names };
+    expect(belongsToWorkbench({ project: 'bc a1' }, scope)).toBe(true);
+    expect(belongsToWorkbench({ project: '北辰A1' }, scope)).toBe(true);
+    expect(belongsToWorkbench({ project: '天枢' }, scope)).toBe(false);
+    expect(belongsToWorkbench({}, scope)).toBe(false);
+    expect(belongsToWorkbench({ project: '  ' }, scope)).toBe(false);
   });
 
   it('stores aliases trimmed and capped, without repeats or the workbench name', () => {
     const long = 'x'.repeat(200);
     expect(cleanAliases([' BC-A1 ', 'bc a1', '北辰 A1', 3, long], '北辰A1')).toEqual(['BC-A1', 'x'.repeat(80)]);
     expect(cleanAliases(Array.from({ length: 40 }, (_, index) => `P${index}`))).toHaveLength(20);
+  });
+});
+
+const fromMeter = (project: string) => ({ project, plane_ref: { connection_id: 'c1', project_id: 'p-meter' } });
+
+describe('workbenches bound to Plane projects', () => {
+  const meter = { connection_id: 'c1', project_id: 'p-meter', name: '电表项目', identifier: 'METER' };
+
+  it('claims every work item of a bound project, whatever the project is called', () => {
+    const scope = { names: ['北辰 A1'], plane_projects: [meter] };
+    expect(belongsToWorkbench(fromMeter('电表项目（改名后）'), scope)).toBe(true);
+    // Same project id on another Plane deployment is another project.
+    expect(belongsToWorkbench({ project: 'x', plane_ref: { connection_id: 'c2', project_id: 'p-meter' } }, scope)).toBe(
+      false
+    );
+  });
+
+  it('keeps a work item of a project bound elsewhere off a workbench that only shares its name', () => {
+    const named = { names: ['电表项目'], plane_projects: [], taken: [meter] };
+    const bound = { names: ['北辰 A1'], plane_projects: [meter], taken: [] };
+    expect(belongsToWorkbench(fromMeter('电表项目'), named)).toBe(false);
+    expect(belongsToWorkbench(fromMeter('电表项目'), bound)).toBe(true);
+    // An email todo of that name still belongs to the named workbench.
+    expect(belongsToWorkbench({ project: '电表项目' }, named)).toBe(true);
+  });
+
+  it('places a todo on the bound workbench before one that matches its name', () => {
+    const named = { id: 'named', names: ['电表项目'] };
+    const bound = { id: 'bound', names: ['北辰 A1'], plane_projects: [meter] };
+    expect(workbenchFor(fromMeter('电表项目'), [named, bound])?.id).toBe('bound');
+    expect(workbenchFor({ project: '电表项目' }, [named, bound])?.id).toBe('named');
+    expect(workbenchFor({ project: '天枢' }, [named, bound])).toBeNull();
+  });
+
+  it('stores bound projects complete, once each and capped', () => {
+    const cleaned = cleanPlaneProjects([
+      meter,
+      { ...meter, name: 'again' },
+      { connection_id: 'c1', name: 'no id' },
+      null,
+      'text',
+      ...Array.from({ length: 30 }, (_, index) => ({
+        connection_id: 'c1',
+        project_id: `p${index}`,
+        name: `P${index}`,
+      })),
+    ]);
+    expect(cleaned[0]).toEqual(meter);
+    expect(cleaned[1]).toEqual({ connection_id: 'c1', project_id: 'p0', name: 'P0', identifier: '' });
+    expect(cleaned).toHaveLength(20);
+    expect(cleanPlaneProjects(undefined)).toEqual([]);
   });
 });
 
@@ -51,7 +105,13 @@ describe('workbench settings store', () => {
 
   it('gives defaults for a team without settings and keeps what was saved', () => {
     const store = createWorkbenchStore(path.join(dir, 'todo', 'workbench.json'));
-    expect(store.get('team-1')).toEqual({ team_id: 'team-1', aliases: [], requirements_dir: null, updated_at: 0 });
+    expect(store.get('team-1')).toEqual({
+      team_id: 'team-1',
+      aliases: [],
+      plane_projects: [],
+      requirements_dir: null,
+      updated_at: 0,
+    });
 
     const requirements = path.join(dir, 'reqs');
     store.save({ team_id: 'team-1', aliases: ['BC-A1', '北辰 A1'], requirements_dir: requirements }, '北辰A1');
@@ -71,6 +131,35 @@ describe('workbench settings store', () => {
     expect(store.remove('team-2')).toBe(true);
     expect(store.remove('team-2')).toBe(false);
     expect(store.list().map((entry) => entry.team_id)).toEqual(['team-1']);
+  });
+
+  it('binds Plane projects, and keeps them when other parts are saved', () => {
+    const store = createWorkbenchStore(path.join(dir, 'workbench.json'));
+    const meter = { connection_id: 'c1', project_id: 'p-meter', name: '电表项目', identifier: 'METER' };
+    store.save({ team_id: 'team-1', plane_projects: [meter, meter] });
+    expect(store.save({ team_id: 'team-1', aliases: ['BC-A1'] }).plane_projects).toEqual([meter]);
+    expect(store.save({ team_id: 'team-1', plane_projects: [] }).plane_projects).toEqual([]);
+  });
+
+  it('refuses a Plane project another live workbench is bound to', () => {
+    const store = createWorkbenchStore(path.join(dir, 'workbench.json'));
+    const meter = { connection_id: 'c1', project_id: 'p-meter', name: '电表项目', identifier: 'METER' };
+    store.save({ team_id: 'team-1', plane_projects: [meter] });
+    expect(() => store.save({ team_id: 'team-2', plane_projects: [meter] })).toThrow('workbench.planeProjectTaken');
+    expect(store.get('team-2').plane_projects).toEqual([]);
+    // team-1 was deleted: its leftover settings no longer hold the project.
+    expect(store.save({ team_id: 'team-2', plane_projects: [meter] }, '', new Set(['team-2'])).plane_projects).toEqual([
+      meter,
+    ]);
+  });
+
+  it('reads settings written before Plane projects could be bound', () => {
+    const file = path.join(dir, 'workbench.json');
+    writeFileSync(
+      file,
+      JSON.stringify({ version: 1, workbenches: [{ team_id: 't', aliases: ['A'], requirements_dir: null }] })
+    );
+    expect(createWorkbenchStore(file).get('t').plane_projects).toEqual([]);
   });
 
   it('refuses a relative requirement folder and a missing team id', () => {

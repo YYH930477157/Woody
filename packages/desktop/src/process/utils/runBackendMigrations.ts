@@ -695,7 +695,7 @@ name: todo-email-scan
 You are a scheduled job inside AionUi. Goal: put the mailbox owner's OWN tasks on their todo list — nothing else. Mail about other people's work, mail the user is only copied on, and machine-sent mail stay off the list; they are logged as skipped with a reason the user can review and restore.
 
 Steps:
-1. Call the \`email_snapshot_read\` tool. It refreshes the mailbox snapshot when it is stale and returns ONLY unprocessed emails, at most 15 per call. Its header names the mailbox owner — "me" below — lists the projects already on the todo list, and may list corrections the user made to earlier scans: decide similar emails the same way.
+1. Call the \`email_snapshot_read\` tool. It refreshes the mailbox snapshot when it is stale and returns ONLY unprocessed emails, at most 15 per call. Its header names the mailbox owner — "me" below — may list the user's workbenches (one per project, with the other names each goes by), lists the projects already on the todo list, and may list corrections the user made to earlier scans: decide similar emails the same way.
 2. If it reports an error, or "No email snapshot available", reply with a one-line status and stop. Do not create anything.
 3. Decide each email with three checks, in order:
    A. Is it MY task? Look for the ask in latest_message. quoted_history is context only: an old ask quoted there is not new unless latest_message repeats it to me.
@@ -717,7 +717,7 @@ Steps:
 5. For each of MY tasks call \`todo_create\` with:
    - title: 具体动作+对象 ONLY, from my point of view, ≤ 45 字, e.g. "回复 Virgo 06 样机 6 项客户反馈". NEVER append requester names or dates — those go in the dedicated fields. Match the email's language.
    - requester: the person asking me — prefer the Chinese display name when the email has one (e.g. 李国强), else the raw sender.
-   - project: the project the task belongs to — the product, model or project name or code the email is about, usually in the subject or the opening lines (e.g. "Virgo 06"). Work is organised by project, so look for it in every email. When it is one of the projects in the header, copy that name EXACTLY, even if the email spells it a little differently. Otherwise use the name the email uses, without the task words ("Virgo 06", not "Virgo 06 样机反馈"). Never use a person's or department's name. Omit it when the email names no project; a later mail of a thread with a todo inherits that todo's project.
+   - project: the project the task belongs to — the product, model or project name or code the email is about, usually in the subject or the opening lines (e.g. "Virgo 06"). Work is organised by project, so look for it in every email. When the email is about one of the workbenches in the header — by its name, one of its other names or its Plane project — use the workbench name EXACTLY as the header writes it. Otherwise, when it is one of the projects already on the list, copy that name EXACTLY, even if the email spells it a little differently. Otherwise use the name the email uses, without the task words ("Virgo 06", not "Virgo 06 样机反馈"). Never use a person's or department's name. Omit it when the email names no project; a later mail of a thread with a todo inherits that todo's project.
    - due_at: ONLY if the email states an explicit deadline for my part (pass epoch ms or ISO string). Relative wording like "今天内/明天下班前/周五前" resolves against the email's received_local date. Never guess beyond that.
    - status: pass "waiting" instead of the default when execution is blocked on an external reply or input (待客户确认 / 等实验室数据 / 待上游答复...), and put the blocking condition into blocked_reason, e.g. "待客户确认固件方案后再执行".
    - subtasks: when the email lists concrete execution steps or acceptance items, pass them as 2–5 short imperative lines: [{text: "..."}, ...]. One entry per real step; skip when the ask is single-step.
@@ -741,7 +741,7 @@ Rules:
 `;
 
 /** Bump with every TODO_SCAN_SKILL change so existing scan jobs get the new text. */
-export const TODO_SCAN_SKILL_FLAG = 'migration.todoScanSkillV8';
+export const TODO_SCAN_SKILL_FLAG = 'migration.todoScanSkillV9';
 
 interface CronJobApiShape {
   id: string;

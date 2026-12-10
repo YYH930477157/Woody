@@ -8,36 +8,60 @@ import { useCallback, useMemo } from 'react';
 import useSWR from 'swr';
 import { ipcBridge } from '@/common';
 import type { TTeam } from '@/common/types/team/teamTypes';
-import type { ITodoItem } from '@/common/types/todo/todoTypes';
 import {
-  belongsToWorkbench,
   normalizeProjectName,
+  workbenchFor,
   workbenchProjectNames,
+  type WorkbenchPlaneProject,
   type WorkbenchSettings,
+  type WorkbenchTodoKey,
 } from '@/common/types/todo/workbench';
 import { useTeamList } from '@renderer/pages/team/hooks/useTeamList';
 
 /** SWR key of the saved workbench settings; mutate it after saving. */
 export const WORKBENCH_SETTINGS_KEY = 'workbench/settings';
 
+/** A workbench; it is also the WorkbenchScope that decides its todos. */
 export type WorkbenchEntry = {
   team: TTeam;
   settings: WorkbenchSettings;
   /** The project names its todos carry: the workbench name first. */
   names: string[];
+  /** Plane projects whose work items are its todos. */
+  plane_projects: WorkbenchPlaneProject[];
+  /** Plane projects bound to other workbenches. */
+  taken: WorkbenchPlaneProject[];
 };
 
 const defaults = (team_id: string): WorkbenchSettings => ({
   team_id,
   aliases: [],
+  plane_projects: [],
   requirements_dir: null,
   updated_at: 0,
 });
 
-/** One workbench from a team and the saved settings. */
-export function toWorkbench(team: TTeam, saved: readonly WorkbenchSettings[] | undefined): WorkbenchEntry {
+/**
+ * One workbench from a team and the saved settings. `liveTeams` are the teams that exist: a
+ * deleted team's saved Plane projects bind nothing.
+ */
+export function toWorkbench(
+  team: TTeam,
+  saved: readonly WorkbenchSettings[] | undefined,
+  liveTeams?: readonly TTeam[]
+): WorkbenchEntry {
   const settings = saved?.find((entry) => entry.team_id === team.id) ?? defaults(team.id);
-  return { team, settings, names: workbenchProjectNames(team.name, settings.aliases) };
+  const live = liveTeams ? new Set(liveTeams.map((entry) => entry.id)) : null;
+  const taken = (saved ?? [])
+    .filter((entry) => entry.team_id !== team.id && (!live || live.has(entry.team_id)))
+    .flatMap((entry) => entry.plane_projects ?? []);
+  return {
+    team,
+    settings,
+    names: workbenchProjectNames(team.name, settings.aliases),
+    plane_projects: settings.plane_projects ?? [],
+    taken,
+  };
 }
 
 /** The saved settings of every workbench, shared by the todo page and the workbench page. */
@@ -48,14 +72,13 @@ export function useWorkbenchSettings(enabled = true) {
   return { settings: data, refresh: mutate };
 }
 
-/** Every workbench (one per team), and the workbench a todo belongs to by its project name. */
+/** Every workbench (one per team), and the workbench a todo belongs to by its Plane project or project name. */
 export function useWorkbenches(enabled = true) {
   const { teams } = useTeamList();
   const { settings, refresh } = useWorkbenchSettings(enabled);
-  const workbenches = useMemo(() => teams.map((team) => toWorkbench(team, settings)), [teams, settings]);
+  const workbenches = useMemo(() => teams.map((team) => toWorkbench(team, settings, teams)), [teams, settings]);
   const workbenchOf = useCallback(
-    (todo: Pick<ITodoItem, 'project'>): WorkbenchEntry | null =>
-      workbenches.find((entry) => belongsToWorkbench(todo.project, entry.names)) ?? null,
+    (todo: WorkbenchTodoKey): WorkbenchEntry | null => workbenchFor(todo, workbenches),
     [workbenches]
   );
   return { workbenches, workbenchOf, refresh };

@@ -6,7 +6,13 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import type { PlaneConfigView, PlaneConnectionView, PlaneErrorCode, PlaneUser } from '@/common/types/todo/planeTypes';
+import type {
+  PlaneConfigView,
+  PlaneConnectionView,
+  PlaneErrorCode,
+  PlaneProjectSummary,
+  PlaneUser,
+} from '@/common/types/todo/planeTypes';
 import { PlaneApiError } from './client';
 
 /** Encrypts API tokens at rest; Electron's safeStorage in the app, a fake in tests. */
@@ -29,6 +35,7 @@ export type StoredConnection = {
   last_sync_at: number | null;
   last_sync_error: PlaneErrorCode | null;
   last_sync_count: number | null;
+  projects?: PlaneProjectSummary[];
 };
 
 type StoredConfig = { version: 1; connections: StoredConnection[] };

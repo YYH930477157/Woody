@@ -12,6 +12,7 @@ import { useSearchParams } from 'react-router-dom';
 import type { TTeam } from '@/common/types/team/teamTypes';
 import TodoPage from '@renderer/pages/todo';
 import { toWorkbench, useWorkbenchSettings } from '@renderer/pages/todo/workbench/useWorkbenches';
+import { useTeamList } from '../hooks/useTeamList';
 import TeamPage, { type TeamFocusRequest } from '../TeamPage';
 import DocsTab from './DocsTab';
 import OverviewTab from './OverviewTab';
@@ -52,8 +53,9 @@ const WorkbenchPage: React.FC<{ team: TTeam }> = ({ team }) => {
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   const { settings } = useWorkbenchSettings();
-  const workbench = useMemo(() => toWorkbench(team, settings), [team, settings]);
-  const todos = useWorkbenchTodos(workbench.names);
+  const { teams } = useTeamList();
+  const workbench = useMemo(() => toWorkbench(team, settings, teams), [team, settings, teams]);
+  const todos = useWorkbenchTodos(workbench);
 
   const setTab = useCallback(
     (next: WorkbenchTab) => {

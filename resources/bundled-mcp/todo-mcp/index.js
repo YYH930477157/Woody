@@ -547,13 +547,14 @@ function toolTodoList(params) {
 }
 
 const PLANE_ITEM_TIMEOUT_MS = 90000;
+const WORKBENCH_DIRECTORY_TIMEOUT_MS = 10000;
 
 /**
  * Plane work items are read by the Woody main process, which holds the API token; this process
  * only knows the address and secret of that endpoint (inherited from Woody through aioncore).
  */
 /** One request to the Woody main process; `what` names the thing that could not be reached. */
-async function callWoody(body, what) {
+async function callWoody(body, what, timeoutMs = PLANE_ITEM_TIMEOUT_MS) {
   const port = Number(process.env.AIONUI_TODO_RPC_PORT);
   const token = (process.env.AIONUI_TODO_RPC_TOKEN || '').trim();
   if (!Number.isInteger(port) || port <= 0 || !token) {
@@ -565,7 +566,7 @@ async function callWoody(body, what) {
       method: 'POST',
       headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(PLANE_ITEM_TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeoutMs),
     });
   } catch (error) {
     throw new Error(`Woody did not answer: ${error && error.message ? error.message : error}`);
@@ -729,6 +730,18 @@ async function toolTodoDelete(params) {
   });
 }
 
+/** Woody's list of workbenches and what else each project is called; '' when Woody cannot say. */
+async function workbenchDirectory() {
+  try {
+    return (
+      await callWoody({ action: 'workbench_directory' }, 'The workbench list', WORKBENCH_DIRECTORY_TIMEOUT_MS)
+    ).trim();
+  } catch {
+    // A scan still works without it: the project names already on the list follow.
+    return '';
+  }
+}
+
 async function toolEmailSnapshotRead() {
   if (!snapshotPath) throw new Error('email snapshot unavailable: AIONUI_TODO_DIR not set');
   const refreshFailure = await refreshSnapshotIfStale();
@@ -754,6 +767,8 @@ async function toolEmailSnapshotRead() {
     describeMailbox(snapshot),
     `${capped.length} unprocessed email(s) in this batch, ${(snapshot.emails || []).length} in snapshot, fetched_at=${snapshot.fetched_at}. ${next}`,
   ];
+  const workbenches = await workbenchDirectory();
+  if (workbenches) lines.push(workbenches);
   const projects = knownProjects(store.todos);
   if (projects.length) {
     lines.push(
@@ -903,7 +918,7 @@ const TOOLS = [
         project: {
           type: 'string',
           description:
-            'Project the task belongs to: the product, model or project name or code the email is about (e.g. "Virgo 06"). Reuse the exact spelling of a project already on the list; omit when the email names none. A todo from a known thread inherits its project when omitted.',
+            'Project the task belongs to: the product, model or project name or code the email is about (e.g. "Virgo 06"). When it is one of the workbenches (email_snapshot_read lists them with the other names each goes by), use the workbench name; otherwise reuse the exact spelling of a project already on the list; omit when the email names none. A todo from a known thread inherits its project when omitted.',
         },
         status: {
           type: 'string',

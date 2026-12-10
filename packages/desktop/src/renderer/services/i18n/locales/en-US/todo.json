@@ -223,6 +223,19 @@
   },
   "workbench": {
     "label": "Workbench",
+    "none": "Not on any workbench",
+    "assignPlaceholder": "Choose a workbench",
+    "assign": "Put on workbench",
+    "assigned": "Put on \"{{name}}\"",
+    "assignFailed": "Could not put the todo on the workbench. Try again.",
+    "aliasesFull": "This workbench has as many project names as it can keep. Remove some in the workbench settings first.",
+    "planeFull": "This workbench has as many Plane projects as it can keep. Unbind some in the workbench settings first.",
+    "planeTaken": "This Plane project is already bound to another workbench",
+    "assignHint": {
+      "plane": "Binds the Plane project \"{{project}}\" to the chosen workbench; all its work items go there from now on.",
+      "alias": "Adds \"{{project}}\" to the chosen workbench's project names; todos with that project go there from now on.",
+      "project": "This todo has no project; its project becomes the chosen workbench's name."
+    },
     "open": "Open workbench",
     "handOff": "Hand to team",
     "handOffAgain": "Hand to team again",

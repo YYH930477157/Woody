@@ -580,6 +580,13 @@
       "aliases": "Other project names in todos",
       "aliasesPlaceholder": "Type a project name and press Enter, e.g. PolarisA1, PA-1",
       "aliasesHint": "Todos whose project is \"{{name}}\" or one of these names belong to this workbench. Spaces, case and full-width characters are ignored.",
+      "planeProjects": "Bound Plane projects",
+      "planeProjectsPlaceholder": "Choose Plane projects",
+      "planeProjectsHint": "The work items of these Plane projects belong to this workbench whatever the project is called, even after it is renamed. A Plane project can be bound to one workbench only.",
+      "planeNotConnected": "Plane is not connected. Connect and sync it in Settings → Plane, then bind projects here.",
+      "planeNotSynced": "Sync Plane once to list your projects here",
+      "planeTaken": "Bound to \"{{name}}\"",
+      "planeTakenError": "A Plane project is already bound to another workbench. Unbind it there first.",
       "requirements": "Requirement documents folder",
       "requirementsHint": "A folder on this computer or a shared drive. Team members, the documentation expert included, read the requirement documents there and never write into it.",
       "saved": "Workbench settings saved"
@@ -590,6 +597,7 @@
     "todos": {
       "all": "View all",
       "footer": "Todos whose project is {{names}}. Changes here also show on the Todos page and in Plane.",
+      "footerPlane": "From the todos whose project is {{names}}, and the work items of the Plane projects {{plane}}. Changes here reach the todo page and Plane.",
       "empty": "No open todos for \"{{name}}\"",
       "summary": "{{open}} open · {{defects}} defects · {{overdue}} overdue",
       "defect": "Defect"

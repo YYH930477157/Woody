@@ -223,6 +223,19 @@
   },
   "workbench": {
     "label": "工作台",
+    "none": "不属于任何工作台",
+    "assignPlaceholder": "选择工作台",
+    "assign": "归到工作台",
+    "assigned": "已归到“{{name}}”",
+    "assignFailed": "归到工作台失败，请重试",
+    "aliasesFull": "这个工作台的项目名已经满了，请先在工作台设置里删掉一些",
+    "planeFull": "这个工作台绑定的 Plane 项目已经满了，请先在工作台设置里解除一些",
+    "planeTaken": "这个 Plane 项目已经绑定到别的工作台",
+    "assignHint": {
+      "plane": "会把 Plane 项目“{{project}}”绑定到所选工作台，这个项目的工作项以后都归到那里。",
+      "alias": "会把“{{project}}”记为所选工作台的项目名，项目为它的待办以后都归到那里。",
+      "project": "这条待办没有项目，会把它的项目设为所选工作台的名称。"
+    },
     "open": "打开工作台",
     "handOff": "交给团队",
     "handOffAgain": "再次交给团队",

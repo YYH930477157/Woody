@@ -167,7 +167,14 @@ export default function OverviewTab({
             {t('team.workbench.todos.all')}
           </Button>
         }
-        footer={t('team.workbench.todos.footer', { names: workbench.names.join(t('team.workbench.listSeparator')) })}
+        footer={
+          workbench.plane_projects.length
+            ? t('team.workbench.todos.footerPlane', {
+                names: workbench.names.join(t('team.workbench.listSeparator')),
+                plane: workbench.plane_projects.map((project) => project.name).join(t('team.workbench.listSeparator')),
+              })
+            : t('team.workbench.todos.footer', { names: workbench.names.join(t('team.workbench.listSeparator')) })
+        }
       >
         {todos.loading && todos.todos.length === 0 ? (
           <Spin className='block mx-auto my-16px' size={18} />

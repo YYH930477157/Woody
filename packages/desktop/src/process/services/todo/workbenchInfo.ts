@@ -15,7 +15,13 @@ import { httpRequest } from '@/common/adapter/httpBridge';
 import { fromBackendTeamList } from '@/common/adapter/teamMapper';
 import type { TTeam } from '@/common/types/team/teamTypes';
 import type { ITodoItem } from '@/common/types/todo/todoTypes';
-import { belongsToWorkbench, workbenchProjectNames, type WorkbenchSettings } from '@/common/types/todo/workbench';
+import {
+  belongsToWorkbench,
+  matchesProjectName,
+  workbenchProjectNames,
+  type WorkbenchPlaneProject,
+  type WorkbenchSettings,
+} from '@/common/types/todo/workbench';
 
 export type WorkbenchQuery = { workspace?: string; name?: string };
 
@@ -73,7 +79,12 @@ export function selectWorkbenches(
 ): WorkbenchMatch {
   const name = query.name?.trim();
   const picked = name
-    ? teams.filter((team) => belongsToWorkbench(name, workbenchProjectNames(team.name, settings(team.id).aliases)))
+    ? teams.filter((team) => {
+        const saved = settings(team.id);
+        // A bound Plane project's name or identifier names the workbench too.
+        const planeNames = saved.plane_projects.flatMap((project) => [project.name, project.identifier]);
+        return matchesProjectName(name, [...workbenchProjectNames(team.name, saved.aliases), ...planeNames]);
+      })
     : query.workspace
       ? teams.filter((team) => sameFolder(team.workspace, query.workspace ?? ''))
       : [];
@@ -100,16 +111,42 @@ function todoLine(todo: ITodoItem): string {
   return `- ${parts.join(' · ')}`;
 }
 
+const planeLabel = (project: WorkbenchPlaneProject): string =>
+  project.identifier && project.identifier !== project.name ? `${project.name} (${project.identifier})` : project.name;
+
+/**
+ * Every workbench in a few lines, for an email scan: the name a todo of that project carries, and
+ * what else the project is called (aliases, bound Plane projects). Empty when there is none.
+ */
+export function describeWorkbenchDirectory(teams: TTeam[], settings: (team_id: string) => WorkbenchSettings): string {
+  if (!teams.length) return '';
+  const lines = teams.map((team) => {
+    const saved = settings(team.id);
+    const also = [
+      ...workbenchProjectNames(team.name, saved.aliases).slice(1),
+      ...saved.plane_projects.map((project) => `Plane project ${planeLabel(project)}`),
+    ];
+    return `- ${team.name}${also.length ? ` — also called: ${also.join('; ')}` : ''}`;
+  });
+  return [
+    "The user's workbenches, one per project. When an email is about one of them, set project to the workbench name exactly as written here:",
+    ...lines,
+  ].join('\n');
+}
+
 /** One workbench as the agent reads it. */
 export function describeWorkbench(
   team: TTeam,
   settings: WorkbenchSettings,
   outputDir: string | null,
-  todos: ITodoItem[]
+  todos: ITodoItem[],
+  /** Plane projects bound to other workbenches. */
+  taken: readonly WorkbenchPlaneProject[] = []
 ): string {
   const names = workbenchProjectNames(team.name, settings.aliases);
+  const scope = { names, plane_projects: settings.plane_projects, taken };
   const open = todos
-    .filter((todo) => todo.status !== 'done' && belongsToWorkbench(todo.project, names))
+    .filter((todo) => todo.status !== 'done' && belongsToWorkbench(todo, scope))
     .toSorted((a, b) => (a.due_at ?? Number.MAX_SAFE_INTEGER) - (b.due_at ?? Number.MAX_SAFE_INTEGER));
   const members = team.assistants.map(
     (member) => `${member.assistant_name}${member.role === 'leader' ? ' (lead)' : ''}`
@@ -117,6 +154,9 @@ export function describeWorkbench(
   const lines = [
     `Workbench: ${team.name}`,
     `Project names its todos carry: ${names.join(', ')}`,
+    ...(settings.plane_projects.length
+      ? [`Plane projects whose work items are its todos: ${settings.plane_projects.map(planeLabel).join(', ')}`]
+      : []),
     `Code folder: ${team.workspace || '(none)'}`,
     `Requirement documents folder: ${
       settings.requirements_dir ?? '(not chosen; the user picks it on the workbench, tab 需求文档 / Requirements)'
@@ -147,9 +187,17 @@ export async function workbenchInfo(
     const list = picked.map((team) => `- ${team.name} · code folder ${team.workspace || '(none)'}`);
     return { text: `${asked} Workbenches (call again with name):\n${list.join('\n')}` };
   }
+  const takenBy = (team: TTeam) =>
+    teams.filter((other) => other.id !== team.id).flatMap((other) => settings(other.id).plane_projects);
   const blocks = await Promise.all(
     picked.map(async (team) =>
-      describeWorkbench(team, settings(team.id), await teamOutputDir(api, team).catch((): null => null), todos)
+      describeWorkbench(
+        team,
+        settings(team.id),
+        await teamOutputDir(api, team).catch((): null => null),
+        todos,
+        takenBy(team)
+      )
     )
   );
   return { text: blocks.join('\n\n') };

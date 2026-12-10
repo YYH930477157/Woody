@@ -8,7 +8,12 @@ import { useMemo } from 'react';
 import useSWR from 'swr';
 import { ipcBridge } from '@/common';
 import type { ITodoItem } from '@/common/types/todo/todoTypes';
-import { belongsToWorkbench, type WorkbenchDocumentList, type WorkbenchFolder } from '@/common/types/todo/workbench';
+import {
+  belongsToWorkbench,
+  type WorkbenchDocumentList,
+  type WorkbenchFolder,
+  type WorkbenchScope,
+} from '@/common/types/todo/workbench';
 import { groupOf } from '@renderer/pages/todo/todoModel';
 
 /** The todo page writes todo.json too, and the email scan and Plane sync run in the background. */
@@ -22,13 +27,13 @@ export type WorkbenchTodoCounts = { open: number; defects: number; overdue: numb
 const byUrgency = (a: ITodoItem, b: ITodoItem): number =>
   (a.due_at ?? Number.MAX_SAFE_INTEGER) - (b.due_at ?? Number.MAX_SAFE_INTEGER) || b.created_at - a.created_at;
 
-/** The workbench's todos (by its project names), its open ones by urgency, and their counts. */
-export function useWorkbenchTodos(names: readonly string[]) {
+/** The workbench's todos (by its Plane projects and project names), its open ones by urgency, and their counts. */
+export function useWorkbenchTodos(scope: WorkbenchScope) {
   const { data, mutate, isLoading } = useSWR<ITodoItem[]>('workbench/todos', () => ipcBridge.todo.list.invoke(), {
     refreshInterval: TODOS_REFRESH_MS,
   });
   return useMemo(() => {
-    const todos = (data ?? []).filter((item) => belongsToWorkbench(item.project, names));
+    const todos = (data ?? []).filter((item) => belongsToWorkbench(item, scope));
     const open = todos.filter((item) => item.status !== 'done').toSorted(byUrgency);
     const counts: WorkbenchTodoCounts = {
       open: open.length,
@@ -37,7 +42,7 @@ export function useWorkbenchTodos(names: readonly string[]) {
       handedOff: open.filter((item) => item.handoff).length,
     };
     return { todos, open, counts, loading: isLoading, refresh: mutate };
-  }, [data, names, isLoading, mutate]);
+  }, [data, scope, isLoading, mutate]);
 }
 
 /** The documents in one of the workbench's folders, refreshed while shown. */

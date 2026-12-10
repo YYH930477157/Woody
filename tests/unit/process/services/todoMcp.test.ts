@@ -528,4 +528,53 @@ describe('bundled Todo MCP email ownership', () => {
       await new Promise<void>((resolve) => woody.close(() => resolve()));
     }
   });
+
+  it('puts the workbench list Woody gives into the email scan header', async () => {
+    const seen: unknown[] = [];
+    const directory = "The user's workbenches, one per project.\n- 北辰 A1 — also called: BC-A1";
+    const woody = createServer((incoming, response) => {
+      void readBody(incoming).then((body) => {
+        seen.push(body);
+        response.writeHead(200, { 'Content-Type': 'application/json' });
+        response.end(JSON.stringify({ text: directory }));
+      });
+    });
+    await new Promise<void>((resolve) => woody.listen(0, '127.0.0.1', resolve));
+    const address = woody.address();
+    const port = typeof address === 'object' && address ? address.port : 0;
+    try {
+      await stopServer();
+      startServer({ AIONUI_TODO_RPC_PORT: String(port), AIONUI_TODO_RPC_TOKEN: 'secret-for-test' });
+      writeMailbox([{ message_id: 'm1', subject: 'BC-A1 样机反馈', to: [ME] }]);
+
+      const { header } = await readBatch();
+
+      expect(header).toContain('- 北辰 A1 — also called: BC-A1');
+      expect(seen).toEqual([{ action: 'workbench_directory' }]);
+    } finally {
+      await new Promise<void>((resolve) => woody.close(() => resolve()));
+    }
+  });
+
+  it('still reads the email batch when Woody cannot give the workbench list', async () => {
+    const woody = createServer((_incoming, response) => {
+      response.writeHead(500, { 'Content-Type': 'application/json' });
+      response.end(JSON.stringify({ error: 'backend down' }));
+    });
+    await new Promise<void>((resolve) => woody.listen(0, '127.0.0.1', resolve));
+    const address = woody.address();
+    const port = typeof address === 'object' && address ? address.port : 0;
+    try {
+      await stopServer();
+      startServer({ AIONUI_TODO_RPC_PORT: String(port), AIONUI_TODO_RPC_TOKEN: 'secret-for-test' });
+      writeMailbox([{ message_id: 'm1', subject: '评审方案', to: [ME] }]);
+
+      const { header, emails } = await readBatch();
+
+      expect(header).not.toContain('workbenches');
+      expect(emails.has('m1')).toBe(true);
+    } finally {
+      await new Promise<void>((resolve) => woody.close(() => resolve()));
+    }
+  });
 });

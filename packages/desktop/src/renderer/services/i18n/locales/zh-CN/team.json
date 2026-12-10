@@ -580,6 +580,13 @@
       "aliases": "待办的其他项目名",
       "aliasesPlaceholder": "输入项目名后回车，例如 北辰A1、BC-A1",
       "aliasesHint": "项目为「{{name}}」或这些名字的待办都归到这个工作台。空格、大小写和全半角不同也算同一个名字。",
+      "planeProjects": "绑定的 Plane 项目",
+      "planeProjectsPlaceholder": "选择 Plane 项目",
+      "planeProjectsHint": "这些 Plane 项目的工作项都归到这个工作台，不管项目名叫什么，改名后也不变。一个 Plane 项目只能绑定一个工作台。",
+      "planeNotConnected": "还没有连接 Plane。在 设置 → Plane配置 里连接并同步后，可以在这里绑定项目。",
+      "planeNotSynced": "同步一次 Plane 后，这里会列出你的项目",
+      "planeTaken": "已绑定到“{{name}}”",
+      "planeTakenError": "有 Plane 项目已经绑定到别的工作台，请先在那边解除绑定",
       "requirements": "需求文档位置",
       "requirementsHint": "可以是本机或共享盘上的文件夹。团队成员（包括文档专家）从这里读需求文档，不会往里写文件。",
       "saved": "工作台设置已保存"
@@ -590,6 +597,7 @@
     "todos": {
       "all": "查看全部",
       "footer": "取自“待办事项”里项目为 {{names}} 的待办；在这里的改动会同步到待办页和 Plane。",
+      "footerPlane": "取自“待办事项”里项目为 {{names}} 的待办，以及 Plane 项目 {{plane}} 的工作项；在这里的改动会同步到待办页和 Plane。",
       "empty": "“{{name}}”没有未完成的待办",
       "summary": "未完成 {{open}} · 缺陷 {{defects}} · 逾期 {{overdue}}",
       "defect": "缺陷"

@@ -324,7 +324,18 @@ export function createPlaneService(deps: PlaneServiceDeps) {
         return result;
       });
       const open = incoming.filter((fields) => fields.status !== 'done').length;
-      config.patch(connection.id, { user: me, last_sync_at: at, last_sync_error: null, last_sync_count: open });
+      config.patch(connection.id, {
+        user: me,
+        last_sync_at: at,
+        last_sync_error: null,
+        last_sync_count: open,
+        // What a workbench can be bound to; refused projects stay listed, the user is a member.
+        projects: projects.map((project) => ({
+          id: project.id,
+          name: project.name.trim() || project.identifier || project.id,
+          identifier: project.identifier ?? '',
+        })),
+      });
       return { ...base, ok: true, count: incoming.length, added: merged.added, removed: merged.removed };
     } catch (error) {
       config.patch(connection.id, { last_sync_at: now(), last_sync_error: codeOf(error) });

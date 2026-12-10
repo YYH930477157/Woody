@@ -34,7 +34,12 @@ import { createPlaneService, PlaneApiError } from '@process/services/todo/plane'
 import { describePlaneItem, planeErrorText } from '@process/services/todo/plane/details';
 import { surveyFileName } from '@process/services/todo/plane/survey';
 import { createTodoStoreService, getTodoDir, getTodoSnapshotPath, newTodoId } from '@process/services/todo/todoStore';
-import { backendWorkbenchApi, teamOutputDir, workbenchInfo } from '@process/services/todo/workbenchInfo';
+import {
+  backendWorkbenchApi,
+  describeWorkbenchDirectory,
+  teamOutputDir,
+  workbenchInfo,
+} from '@process/services/todo/workbenchInfo';
 import { createWorkbenchStore, listDocuments } from '@process/services/todo/workbenchStore';
 import { app, BrowserWindow, dialog, net, safeStorage } from 'electron';
 import fs from 'fs';
@@ -82,6 +87,16 @@ export function initTodoBridge(): void {
         return { text: 'The workbench list could not be read right now; try again in a moment.', error: true };
       }
     },
+    workbenchDirectory: async () => {
+      try {
+        return {
+          text: describeWorkbenchDirectory(await backendWorkbenchApi.teams(), (id) => workbenches.get(id)),
+        };
+      } catch (error) {
+        console.warn('[TodoBridge] the workbench directory failed:', error);
+        return { text: 'The workbench list could not be read right now.', error: true };
+      }
+    },
     docStandard: async (kind) => ({ text: describeDocStandard(docStandards.get(), kind) }),
   });
 
@@ -92,7 +107,16 @@ export function initTodoBridge(): void {
 
   ipcBridge.workbench.list.provider(async () => workbenches.list());
   ipcBridge.workbench.get.provider(async ({ team_id }) => workbenches.get(team_id));
-  ipcBridge.workbench.save.provider(async ({ name, ...input }) => workbenches.save(input, name));
+  ipcBridge.workbench.save.provider(async ({ name, ...input }) => {
+    // A deleted team's settings stay in the file; only live teams keep their Plane projects.
+    const live = input.plane_projects?.length
+      ? await backendWorkbenchApi.teams().then(
+          (teams) => new Set(teams.map((team) => team.id)),
+          (): undefined => undefined
+        )
+      : undefined;
+    return workbenches.save(input, name, live);
+  });
   ipcBridge.workbench.documents.provider(async ({ team_id, folder }) => {
     if (folder === 'requirements') return listDocuments(workbenches.get(team_id).requirements_dir);
     const team = (await backendWorkbenchApi.teams()).find((entry) => entry.id === team_id);

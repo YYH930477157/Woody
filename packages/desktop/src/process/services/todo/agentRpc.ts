@@ -7,7 +7,8 @@
 /**
  * The todo MCP's line to the main process, for what only the main process can do: read a Plane
  * work item with the saved API token, which never leaves this process, and describe a workbench
- * (its folders, code team and todos), which needs the backend's teams; it also hands the
+ * (its folders, code team and todos) or list every workbench's names for an email scan, which
+ * needs the backend's teams; it also hands the
  * documentation expert the user's document standards, kept in the app's data folder. A local HTTP endpoint with
  * a per-start secret; aioncore inherits the address and secret at spawn and passes them to the todo
  * MCP it starts, so it must start before the backend (see index.ts). The handlers are set later,
@@ -44,6 +45,8 @@ const workbenchSchema = z
   })
   .strict();
 
+const workbenchDirectorySchema = z.object({ action: z.literal('workbench_directory') }).strict();
+
 const docStandardSchema = z
   .object({
     action: z.literal('doc_standard'),
@@ -51,17 +54,24 @@ const docStandardSchema = z
   })
   .strict();
 
-type Action = 'plane_item' | 'workbench' | 'doc_standard';
+type Action = 'plane_item' | 'workbench' | 'workbench_directory' | 'doc_standard';
 
 const INVALID: Record<Action, string> = {
   plane_item: 'Give the todo id (from todo_list), the readable id such as METER-12, or the Plane page link.',
   workbench: 'Give the workbench name, or nothing to use your workspace.',
+  workbench_directory: 'Send no other fields.',
   doc_standard: 'Give kind: manual (user manual), spec (order specification) or check (requirement consistency check).',
 };
 
-const SCHEMAS = { plane_item: planeItemSchema, workbench: workbenchSchema, doc_standard: docStandardSchema };
+const SCHEMAS = {
+  plane_item: planeItemSchema,
+  workbench: workbenchSchema,
+  workbench_directory: workbenchDirectorySchema,
+  doc_standard: docStandardSchema,
+};
 
-const actionOf = (value: unknown): Action => (value === 'workbench' || value === 'doc_standard' ? value : 'plane_item');
+const actionOf = (value: unknown): Action =>
+  value === 'workbench' || value === 'workbench_directory' || value === 'doc_standard' ? value : 'plane_item';
 
 /** What the agent reads: the text, and whether it is an error. */
 export type TodoAgentReply = { text: string; error?: boolean };
@@ -69,6 +79,8 @@ export type TodoAgentReply = { text: string; error?: boolean };
 export type TodoAgentHandlers = {
   planeItem: (query: PlaneItemQuery) => Promise<TodoAgentReply>;
   workbench: (query: WorkbenchQuery) => Promise<TodoAgentReply>;
+  /** Every workbench's names, for the email scan; empty text when there is none. */
+  workbenchDirectory: () => Promise<TodoAgentReply>;
   /** The user's document standard for one kind of document. */
   docStandard: (kind: DocStandardKind) => Promise<TodoAgentReply>;
 };
@@ -133,6 +145,8 @@ export async function startTodoAgentRpc(getHandlers: () => TodoAgentHandlers | u
         if (parsed.data.action === 'workbench') {
           const { action: _action, ...query } = parsed.data;
           send(response, 200, await current.workbench(query));
+        } else if (parsed.data.action === 'workbench_directory') {
+          send(response, 200, await current.workbenchDirectory());
         } else if (parsed.data.action === 'doc_standard') {
           send(response, 200, await current.docStandard(parsed.data.kind));
         } else {

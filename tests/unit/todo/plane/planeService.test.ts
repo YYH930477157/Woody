@@ -288,6 +288,11 @@ describe('Plane service', () => {
       'BC-2',
       'LX-1',
     ]);
+    // The projects a workbench can be bound to: only those the user is a member of.
+    expect(service.view().connections[0].projects).toEqual([
+      { id: 'p1', name: '北辰 A1', identifier: 'BC' },
+      { id: 'p3', name: '老项目', identifier: 'LX' },
+    ]);
 
     // The user leaves P3, or the deployment starts refusing it: the sync goes on without it.
     workspace.forbidden = ['p2', 'p3'];

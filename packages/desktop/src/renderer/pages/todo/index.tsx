@@ -36,6 +36,7 @@ import {
 import { useTodos, type TodoDraft } from './useTodos';
 import { useHandOff } from './workbench/useHandOff';
 import { useWorkbenches, type WorkbenchEntry } from './workbench/useWorkbenches';
+import WorkbenchAssign from './workbench/WorkbenchAssign';
 import WorkbenchSection from './workbench/WorkbenchSection';
 
 // Page widths (px) at which the side columns fit beside a readable list.
@@ -73,13 +74,12 @@ const TodoPage: React.FC<TodoPageProps> = ({ scope, initialSelectedId = null }) 
   const isMobile = useLayoutContext()?.isMobile ?? false;
   const isDesktop = typeof window !== 'undefined' && Boolean((window as { electronAPI?: unknown }).electronAPI);
   const data = useTodos(isDesktop);
-  const scopeNames = scope?.names;
   const todos = useMemo(
-    () => (scopeNames ? data.todos.filter((item) => belongsToWorkbench(item.project, scopeNames)) : data.todos),
-    [data.todos, scopeNames]
+    () => (scope ? data.todos.filter((item) => belongsToWorkbench(item, scope)) : data.todos),
+    [data.todos, scope]
   );
   const planeControls = usePlane(isDesktop, data.refresh);
-  const { workbenchOf } = useWorkbenches(isDesktop && !scope);
+  const { workbenches, workbenchOf, refresh: refreshWorkbenches } = useWorkbenches(isDesktop && !scope);
   const { handOff, pendingId } = useHandOff(() => void data.refresh());
 
   const [view, setView] = useState<TodoView>('all');
@@ -220,20 +220,31 @@ const TodoPage: React.FC<TodoPageProps> = ({ scope, initialSelectedId = null }) 
       onRemove={() => void data.remove(selected)}
       onNotMine={() => void data.dismiss(selected)}
       workbenchSection={
-        <WorkbenchSection
-          item={selected}
-          workbench={selectedWorkbench}
-          pending={pendingId === selected.id}
-          onHandOff={() => {
-            if (selectedWorkbench) void handOff(selected, selectedWorkbench);
-          }}
-          onOpen={
-            scope || !selectedWorkbench
-              ? undefined
-              : () =>
-                  void navigate(`/team/${selectedWorkbench.team.id}?tab=todos&todo=${encodeURIComponent(selected.id)}`)
-          }
-        />
+        selectedWorkbench ? (
+          <WorkbenchSection
+            item={selected}
+            workbench={selectedWorkbench}
+            pending={pendingId === selected.id}
+            onHandOff={() => void handOff(selected, selectedWorkbench)}
+            onOpen={
+              scope
+                ? undefined
+                : () =>
+                    void navigate(
+                      `/team/${selectedWorkbench.team.id}?tab=todos&todo=${encodeURIComponent(selected.id)}`
+                    )
+            }
+          />
+        ) : scope ? null : (
+          <WorkbenchAssign
+            item={selected}
+            workbenches={workbenches}
+            onAssigned={() => {
+              void refreshWorkbenches();
+              void data.refresh();
+            }}
+          />
+        )
       }
       planeState={
         selected.plane_ref ? (

@@ -38,6 +38,9 @@ export interface TodoPlaneRef {
 
 export type PlaneUser = { id: string; display_name: string; email?: string };
 
+/** A project the user is a member of, as the last sync listed it; a workbench can be bound to it. */
+export type PlaneProjectSummary = { id: string; name: string; identifier: string };
+
 export type PlaneErrorCode =
   | 'INVALID_URL'
   | 'NO_TOKEN'
@@ -69,6 +72,8 @@ export type PlaneConnectionView = {
   last_sync_error: PlaneErrorCode | null;
   /** Open work items on the todo list after the last sync. */
   last_sync_count: number | null;
+  /** The user's projects at the last successful sync; absent before the first one. */
+  projects?: PlaneProjectSummary[];
 };
 
 export type PlaneConfigView = {

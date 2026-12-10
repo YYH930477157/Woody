@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import TodoPage from '@/renderer/pages/todo';
 import type { ITodoItem, TodoSkippedEmail } from '@/common/types/todo/todoTypes';
 import type { TTeam } from '@/common/types/team/teamTypes';
-import { belongsToWorkbench } from '@/common/types/todo/workbench';
+import { workbenchFor, type WorkbenchTodoKey } from '@/common/types/todo/workbench';
 import { toWorkbench, type WorkbenchEntry } from '@/renderer/pages/todo/workbench/useWorkbenches';
 
 const mocks = vi.hoisted(() => ({
@@ -36,8 +36,7 @@ vi.mock('@/renderer/pages/todo/workbench/useWorkbenches', async (importOriginal)
     ...actual,
     useWorkbenches: () => ({
       workbenches: mocks.workbenches,
-      workbenchOf: (todo: Pick<ITodoItem, 'project'>) =>
-        mocks.workbenches.find((entry) => belongsToWorkbench(todo.project, entry.names)) ?? null,
+      workbenchOf: (todo: WorkbenchTodoKey) => workbenchFor(todo, mocks.workbenches),
       refresh: vi.fn(),
     }),
   };
@@ -479,13 +478,27 @@ describe('Plane todos', () => {
 describe('Todos of a workbench', () => {
   const base = { status: 'pending' as const, source: 'manual' as const, created_at: 1, updated_at: 1, due_at: null };
   const team = { id: 'team-1', name: '北辰 A1', workspace: 'D:/work', assistants: [] } as unknown as TTeam;
+  const bound = { connection_id: 'c1', project_id: 'p-bc', name: '北辰电表', identifier: 'BCDB' };
   const workbench = toWorkbench(team, [
-    { team_id: 'team-1', aliases: ['BC-A1'], requirements_dir: null, updated_at: 1 },
+    { team_id: 'team-1', aliases: ['BC-A1'], plane_projects: [bound], requirements_dir: null, updated_at: 1 },
   ]);
+  const planeRef = {
+    connection_id: 'c1',
+    issue_id: 'i1',
+    project_id: 'p-bc',
+    identifier: 'BCDB-12',
+    url: 'https://plane.example/x',
+    state_id: 's',
+    state_name: 'Todo',
+    state_group: 'unstarted' as const,
+    kind: 'defect' as const,
+    priority: 'none' as const,
+  };
   const todos: ITodoItem[] = [
     { ...base, id: 'a', title: '冻结数据偶发丢失', project: 'bc a1' },
     { ...base, id: 'b', title: '补充掉电测试用例', project: '北辰A1' },
     { ...base, id: 'c', title: '天枢接口评审', project: '天枢' },
+    { ...base, id: 'd', title: '显示屏偶发花屏', project: '北辰电表', source: 'plane', plane_ref: planeRef },
   ];
 
   it('names the workbench in the details and opens it on that todo', async () => {
@@ -499,8 +512,20 @@ describe('Todos of a workbench', () => {
     fireEvent.click(within(section).getByTestId('todo-open-workbench'));
     expect(mocks.navigate).toHaveBeenCalledWith('/team/team-1?tab=todos&todo=a');
 
+    // A todo of no workbench offers to put it on one.
     fireEvent.click(screen.getByText('天枢接口评审'));
     await waitFor(() => expect(screen.queryByTestId('todo-workbench-section')).toBeNull());
+    expect(screen.getByTestId('todo-workbench-assign')).toBeInTheDocument();
+  });
+
+  it('places a work item of a bound Plane project on the workbench whatever its project is called', async () => {
+    mocks.list.mockResolvedValue(todos);
+    mocks.workbenches = [workbench];
+    render(<TodoPage />);
+
+    fireEvent.click(await screen.findByText('显示屏偶发花屏'));
+    expect(await screen.findByTestId('todo-workbench-section')).toHaveTextContent('北辰 A1');
+    expect(screen.queryByTestId('todo-workbench-assign')).toBeNull();
   });
 
   it('inside a workbench lists only its todos and files new ones under its name', async () => {
@@ -510,6 +535,7 @@ describe('Todos of a workbench', () => {
 
     expect(await screen.findByText('冻结数据偶发丢失')).toBeInTheDocument();
     expect(screen.getByText('补充掉电测试用例')).toBeInTheDocument();
+    expect(screen.getByText('显示屏偶发花屏')).toBeInTheDocument();
     expect(screen.queryByText('天枢接口评审')).toBeNull();
 
     fireEvent.click(screen.getByText('冻结数据偶发丢失'));

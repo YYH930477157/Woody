@@ -5,7 +5,7 @@
  */
 
 /**
- * Workbench settings (project aliases, requirement folder) in workbench.json beside todo.json, and
+ * Workbench settings (project aliases, bound Plane projects, requirement folder) in workbench.json beside todo.json, and
  * the document listing of a workbench folder. Only the main process writes the file.
  */
 
@@ -13,6 +13,8 @@ import fs from 'fs';
 import path from 'path';
 import {
   cleanAliases,
+  cleanPlaneProjects,
+  samePlaneProject,
   type WorkbenchDocument,
   type WorkbenchDocumentList,
   type WorkbenchSaveParams,
@@ -48,9 +50,10 @@ function readFile(file: string): WorkbenchFile {
     if (!Array.isArray(parsed.workbenches)) return { version: 1, workbenches: [] };
     return {
       version: 1,
-      workbenches: parsed.workbenches.filter(
-        (entry): entry is WorkbenchSettings => typeof entry?.team_id === 'string' && entry.team_id !== ''
-      ),
+      workbenches: parsed.workbenches
+        .filter((entry): entry is WorkbenchSettings => typeof entry?.team_id === 'string' && entry.team_id !== '')
+        // Files written before Plane projects could be bound have none.
+        .map((entry) => Object.assign(entry, { plane_projects: cleanPlaneProjects(entry.plane_projects) })),
     };
   } catch {
     return { version: 1, workbenches: [] };
@@ -67,6 +70,7 @@ function writeFile(file: string, data: WorkbenchFile): void {
 const defaults = (team_id: string): WorkbenchSettings => ({
   team_id,
   aliases: [],
+  plane_projects: [],
   requirements_dir: null,
   updated_at: 0,
 });
@@ -82,8 +86,11 @@ export function createWorkbenchStore(file: string) {
       return readFile(file).workbenches.find((entry) => entry.team_id === team_id) ?? defaults(team_id);
     },
 
-    /** `name` keeps the workbench's own name out of its aliases. */
-    save(input: WorkbenchSaveParams, name = ''): WorkbenchSettings {
+    /**
+     * `name` keeps the workbench's own name out of its aliases. `liveTeams`, when known, are the
+     * teams that still exist: a deleted team's settings do not hold on to its Plane projects.
+     */
+    save(input: WorkbenchSaveParams, name = '', liveTeams?: ReadonlySet<string>): WorkbenchSettings {
       if (!input.team_id) throw new Error('workbench.teamRequired');
       const data = readFile(file);
       const current = data.workbenches.find((entry) => entry.team_id === input.team_id) ?? defaults(input.team_id);
@@ -93,9 +100,20 @@ export function createWorkbenchStore(file: string) {
         if (dir && !isAbsolute(dir)) throw new Error('workbench.folderNotAbsolute');
         requirements = dir;
       }
+      const planeProjects =
+        input.plane_projects !== undefined ? cleanPlaneProjects(input.plane_projects) : current.plane_projects;
+      // One Plane project belongs to one workbench, or its todos would show on two.
+      const others = data.workbenches.filter(
+        (entry) => entry.team_id !== input.team_id && (!liveTeams || liveTeams.has(entry.team_id))
+      );
+      const taken = others.flatMap((entry) => entry.plane_projects);
+      if (planeProjects.some((project) => taken.some((bound) => samePlaneProject(bound, project)))) {
+        throw new Error('workbench.planeProjectTaken');
+      }
       const next: WorkbenchSettings = {
         team_id: input.team_id,
         aliases: input.aliases !== undefined ? cleanAliases(input.aliases, name) : current.aliases,
+        plane_projects: planeProjects,
         requirements_dir: requirements,
         updated_at: Date.now(),
       };

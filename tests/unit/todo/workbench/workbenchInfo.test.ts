@@ -12,6 +12,7 @@ import type { WorkbenchSettings } from '@/common/types/todo/workbench';
 vi.mock('@/common/adapter/httpBridge', () => ({ httpRequest: vi.fn() }));
 
 import {
+  describeWorkbenchDirectory,
   sameFolder,
   selectWorkbenches,
   teamOutputDir,
@@ -42,9 +43,11 @@ const beichen = team('t1', '北辰 A1', 'D:\\work\\beichen-a1', [
   member('s1', '电表总管', 'leader'),
 ]);
 const tianshu = team('t2', '天枢平台', 'D:\\work\\tianshu');
+const tianshuPlane = { connection_id: 'c1', project_id: 'p-ts', name: 'TS 平台', identifier: 'TS' };
 const settingsOf = (id: string): WorkbenchSettings => ({
   team_id: id,
   aliases: id === 't1' ? ['BC-A1'] : [],
+  plane_projects: id === 't2' ? [tianshuPlane] : [],
   requirements_dir: id === 't1' ? '\\\\fileserver\\北辰A1\\需求文档' : null,
   updated_at: 1,
 });
@@ -65,6 +68,27 @@ describe('which workbench an agent means', () => {
     expect(selectWorkbenches(teams, settingsOf, { workspace: 'd:/work/tianshu/' }).teams).toEqual([tianshu]);
     expect(selectWorkbenches(teams, settingsOf, { workspace: 'E:\\other' })).toEqual({ teams, matched: false });
     expect(selectWorkbenches(teams, settingsOf, {})).toEqual({ teams, matched: false });
+  });
+
+  it('also knows a workbench by the name or identifier of its bound Plane project', () => {
+    const teams = [beichen, tianshu];
+    expect(selectWorkbenches(teams, settingsOf, { name: 'ts平台' }).teams).toEqual([tianshu]);
+    expect(selectWorkbenches(teams, settingsOf, { name: 'TS' }).teams).toEqual([tianshu]);
+  });
+});
+
+describe('the workbench list an email scan reads', () => {
+  it('names each workbench with the other names its project goes by', () => {
+    const text = describeWorkbenchDirectory([beichen, tianshu], settingsOf);
+    expect(text).toContain('set project to the workbench name exactly as written here');
+    expect(text).toContain('- 北辰 A1 — also called: BC-A1');
+    expect(text).toContain('- 天枢平台 — also called: Plane project TS 平台 (TS)');
+  });
+
+  it('lists a workbench without other names alone, and says nothing without workbenches', () => {
+    const bare = (id: string): WorkbenchSettings => ({ ...settingsOf(id), aliases: [], plane_projects: [] });
+    expect(describeWorkbenchDirectory([tianshu], bare).split('\n')).toContain('- 天枢平台');
+    expect(describeWorkbenchDirectory([], settingsOf)).toBe('');
   });
 });
 
@@ -92,6 +116,15 @@ describe('workbench_info', () => {
     todo('c', '北辰 A1', { status: 'done' }),
     todo('d', '天枢平台'),
     todo('e', undefined),
+    // A work item of the Plane project bound to 天枢平台, though its project name is 北辰's alias.
+    todo('f', 'BC-A1', {
+      plane_ref: {
+        connection_id: 'c1',
+        project_id: 'p-ts',
+        identifier: 'TS-3',
+        kind: 'task',
+      } as ITodoItem['plane_ref'],
+    }),
   ];
   const api: WorkbenchBackend = {
     teams: vi.fn(async () => [beichen, tianshu]),
@@ -120,6 +153,13 @@ describe('workbench_info', () => {
     expect(lines[first]).toContain('handed to 北辰 A1');
     expect(text).not.toContain('- c ·');
     expect(text).not.toContain('- d ·');
+    expect(text).not.toContain('- f ·');
+  });
+
+  it('counts the work items of a bound Plane project and names the project', async () => {
+    const reply = await workbenchInfo(api, settingsOf, todos, { name: '天枢平台' });
+    expect(reply.text).toContain('Plane projects whose work items are its todos: TS 平台 (TS)');
+    expect(reply.text).toContain('- f · TS-3 (task)');
   });
 
   it('tells an agent outside every workbench which ones exist, and how a workbench without a folder looks', async () => {
@@ -131,7 +171,7 @@ describe('workbench_info', () => {
     const named = await workbenchInfo(api, settingsOf, todos, { name: '天枢平台' });
     expect(named.text).toContain('Requirement documents folder: (not chosen');
     expect(named.text).toContain('Team output folder: (none)');
-    expect(named.text).toContain('Open todos (1):');
+    expect(named.text).toContain('Open todos (2):');
 
     const empty: WorkbenchBackend = { teams: vi.fn(async () => []), outputDir: vi.fn() };
     expect((await workbenchInfo(empty, settingsOf, todos, {})).text).toContain('no workbenches yet');
