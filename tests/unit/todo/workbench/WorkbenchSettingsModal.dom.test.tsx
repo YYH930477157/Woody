@@ -157,6 +157,41 @@ describe('workbench settings', () => {
     );
   });
 
+  it('searches the Plane projects by characters that are not adjacent and binds the one found', async () => {
+    mocks.planeConfig.mockResolvedValue(
+      connection([
+        { id: 'p-ts', name: '天枢平台', identifier: 'TSPT' },
+        { id: 'p-bc', name: '北辰电表二期', identifier: 'BCDB2' },
+        { id: 'p-zh', name: 'Zhenghe M2', identifier: 'ZHM2' },
+      ])
+    );
+    mocks.save.mockResolvedValue(settings(null));
+    renderModal(toWorkbench(team, [settings(null)]));
+
+    const field = screen.getByTestId('workbench-plane-projects');
+    fireEvent.click(field);
+    await waitFor(() => {
+      if (document.querySelectorAll('.arco-select-option').length < 3) throw new Error('Plane projects not listed yet');
+    });
+    fireEvent.change(field.querySelector('input')!, { target: { value: '北电' } });
+    const options = await waitFor(() => {
+      const found = [...document.querySelectorAll('.arco-select-option')];
+      if (found.length !== 1) throw new Error(`still ${found.length} options`);
+      return found;
+    });
+    expect(options[0].textContent).toBe('北辰电表二期 (BCDB2)');
+    fireEvent.click(options[0]);
+
+    fireEvent.click(screen.getByRole('button', { name: 'team.workbench.settings.save' }));
+    await waitFor(() =>
+      expect(mocks.save).toHaveBeenCalledWith(
+        expect.objectContaining({
+          plane_projects: [{ connection_id: 'c1', project_id: 'p-bc', name: '北辰电表二期', identifier: 'BCDB2' }],
+        })
+      )
+    );
+  });
+
   it('says how to connect Plane when there is no connection', async () => {
     renderModal(toWorkbench(team, [settings(null)]));
     expect(await screen.findByTestId('workbench-plane-none')).toHaveTextContent(

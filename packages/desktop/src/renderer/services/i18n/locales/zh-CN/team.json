@@ -581,7 +581,7 @@
       "aliasesPlaceholder": "输入项目名后回车，例如 北辰A1、BC-A1",
       "aliasesHint": "项目为「{{name}}」或这些名字的待办都归到这个工作台。空格、大小写和全半角不同也算同一个名字。",
       "planeProjects": "绑定的 Plane 项目",
-      "planeProjectsPlaceholder": "选择 Plane 项目",
+      "planeProjectsPlaceholder": "选择或搜索 Plane 项目（名称或标识）",
       "planeProjectsHint": "这些 Plane 项目的工作项都归到这个工作台，不管项目名叫什么，改名后也不变。一个 Plane 项目只能绑定一个工作台。",
       "planeNotConnected": "还没有连接 Plane。在 设置 → Plane配置 里连接并同步后，可以在这里绑定项目。",
       "planeNotSynced": "同步一次 Plane 后，这里会列出你的项目",

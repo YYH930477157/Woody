@@ -581,7 +581,7 @@
       "aliasesPlaceholder": "Type a project name and press Enter, e.g. PolarisA1, PA-1",
       "aliasesHint": "Todos whose project is \"{{name}}\" or one of these names belong to this workbench. Spaces, case and full-width characters are ignored.",
       "planeProjects": "Bound Plane projects",
-      "planeProjectsPlaceholder": "Choose Plane projects",
+      "planeProjectsPlaceholder": "Choose or search Plane projects by name or identifier",
       "planeProjectsHint": "The work items of these Plane projects belong to this workbench whatever the project is called, even after it is renamed. A Plane project can be bound to one workbench only.",
       "planeNotConnected": "Plane is not connected. Connect and sync it in Settings → Plane, then bind projects here.",
       "planeNotSynced": "Sync Plane once to list your projects here",
