@@ -211,6 +211,7 @@
       "INVALID_URL": "Not a Plane workspace address, e.g. https://plane.example.com/my-team/",
       "NO_TOKEN": "Enter an API token",
       "AUTH": "The token was rejected or has expired; create a new one in Plane",
+      "FORBIDDEN": "Plane refused: you are not a member of this project, or may not do this there",
       "NOT_FOUND": "Plane could not find it; it may have been deleted or moved",
       "RATE_LIMIT": "Too many requests to Plane; try again shortly",
       "NETWORK": "Cannot reach Plane; check the network (an intranet Plane needs the company network)",

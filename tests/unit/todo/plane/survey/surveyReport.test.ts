@@ -114,4 +114,11 @@ describe('survey report', () => {
     );
     expect(withPipe).toContain('| 待\\|回归 | Started |  |');
   });
+
+  it('says a project was skipped because the user is not a member', () => {
+    const skipped = { ...survey.projects[0], alias: 'P2', name: '公开项目', not_member: true };
+    const report = surveyReport({ ...survey, projects: [survey.projects[0], skipped] }, zh);
+    expect(report).toContain('### P2\n\n你不是这个项目的成员，Plane 不让读它的内容，没有读取。\n');
+    expect(report).not.toContain('公开项目');
+  });
 });

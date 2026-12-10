@@ -38,6 +38,7 @@ import {
   issueKind,
   issueStateId,
   issueUrl,
+  isUserItem,
   memberName,
   mergePlaneTodos,
   parsePlaneUrl,
@@ -47,6 +48,7 @@ import {
   snapshotTodos,
   targetDateFromDue,
   type PlaneLabel,
+  type PlaneIssue,
   type PlaneMember,
   type PlaneProject,
   type PlaneProjectData,
@@ -61,6 +63,36 @@ export const PLANE_SYNC_INTERVAL_MS = 15 * 60 * 1000;
 const FIRST_SYNC_DELAY_MS = 20 * 1000;
 // Member, label and project names behind a work item's details change rarely.
 const LOOKUP_TTL_MS = 10 * 60 * 1000;
+// A sync reads a project's states and labels again after this long, or at once when one of the
+// user's work items uses one it does not know. A project that refused the user is asked again
+// after this long too.
+const PROJECT_META_TTL_MS = 60 * 60 * 1000;
+/**
+ * The work item fields a sync lists. Every work item of a project has to be listed (Plane cannot
+ * filter by assignee), but the descriptions, the bulk of a list, are read only for the user's own.
+ */
+const SYNC_FIELDS = [
+  'id',
+  'name',
+  'state',
+  'state_id',
+  'assignees',
+  'assignee_ids',
+  'labels',
+  'label_ids',
+  'type',
+  'type_id',
+  'issue_type',
+  'priority',
+  'target_date',
+  'sequence_id',
+  'created_by',
+  'created_at',
+  'updated_at',
+  'completed_at',
+  'archived_at',
+  'is_draft',
+] as const;
 const NAME_MAX = 40;
 const STATE_ORDER: PlaneStateGroup[] = ['backlog', 'unstarted', 'started', 'completed', 'cancelled'];
 
@@ -123,6 +155,9 @@ export function createPlaneService(deps: PlaneServiceDeps) {
   const newConnectionId = deps.newConnectionId ?? (() => `plane_${randomUUID().slice(0, 8)}`);
   // Keyed by connection and project.
   const statesCache = new Map<string, PlaneState[]>();
+  const metaCache = new Map<string, { at: number; states: PlaneState[]; labels: PlaneLabel[] }>();
+  // Projects that refused the user, from a Plane that does not say who is a member: when to ask again.
+  const refusedUntil = new Map<string, number>();
   const clients = new Map<string, { key: string; client: PlaneClient }>();
   let queue: Promise<unknown> = Promise.resolve();
   let timer: ReturnType<typeof setTimeout> | null = null;
@@ -163,6 +198,8 @@ export function createPlaneService(deps: PlaneServiceDeps) {
   const forget = (id: string): void => {
     clients.delete(id);
     for (const key of statesCache.keys()) if (key.startsWith(`${id}\n`)) statesCache.delete(key);
+    for (const key of metaCache.keys()) if (key.startsWith(`${id}\n`)) metaCache.delete(key);
+    for (const key of refusedUntil.keys()) if (key.startsWith(`${id}\n`)) refusedUntil.delete(key);
     for (const key of lookups.keys()) if (key.startsWith(`${id}\n`)) lookups.delete(key);
   };
 
@@ -181,6 +218,30 @@ export function createPlaneService(deps: PlaneServiceDeps) {
     return states;
   };
 
+  /** A project's states and labels, read again once they are old or `refresh` says so. */
+  const projectMeta = async (client: PlaneClient, connectionId: string, projectId: string, refresh: boolean) => {
+    const key = `${connectionId}\n${projectId}`;
+    const hit = metaCache.get(key);
+    if (hit && !refresh && now() - hit.at < PROJECT_META_TTL_MS) return hit;
+    const states = await client.states(projectId);
+    const labels = await client.labels(projectId).catch((): PlaneLabel[] => hit?.labels ?? []);
+    const meta = { at: now(), states, labels };
+    metaCache.set(key, meta);
+    statesCache.set(key, states);
+    return meta;
+  };
+
+  /** The user's work items name only states and labels the cached project data knows. */
+  const knownTo = (meta: { states: PlaneState[]; labels: PlaneLabel[] }, issues: PlaneIssue[]): boolean => {
+    const states = new Set(meta.states.map((state) => state.id));
+    const labels = new Set(meta.labels.map((label) => label.id));
+    return issues.every(
+      (issue) =>
+        states.has(issueStateId(issue) ?? '') &&
+        (issue.labels ?? issue.label_ids ?? []).every((label) => labels.has(idOf(label) ?? ''))
+    );
+  };
+
   const syncConnection = async (connection: StoredConnection): Promise<PlaneConnectionSyncResult> => {
     const base = { id: connection.id, name: connection.name };
     try {
@@ -188,14 +249,56 @@ export function createPlaneService(deps: PlaneServiceDeps) {
       const me = await client.me();
       // Requester names only; a deployment that hides the member list still syncs.
       const members = await client.members().catch((): PlaneMember[] => []);
-      const projects = (await client.projects()).filter((project) => !project.archived_at);
+      // The list also holds public projects the user never joined; Plane refuses their contents.
+      const projects = (await client.projects()).filter(
+        (project) => !project.archived_at && project.is_member !== false
+      );
       const data: PlaneProjectData[] = [];
+      const unread = new Set<string>();
+      const stored = new Map(
+        deps.store
+          .list()
+          .flatMap((todo) =>
+            todo.plane_ref?.connection_id === connection.id ? [[todo.plane_ref.issue_id, todo] as const] : []
+          )
+      );
       for (const project of projects) {
-        const states = await client.states(project.id);
-        const labels = await client.labels(project.id).catch((): PlaneLabel[] => []);
-        const issues = await client.issues(project.id);
-        statesCache.set(`${connection.id}\n${project.id}`, states);
-        data.push({ project, states, labels, issues });
+        const key = `${connection.id}\n${project.id}`;
+        if ((refusedUntil.get(key) ?? 0) > now()) {
+          unread.add(project.id);
+          continue;
+        }
+        try {
+          let meta = await projectMeta(client, connection.id, project.id, false);
+          const issues = await client.issues(project.id, SYNC_FIELDS);
+          const assigned = issues.filter((issue) => isUserItem(issue, [], me.id, now()));
+          if (!knownTo(meta, assigned)) meta = await projectMeta(client, connection.id, project.id, true);
+          for (const issue of assigned.filter((candidate) => isUserItem(candidate, meta.states, me.id, now()))) {
+            // The deployment sent descriptions anyway.
+            if (issue.description_html !== undefined || issue.description_stripped !== undefined) continue;
+            const todo = stored.get(issue.id);
+            const kept = todo?.notes ?? '';
+            if (todo?.plane_ref?.updated_at && todo.plane_ref.updated_at === issue.updated_at) {
+              issue.description_stripped = kept;
+              continue;
+            }
+            const full = await client.issue(project.id, issue.id).catch((error: unknown): undefined => {
+              if (error instanceof PlaneApiError && (error.code === 'NOT_FOUND' || error.code === 'FORBIDDEN')) {
+                return undefined;
+              }
+              throw error;
+            });
+            issue.description_html = full?.description_html;
+            issue.description_stripped = full ? full.description_stripped : kept;
+          }
+          data.push({ project, states: meta.states, labels: meta.labels, issues });
+        } catch (error) {
+          // Refused although the token works (a Plane that does not say who is a member): skip
+          // the project and keep its todos as they are.
+          if (!(error instanceof PlaneApiError) || error.code !== 'FORBIDDEN') throw error;
+          unread.add(project.id);
+          refusedUntil.set(key, now() + PROJECT_META_TTL_MS);
+        }
       }
       const at = now();
       const incoming = snapshotTodos(
@@ -215,6 +318,7 @@ export function createPlaneService(deps: PlaneServiceDeps) {
           now: at,
           newId: deps.newId,
           complete: true,
+          keepProjects: unread,
         });
         store.todos = result.todos;
         return result;

@@ -33,10 +33,20 @@ export type FakePlaneData = {
   attachments?: Record<string, PlaneAttachment[]>;
   /** Serve work items only under /work-items/, as newer Plane does. */
   workItemsOnly?: boolean;
-  /** Page size for issue lists, to exercise cursor paging. */
+  /** Page size for lists, to exercise cursor paging; otherwise the per_page the client asks for. */
   pageSize?: number;
+  /** The most per_page allows: 1000 in current Plane, 100 in older versions (400 above it). */
+  maxPerPage?: number;
+  /** Status a work item list answers when it names its fields, for a deployment that cannot. */
+  fieldsError?: number;
   /** Work item lists leave descriptions out, as some deployments do; one work item still has it. */
   listWithoutDescriptions?: boolean;
+  /** Projects the user is not a member of: Plane lists public ones but answers 403 inside them. */
+  forbidden?: string[];
+  /** The user is a workspace guest: the workspace member list answers 403. */
+  guest?: boolean;
+  /** Members per project, as /projects/{id}/members/ returns them (plain users). */
+  projectMembers?: Record<string, PlaneMember[]>;
   /** Work item types per project, served under the given path; without them those paths answer 404. */
   types?: Record<
     string,
@@ -48,7 +58,16 @@ export type FakePlaneData = {
   >;
 };
 
-export type FakeCall = { method: string; path: string; body: unknown; apiKey: string | undefined };
+export type FakeCall = {
+  method: string;
+  path: string;
+  /** The query string, e.g. ?per_page=1000&fields=id,name. */
+  query: string;
+  body: unknown;
+  apiKey: string | undefined;
+  /** Length of the response body. */
+  bytes?: number;
+};
 
 const json = (status: number, body: unknown, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', ...headers } });
@@ -57,8 +76,9 @@ export function fakePlane(data: FakePlaneData) {
   const calls: FakeCall[] = [];
   let down = false;
 
-  const page = <T>(items: T[], cursor: string | null) => {
-    const size = data.pageSize ?? 100;
+  const page = <T>(items: T[], url: URL) => {
+    const size = data.pageSize ?? Number(url.searchParams.get('per_page') || 1000);
+    const cursor = url.searchParams.get('cursor');
     const start = cursor ? Number(cursor) : 0;
     const results = items.slice(start, start + size);
     const more = start + size < items.length;
@@ -72,15 +92,34 @@ export function fakePlane(data: FakePlaneData) {
     const headers = (init?.headers ?? {}) as Record<string, string>;
     const body = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
     const path = url.pathname.replace(/^\/api\/v1/, '');
-    calls.push({ method, path, body, apiKey: headers['X-API-Key'] });
-    if (headers['X-API-Key'] !== data.token) return json(401, { detail: 'Invalid API key' });
+    const call: FakeCall = { method, path, query: url.search, body, apiKey: headers['X-API-Key'] };
+    calls.push(call);
+    const response = respond(url, method, path, headers, body);
+    call.bytes = (await response.clone().text()).length;
+    return response;
+  };
+
+  const respond = (
+    url: URL,
+    method: string,
+    path: string,
+    headers: Record<string, string>,
+    body: Record<string, unknown> | undefined
+  ): Response => {
+    // Plane's API key check defines no WWW-Authenticate header, so Django REST answers 403, not 401.
+    if (headers['X-API-Key'] !== data.token) return json(403, { detail: 'Given API token is not valid' });
+    const refused = () => json(403, { detail: 'You do not have permission to perform this action.' });
+    const perPage = Number(url.searchParams.get('per_page') || 0);
+    if (perPage > (data.maxPerPage ?? 1000)) {
+      return json(400, { detail: `Invalid per_page value. Cannot exceed ${data.maxPerPage ?? 1000}.` });
+    }
 
     if (path === '/users/me/') return json(200, data.me);
     const workspace = `/workspaces/${data.slug}`;
     if (!path.startsWith(`${workspace}/`)) return json(404, { detail: 'Not found' });
     const rest = path.slice(workspace.length);
-    if (rest === '/members/') return json(200, data.members);
-    if (rest === '/projects/') return json(200, page(data.projects, url.searchParams.get('cursor')));
+    if (rest === '/members/') return data.guest ? refused() : json(200, data.members);
+    if (rest === '/projects/') return json(200, page(data.projects, url));
     const issueCollection = data.workItemsOnly ? 'work-items' : 'issues';
 
     // A work item by its readable id, e.g. /issues/BC-2/.
@@ -98,7 +137,9 @@ export function fakePlane(data: FakePlaneData) {
     const match = rest.match(/^\/projects\/([^/]+)\/([^/]+)\/(?:([^/]+)\/)?(?:([a-z-]+)\/)?$/);
     if (!match) return json(404, { detail: 'Not found' });
     const [, projectId, collection, itemId, sub] = match;
-    if (collection === 'states') return json(200, page(data.states[projectId] ?? [], url.searchParams.get('cursor')));
+    if (data.forbidden?.includes(projectId)) return refused();
+    if (collection === 'members' && !itemId) return json(200, data.projectMembers?.[projectId] ?? []);
+    if (collection === 'states') return json(200, page(data.states[projectId] ?? [], url));
     if (collection === 'labels') return json(200, data.labels[projectId] ?? []);
     const typeData = data.types?.[projectId];
     if (typeData && collection === typeData.segment && method === 'GET') {
@@ -110,16 +151,21 @@ export function fakePlane(data: FakePlaneData) {
     if (collection !== issueCollection) return json(404, { detail: 'Not found' });
     const issues = data.issues[projectId] ?? [];
     if (!itemId && method === 'GET') {
+      const fields = url.searchParams.get('fields')?.split(',');
+      if (fields && data.fieldsError) return json(data.fieldsError, { detail: 'Server error' });
       const listed = data.listWithoutDescriptions
         ? issues.map(({ description_html: _html, description_stripped: _plain, ...rest }) => rest)
         : issues;
-      return json(200, page(listed, url.searchParams.get('cursor')));
+      const picked = fields
+        ? listed.map((issue) => Object.fromEntries(Object.entries(issue).filter(([key]) => fields.includes(key))))
+        : listed;
+      return json(200, page(picked, url));
     }
     const issue = issues.find((candidate) => candidate.id === itemId);
     if (!issue) return json(404, { detail: 'Not found' });
     if (sub === 'comments' && method === 'POST') return json(201, { id: 'comment-1', ...body });
     const attachmentsPath = issueCollection === 'issues' ? 'issue-attachments' : 'attachments';
-    if (method === 'GET' && sub === 'comments') return json(200, page(data.comments?.[issue.id] ?? [], null));
+    if (method === 'GET' && sub === 'comments') return json(200, page(data.comments?.[issue.id] ?? [], url));
     if (method === 'GET' && sub === 'links' && data.links) return json(200, data.links[issue.id] ?? []);
     if (method === 'GET' && sub === attachmentsPath && data.attachments)
       return json(200, data.attachments[issue.id] ?? []);

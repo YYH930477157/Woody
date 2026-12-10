@@ -54,6 +54,7 @@ function probeText(probe: PlaneSurveyProbe, t: TFunction): string {
 function projectSection(project: PlaneSurveyProject, t: TFunction): string[] {
   const r = (key: string, options?: Record<string, unknown>) => t(`settings.plane.survey.report.${key}`, options);
   const lines = [`### ${project.alias}`, ''];
+  if (project.not_member) return [...lines, r('notMember'), ''];
   const { items } = project;
   lines.push(
     `- ${r('projectItems', {

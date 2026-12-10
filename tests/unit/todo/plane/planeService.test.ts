@@ -54,6 +54,7 @@ describe('Plane service', () => {
   let internet: ReturnType<typeof fakePlane>;
   let store: ReturnType<typeof memoryStore>;
   let ids: number;
+  let clock: number;
 
   const fetch = (url: string, init?: RequestInit) =>
     url.startsWith(INTRANET) ? intranet.fetch(url, init) : internet.fetch(url, init);
@@ -65,7 +66,7 @@ describe('Plane service', () => {
       store,
       fetch,
       newId: () => `todo_${++ids}`,
-      now: () => NOW,
+      now: () => clock,
       sleep: async () => {},
       newConnectionId: (() => {
         let next = 0;
@@ -88,6 +89,7 @@ describe('Plane service', () => {
       { id: 'manual', title: '手动待办', status: 'pending', source: 'manual', created_at: 1, updated_at: 1 },
     ]);
     ids = 0;
+    clock = NOW;
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   });
 
@@ -256,6 +258,111 @@ describe('Plane service', () => {
       body: { comment_html: '<p>已修复 &lt;b&gt;A&lt;/b&gt; &amp; B<br>请验证</p>' },
     });
     expect(await service.comment(todo.id, '   ')).toBe(false);
+  });
+
+  it('syncs past public projects the user never joined, and keeps the todos of a project it cannot read', async () => {
+    const workspace = sampleWorkspace({ token: 'intranet-token' });
+    const mine = (id: string, sequence: number) => ({
+      ...workspace.issues.p1[0],
+      id,
+      name: `另一个项目的任务 ${id}`,
+      sequence_id: sequence,
+      state: 's-todo',
+    });
+    // P2 is public and says the user is not in it; P3 comes from a Plane that does not say so.
+    workspace.projects = [
+      { id: 'p1', name: '北辰 A1', identifier: 'BC', is_member: true },
+      { id: 'p2', name: '公开项目', identifier: 'GK', is_member: false },
+      { id: 'p3', name: '老项目', identifier: 'LX' },
+    ];
+    workspace.states.p3 = workspace.states.p1;
+    workspace.issues.p2 = [mine('g1', 1)];
+    workspace.issues.p3 = [mine('x1', 1)];
+    workspace.forbidden = ['p2'];
+    intranet = fakePlane(workspace);
+    const service = createService();
+    await addBoth(service);
+    expect((await service.sync()).results).toEqual([expect.objectContaining({ ok: true, count: 3 })]);
+    expect(store.data.todos.filter((todo) => todo.plane_ref).map((todo) => todo.plane_ref?.identifier)).toEqual([
+      'BC-1',
+      'BC-2',
+      'LX-1',
+    ]);
+
+    // The user leaves P3, or the deployment starts refusing it: the sync goes on without it.
+    workspace.forbidden = ['p2', 'p3'];
+    intranet.calls.length = 0;
+    const { results } = await service.sync();
+    expect(results).toEqual([expect.objectContaining({ name: '内网 Plane', ok: true, count: 2, removed: 0 })]);
+    expect(service.view().connections[0]).toMatchObject({ last_sync_error: null, last_sync_count: 2 });
+    expect(intranet.calls.some((call) => call.path.includes('/projects/p2/'))).toBe(false);
+    expect(store.data.todos.filter((todo) => todo.plane_ref).map((todo) => todo.plane_ref?.identifier)).toEqual([
+      'BC-1',
+      'BC-2',
+      'LX-1',
+    ]);
+
+    // Once refused, P3 is left alone for an hour, then asked again.
+    const intoP3 = () => intranet.calls.filter((call) => call.path.includes('/projects/p3/')).length;
+    intranet.calls.length = 0;
+    await service.sync();
+    expect(intoP3()).toBe(0);
+    clock += 61 * 60 * 1000;
+    await service.sync();
+    expect(intoP3()).toBe(1);
+    expect(store.data.todos.some((todo) => todo.plane_ref?.identifier === 'LX-1')).toBe(true);
+
+    // A token Plane stops accepting is still called a token problem, though Plane answers 403 to both.
+    workspace.token = 'renewed-token';
+    const refused = await service.sync();
+    expect(refused.results).toEqual([expect.objectContaining({ ok: false, error: 'AUTH' })]);
+    const todo = store.data.todos.find((item) => item.plane_ref?.identifier === 'BC-1');
+    await expect(service.setDone(todo!.id, true)).rejects.toThrow('PLANE_AUTH');
+  });
+
+  it('reads descriptions of the user’s own work items only, and only when they changed', async () => {
+    const workspace = sampleWorkspace({ token: 'intranet-token' });
+    // Plane cannot list by assignee, so a sync lists everyone's work items; theirs come without descriptions.
+    workspace.issues.p1.push(
+      ...Array.from({ length: 2400 }, (_, index) => ({
+        ...workspace.issues.p1[2],
+        id: `o${index}`,
+        sequence_id: 100 + index,
+        description_html: `<p>${'别人的工作项描述'.repeat(40)}</p>`,
+      }))
+    );
+    intranet = fakePlane(workspace);
+    const service = createService();
+    await addBoth(service);
+    const sync = async () => {
+      intranet.calls.length = 0;
+      expect((await service.sync()).results).toEqual([expect.objectContaining({ ok: true })]);
+      return intranet.calls.map((call) => call.path.replace('/workspaces/meter-team/projects/p1', ''));
+    };
+    const lists = ['/issues/', '/issues/', '/issues/'];
+    const start = ['/users/me/', '/workspaces/meter-team/members/', '/workspaces/meter-team/projects/'];
+    const bc1 = () => store.data.todos.find((todo) => todo.plane_ref?.identifier === 'BC-1');
+
+    expect(await sync()).toEqual([...start, '/states/', '/labels/', ...lists, '/issues/i1/', '/issues/i2/']);
+    const listed = intranet.calls.filter((call) => call.path.endsWith('/issues/'));
+    expect(listed.every((call) => call.query.includes('fields=') && !call.query.includes('description'))).toBe(true);
+    const listedBytes = listed.reduce((sum, call) => sum + (call.bytes ?? 0), 0);
+    expect(listedBytes).toBeLessThan(JSON.stringify(workspace.issues.p1).length / 2);
+    expect(bc1()?.notes).toBe('补齐字段说明');
+
+    // Nothing changed: no description, state or label is read again.
+    expect(await sync()).toEqual([...start, ...lists]);
+    expect(bc1()?.notes).toBe('补齐字段说明');
+
+    // One of the user's work items changes and moves to a state the sync has not seen yet.
+    workspace.states.p1.push({ id: 's-review', name: '待评审', group: 'started', sequence: 6 });
+    Object.assign(workspace.issues.p1[0], {
+      state: 's-review',
+      updated_at: '2026-12-05T09:00:00Z',
+      description_html: '<p>改过的说明</p>',
+    });
+    expect(await sync()).toEqual([...start, ...lists, '/states/', '/labels/', '/issues/i1/']);
+    expect(bc1()).toMatchObject({ notes: '改过的说明', plane_ref: { state_name: '待评审' } });
   });
 
   it('leaves the todo as it was when Plane refuses the change', async () => {

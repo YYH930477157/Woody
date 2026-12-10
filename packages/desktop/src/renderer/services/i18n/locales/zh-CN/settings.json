@@ -1591,6 +1591,7 @@
         "endpoints": {
           "me": "当前用户",
           "members": "成员列表",
+          "project_members": "项目成员（读不到工作区成员时）",
           "projects": "项目列表",
           "states": "状态",
           "labels": "标签",
@@ -1608,6 +1609,7 @@
         "projectItems": "工作项 {{total}} 个（我的 {{mine}} 个）：任务 {{task}}，缺陷 {{defect}}（按类型认出 {{byType}}，按标签认出 {{byLabel}}）",
         "projectGroups": "按状态分组：{{groups}}",
         "projectError": "工作项读取失败：{{reason}}",
+        "notMember": "你不是这个项目的成员，Plane 不让读它的内容，没有读取。",
         "stateName": "状态",
         "stateGroup": "分组",
         "stateDefault": "默认",

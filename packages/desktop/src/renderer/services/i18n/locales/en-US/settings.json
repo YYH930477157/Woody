@@ -1590,6 +1590,7 @@
         "endpoints": {
           "me": "Current user",
           "members": "Members",
+          "project_members": "Project members (when the workspace list is refused)",
           "projects": "Projects",
           "states": "States",
           "labels": "Labels",
@@ -1607,6 +1608,7 @@
         "projectItems": "Work items: {{total}} (mine {{mine}}); tasks {{task}}, defects {{defect}} (recognised by type {{byType}}, by label {{byLabel}})",
         "projectGroups": "By state group: {{groups}}",
         "projectError": "Work items could not be read: {{reason}}",
+        "notMember": "You are not a member of this project; Plane refuses its contents, so it was not read.",
         "stateName": "State",
         "stateGroup": "Group",
         "stateDefault": "Default",

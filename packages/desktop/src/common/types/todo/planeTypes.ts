@@ -32,6 +32,8 @@ export interface TodoPlaneRef {
   state_group: PlaneStateGroup;
   kind: PlaneIssueKind;
   priority: PlanePriority;
+  /** When the work item last changed in Plane; an unchanged one keeps its notes without reading the description again. */
+  updated_at?: string;
 }
 
 export type PlaneUser = { id: string; display_name: string; email?: string };
@@ -40,6 +42,8 @@ export type PlaneErrorCode =
   | 'INVALID_URL'
   | 'NO_TOKEN'
   | 'AUTH'
+  /** Plane accepts the token but not this request: a project the user is not a member of. */
+  | 'FORBIDDEN'
   | 'NOT_FOUND'
   | 'RATE_LIMIT'
   | 'NETWORK'

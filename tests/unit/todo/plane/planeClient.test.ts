@@ -85,4 +85,50 @@ describe('PlaneClient', () => {
     expect(error).toBeInstanceOf(PlaneApiError);
     expect((error as PlaneApiError).message).toBe('PLANE_HTTP');
   });
+
+  it('asks for a thousand items a page, and a hundred from a Plane that allows no more', async () => {
+    const many = sampleWorkspace();
+    many.issues.p1 = Array.from({ length: 2500 }, (_, index) => ({ ...many.issues.p1[2], id: `x${index}` }));
+    const current = fakePlane(many);
+    expect(await clientFor(current.fetch).issues('p1')).toHaveLength(2500);
+    expect(current.calls.map((call) => call.query)).toEqual([
+      '?per_page=1000',
+      '?per_page=1000&cursor=1000',
+      '?per_page=1000&cursor=2000',
+    ]);
+
+    const older = fakePlane({ ...many, maxPerPage: 100 });
+    const client = clientFor(older.fetch);
+    expect(await client.issues('p1')).toHaveLength(2500);
+    expect(await client.states('p1')).toHaveLength(5);
+    const queries = older.calls.map((call) => call.query);
+    expect(queries.filter((query) => query.startsWith('?per_page=1000'))).toEqual(['?per_page=1000']);
+    expect(queries).toHaveLength(1 + 25 + 1);
+  });
+
+  it('lists only the fields asked for, and whole work items where the deployment fails that', async () => {
+    const plane = fakePlane(sampleWorkspace());
+    const [first] = await clientFor(plane.fetch).issues('p1', ['id', 'name', 'assignees']);
+    expect(first).toEqual({ id: 'i1', name: '整理接口文档', assignees: ['u-me'] });
+    expect(plane.calls[0].query).toBe('?per_page=1000&fields=id,name,assignees');
+
+    const strict = fakePlane(sampleWorkspace({ fieldsError: 500 }));
+    const client = clientFor(strict.fetch);
+    expect((await client.issues('p1', ['id']))[0]).toMatchObject({ description_html: '<p>补齐<b>字段</b>说明</p>' });
+    await client.issues('p1', ['id']);
+    expect(strict.calls.map((call) => call.query.includes('fields='))).toEqual([true, false, false]);
+  });
+
+  it('tells a refused token from a project the user is not a member of, though Plane answers 403 to both', async () => {
+    const plane = fakePlane(sampleWorkspace({ forbidden: ['p1'] }));
+    const refused = await clientFor(plane.fetch)
+      .states('p1')
+      .catch((caught: unknown) => caught);
+    expect(refused).toMatchObject({ code: 'FORBIDDEN', status: 403, message: 'PLANE_FORBIDDEN' });
+    expect(plane.calls.map((call) => call.path)).toEqual(['/workspaces/meter-team/projects/p1/states/', '/users/me/']);
+    expect(await codeOf(clientFor(plane.fetch, 'wrong').states('p1'))).toBe('AUTH');
+    expect(await codeOf(clientFor(plane.fetch, 'wrong').me())).toBe('AUTH');
+    const proxy: FetchLike = async () => new Response('', { status: 401 });
+    expect(await codeOf(clientFor(proxy).states('p1'))).toBe('AUTH');
+  });
 });

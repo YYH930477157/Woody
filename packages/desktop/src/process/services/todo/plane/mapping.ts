@@ -18,7 +18,14 @@ import type {
  * Plane; where versions differ (assignees vs assignee_ids, objects vs ids) both are read.
  */
 
-export type PlaneProject = { id: string; name: string; identifier?: string; archived_at?: string | null };
+export type PlaneProject = {
+  id: string;
+  name: string;
+  identifier?: string;
+  archived_at?: string | null;
+  /** False for a public project the user can see but never joined; Plane refuses its contents. */
+  is_member?: boolean;
+};
 export type PlaneState = {
   id: string;
   name: string;
@@ -260,6 +267,16 @@ export type PlaneSnapshot = {
 export type PlaneTodoFields = Required<Pick<ITodoItem, 'title' | 'status' | 'project'>> &
   Pick<ITodoItem, 'notes' | 'due_at' | 'completed_at' | 'requester'> & { plane_ref: TodoPlaneRef; created_at: number };
 
+/** Whether a work item belongs on the user's todo list: assigned to them, live, and open or done lately. */
+export function isUserItem(issue: PlaneIssue, states: PlaneState[], meId: string, now: number): boolean {
+  if (issue.archived_at || issue.is_draft) return false;
+  if (!issueAssignees(issue).includes(meId)) return false;
+  const state = states.find((candidate) => candidate.id === issueStateId(issue));
+  if (!isDoneGroup(state?.group ?? 'unstarted')) return true;
+  const finishedAt = Date.parse(issue.completed_at ?? issue.updated_at ?? '') || now;
+  return now - finishedAt <= RECENT_DONE_MS;
+}
+
 /** Todo fields for one work item, or null when it is not the user's or is long done. */
 export function planeTodoFields(
   issue: PlaneIssue,
@@ -267,13 +284,11 @@ export function planeTodoFields(
   context: { snapshot: PlaneSnapshot; members: Map<string, PlaneMember>; now: number }
 ): PlaneTodoFields | null {
   const { snapshot, members, now } = context;
-  if (issue.archived_at || issue.is_draft) return null;
-  if (!issueAssignees(issue).includes(snapshot.me.id)) return null;
+  if (!isUserItem(issue, data.states, snapshot.me.id, now)) return null;
   const state = data.states.find((candidate) => candidate.id === issueStateId(issue));
   const group: PlaneStateGroup = state?.group ?? 'unstarted';
   const done = isDoneGroup(group);
   const finishedAt = Date.parse(issue.completed_at ?? issue.updated_at ?? '') || now;
-  if (done && now - finishedAt > RECENT_DONE_MS) return null;
   const labels = new Map(data.labels.map((label) => [label.id, label.name]));
   const priority = PRIORITIES.has(issue.priority ?? '') ? (issue.priority as PlanePriority) : 'none';
   const creator = issue.created_by && issue.created_by !== snapshot.me.id ? members.get(issue.created_by) : undefined;
@@ -300,6 +315,7 @@ export function planeTodoFields(
       state_group: group,
       kind: issueKind(issue, labels),
       priority,
+      ...(issue.updated_at ? { updated_at: issue.updated_at } : {}),
     },
   };
 }
@@ -329,12 +345,19 @@ const SYNCED_KEYS = [
  * Bring one connection's todos in line with what its Plane returned; todos of other connections and
  * not from Plane pass through. Steps and the local id stay; Plane wins on every synced field. With
  * `complete`, the connection's todos missing from `incoming` (reassigned, deleted or long done)
- * leave the list; a partial read must not pass it.
+ * leave the list, except those of `keepProjects` (projects that could not be read this time); a
+ * partial read must not pass it.
  */
 export function mergePlaneTodos(
   todos: ITodoItem[],
   incoming: PlaneTodoFields[],
-  options: { connectionId: string; now: number; newId: () => string; complete: boolean }
+  options: {
+    connectionId: string;
+    now: number;
+    newId: () => string;
+    complete: boolean;
+    keepProjects?: ReadonlySet<string>;
+  }
 ): { todos: ITodoItem[]; added: number; updated: number; removed: number } {
   const byIssue = new Map(incoming.map((fields) => [fields.plane_ref.issue_id, fields]));
   const seen = new Set<string>();
@@ -349,7 +372,8 @@ export function mergePlaneTodos(
     }
     const fields = byIssue.get(issueId);
     if (!fields || seen.has(issueId)) {
-      if (options.complete || seen.has(issueId)) removed += 1;
+      const unread = options.keepProjects?.has(item.plane_ref?.project_id ?? '') ?? false;
+      if (seen.has(issueId) || (options.complete && !unread)) removed += 1;
       else next.push(item);
       continue;
     }

@@ -55,19 +55,22 @@ const LABELS_MAX = 80;
 const FIELDS_MAX = 120;
 const NESTED_MAX = 20;
 const KINDS: PlaneIssueKind[] = ['task', 'defect'];
-const ENDPOINTS: PlaneSurveyEndpoint[] = [
-  'me',
-  'members',
-  'projects',
-  'states',
-  'labels',
-  'issues',
-  'issue',
-  'identifier',
-  'comments',
-  'issue_types',
-  'issue_properties',
-];
+// The report's order; keyed by endpoint so the type checker catches one left out.
+const ENDPOINT_ORDER = {
+  me: 1,
+  members: 2,
+  project_members: 3,
+  projects: 4,
+  states: 5,
+  labels: 6,
+  issues: 7,
+  issue: 8,
+  identifier: 9,
+  comments: 10,
+  issue_types: 11,
+  issue_properties: 12,
+} satisfies Record<PlaneSurveyEndpoint, number>;
+const ENDPOINTS = Object.keys(ENDPOINT_ORDER) as PlaneSurveyEndpoint[];
 
 /** Work item fields of open-source Plane; any other field is this deployment's own. */
 const STANDARD_FIELDS = new Set([
@@ -173,7 +176,8 @@ const codeOf = (error: unknown): PlaneErrorCode => (error instanceof PlaneApiErr
 export async function collectPlaneSurvey(input: PlaneSurveyInput): Promise<PlaneSurvey> {
   const { client } = input;
   const probes = new Map<PlaneSurveyEndpoint, PlaneSurveyProbe>();
-  let lastError: PlaneErrorCode = 'HTTP';
+  // Set inside attempt(), so TypeScript must not narrow it to its first value.
+  let lastError = 'HTTP' as PlaneErrorCode;
 
   /** One read; a failure is counted against its endpoint instead of stopping the survey. */
   const attempt = async <T>(endpoint: PlaneSurveyEndpoint, load: () => Promise<T>): Promise<T | undefined> => {
@@ -196,10 +200,12 @@ export async function collectPlaneSurvey(input: PlaneSurveyInput): Promise<Plane
 
   const me = await attempt('me', () => client.me());
   if (!me) throw new PlaneApiError(lastError);
-  const members = (await attempt('members', () => client.members())) ?? [];
+  const members = await attempt('members', () => client.members());
   const listed = await attempt('projects', () => client.projects());
   if (!listed) throw new PlaneApiError(lastError);
   const projects = listed.filter((project) => !project.archived_at);
+  // Plane lists public projects the user never joined, but refuses their contents.
+  const joined = projects.filter((project) => project.is_member !== false);
 
   // People's and projects' names never count as template text, even where they recur.
   const names = new Set<string>();
@@ -216,7 +222,13 @@ export async function collectPlaneSurvey(input: PlaneSurveyInput): Promise<Plane
     addName(user.email);
     addName(user.email?.split('@')[0]);
   };
-  members.forEach(addPerson);
+  (members ?? []).forEach(addPerson);
+  if (!members) {
+    // Guests may not list the workspace; the members of their own projects stand in.
+    for (const project of joined) {
+      (await attempt('project_members', () => client.projectMembers(project.id)))?.forEach(addPerson);
+    }
+  }
   addName(me.display_name);
   addName(me.email);
   for (const project of projects) {
@@ -258,7 +270,19 @@ export async function collectPlaneSurvey(input: PlaneSurveyInput): Promise<Plane
 
   for (const [index, project] of projects.entries()) {
     const alias = `P${index + 1}`;
-    const states = (await attempt('states', () => client.states(project.id))) ?? [];
+    const states = joined.includes(project) ? await attempt('states', () => client.states(project.id)) : undefined;
+    if (!states && (!joined.includes(project) || lastError === 'FORBIDDEN')) {
+      projectsOut.push({
+        alias,
+        name: project.name,
+        states: [],
+        labels: [],
+        types: null,
+        items: { total: 0, mine: 0, task: 0, defect: 0, by_type: 0, by_label: 0, groups: {} },
+        not_member: true,
+      });
+      continue;
+    }
     const labels = (await attempt('labels', () => client.labels(project.id))) ?? [];
     const issues = await attempt('issues', () => client.issues(project.id));
     const issuesError = issues ? undefined : lastError;
@@ -290,8 +314,8 @@ export async function collectPlaneSurvey(input: PlaneSurveyInput): Promise<Plane
     }
 
     const labelNames = new Map(labels.map((label: PlaneLabel) => [label.id, label.name]));
-    const stateById = new Map(states.map((state) => [state.id, state]));
-    projectInfo.set(project.id, { alias, states, labels: labelNames });
+    const stateById = new Map((states ?? []).map((state) => [state.id, state]));
+    projectInfo.set(project.id, { alias, states: states ?? [], labels: labelNames });
     const counts: PlaneSurveyProject['items'] = {
       total: 0,
       mine: 0,
@@ -332,7 +356,7 @@ export async function collectPlaneSurvey(input: PlaneSurveyInput): Promise<Plane
     projectsOut.push({
       alias,
       name: project.name,
-      states: states.toSorted(bySequence).map((state) => ({
+      states: (states ?? []).toSorted(bySequence).map((state) => ({
         name: state.name,
         group: state.group,
         default: Boolean(state.default),

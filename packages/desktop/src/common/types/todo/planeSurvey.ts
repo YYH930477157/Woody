@@ -17,6 +17,7 @@ import type { PlaneErrorCode, PlaneIssueKind, PlaneStateGroup } from './planeTyp
 export type PlaneSurveyEndpoint =
   | 'me'
   | 'members'
+  | 'project_members'
   | 'projects'
   | 'states'
   | 'labels'
@@ -101,6 +102,8 @@ export type PlaneSurveyProject = {
   };
   /** Its work items could not be read. */
   error?: PlaneErrorCode;
+  /** A public project the user never joined: Plane lists it but refuses its contents, so it was not read. */
+  not_member?: boolean;
 };
 
 /** A field of the work item objects this Plane returns: its name and value types, never a value. */

@@ -10,6 +10,7 @@ const PLANE_ERROR_CODES: readonly PlaneErrorCode[] = [
   'INVALID_URL',
   'NO_TOKEN',
   'AUTH',
+  'FORBIDDEN',
   'NOT_FOUND',
   'RATE_LIMIT',
   'NETWORK',

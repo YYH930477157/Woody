@@ -140,7 +140,7 @@ export default function PlaneSurveyModal({
             <Alert
               type='success'
               content={t('settings.plane.survey.summary', {
-                projects: survey.projects.length,
+                projects: survey.projects.filter((project) => !project.not_member).length,
                 items: survey.field_items,
                 task: survey.template.task.lines.length,
                 defect: survey.template.defect.lines.length,

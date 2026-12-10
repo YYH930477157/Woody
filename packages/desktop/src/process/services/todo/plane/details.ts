@@ -144,6 +144,7 @@ const ERRORS: Partial<Record<PlaneErrorCode, string>> = {
     'No switched-on Plane connection can read this work item. The user connects Plane and switches it on under Settings → Plane配置.',
   NOT_FOUND: 'Plane has no such work item, or the user cannot see it.',
   AUTH: 'Plane refused the saved API token. Ask the user to check it under Settings → Plane配置.',
+  FORBIDDEN: 'Plane refused this request: the user is not a member of that project, or may not do this there.',
   RATE_LIMIT: 'Plane is limiting requests right now. Try again in a minute.',
   NETWORK: 'Plane could not be reached (network or proxy).',
 };

@@ -211,6 +211,7 @@
       "INVALID_URL": "网址不对：请填 Plane 工作区的地址，如 https://plane.example.com/工作区/",
       "NO_TOKEN": "请填写 API 令牌",
       "AUTH": "令牌无效或已过期，请在 Plane 里重新生成",
+      "FORBIDDEN": "Plane 拒绝了：你不是这个项目的成员，或者没有这个操作的权限",
       "NOT_FOUND": "在 Plane 里找不到它，可能已被删除或移走",
       "RATE_LIMIT": "Plane 访问太频繁，请稍后再试",
       "NETWORK": "连不上 Plane，请检查网络（内网 Plane 需要连上公司网络）",

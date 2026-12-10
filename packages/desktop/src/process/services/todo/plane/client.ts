@@ -33,7 +33,12 @@ export class PlaneApiError extends Error {
 export type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
 
 const REQUEST_TIMEOUT_MS = 20_000;
-const PAGE_SIZE = 100;
+// A page of a thousand work items takes the server a while.
+const LIST_TIMEOUT_MS = 60_000;
+const ME_PATH = '/users/me/';
+// Plane serves up to 1000 items a page; older versions stop at 100 and answer 400 to more.
+const LARGE_PAGE = 1000;
+const SMALL_PAGE = 100;
 const MAX_PAGES = 100;
 // Plane throttles API keys (60 requests a minute by default); wait out a 429 a few times.
 const RATE_LIMIT_RETRIES = 3;
@@ -58,6 +63,9 @@ function rateLimitWait(response: Response, now: number): number {
  */
 export class PlaneClient {
   private issuePath: 'issues' | 'work-items' = 'issues';
+  private pageSize = LARGE_PAGE;
+  /** The deployment failed a work item list that named its fields; it gets whole work items. */
+  private fieldsRefused = false;
   private readonly fetch: FetchLike;
   private readonly sleep: (ms: number) => Promise<void>;
 
@@ -78,11 +86,11 @@ export class PlaneClient {
     return `/workspaces/${encodeURIComponent(this.options.workspace_slug)}`;
   }
 
-  private async request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  private async request<T>(method: string, path: string, body?: unknown, timeout = REQUEST_TIMEOUT_MS): Promise<T> {
     const url = `${this.options.base_url}/api/v1${path}`;
     for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+      const timer = setTimeout(() => controller.abort(), timeout);
       let response: Response;
       try {
         response = await this.fetch(url, {
@@ -106,7 +114,8 @@ export class PlaneClient {
         await this.sleep(wait);
         continue;
       }
-      if (response.status === 401 || response.status === 403) throw new PlaneApiError('AUTH', response.status);
+      if (response.status === 401) throw new PlaneApiError('AUTH', 401);
+      if (response.status === 403) throw new PlaneApiError(await this.refusal(path), 403);
       if (response.status === 404) throw new PlaneApiError('NOT_FOUND', 404);
       if (!response.ok) throw new PlaneApiError('HTTP', response.status);
       if (response.status === 204) return undefined as T;
@@ -121,13 +130,48 @@ export class PlaneClient {
     }
   }
 
+  /**
+   * Plane answers 403 both to a token it does not accept and to a project the user is not a member
+   * of. /users/me/ needs nothing but a valid token, so it tells which of the two this is.
+   */
+  private async refusal(path: string): Promise<PlaneErrorCode> {
+    if (path === ME_PATH) return 'AUTH';
+    try {
+      await this.request('GET', ME_PATH);
+      return 'FORBIDDEN';
+    } catch (error) {
+      return error instanceof PlaneApiError && error.code === 'AUTH' ? 'AUTH' : 'FORBIDDEN';
+    }
+  }
+
   /** Every item of a list endpoint, whether it pages (cursor) or returns a plain array. */
-  private async list<T>(path: string): Promise<T[]> {
+  private async list<T>(path: string, query = ''): Promise<T[]> {
+    try {
+      return await this.pages<T>(path, query);
+    } catch (error) {
+      if (!(error instanceof PlaneApiError) || error.status !== 400 || this.pageSize !== LARGE_PAGE) throw error;
+      this.pageSize = SMALL_PAGE;
+      try {
+        return await this.pages<T>(path, query);
+      } catch (retry) {
+        // Not the page size, then.
+        this.pageSize = LARGE_PAGE;
+        throw retry;
+      }
+    }
+  }
+
+  private async pages<T>(path: string, query: string): Promise<T[]> {
     const items: T[] = [];
     let cursor: string | null = null;
     for (let page = 0; page < MAX_PAGES; page += 1) {
-      const query = `per_page=${PAGE_SIZE}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`;
-      const body: T[] | Page<T> = await this.request<T[] | Page<T>>('GET', `${path}?${query}`);
+      const params = `per_page=${this.pageSize}${query}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`;
+      const body: T[] | Page<T> = await this.request<T[] | Page<T>>(
+        'GET',
+        `${path}?${params}`,
+        undefined,
+        LIST_TIMEOUT_MS
+      );
       if (Array.isArray(body)) return body;
       items.push(...(body?.results ?? []));
       if (!body?.next_page_results || !body.next_cursor || body.next_cursor === cursor) return items;
@@ -155,15 +199,21 @@ export class PlaneClient {
   }
 
   async me(): Promise<PlaneUser> {
-    return toPlaneUser(await this.request<PlaneMember>('GET', '/users/me/'));
+    return toPlaneUser(await this.request<PlaneMember>('GET', ME_PATH));
   }
 
   projects(): Promise<PlaneProject[]> {
     return this.list<PlaneProject>(`${this.workspace}/projects/`);
   }
 
+  /** Everyone in the workspace; Plane refuses it to guests. */
   members(): Promise<PlaneMember[]> {
     return this.list<PlaneMember>(`${this.workspace}/members/`);
+  }
+
+  /** The members of one project the user belongs to; open to guests too. */
+  projectMembers(projectId: string): Promise<PlaneMember[]> {
+    return this.list<PlaneMember>(`${this.workspace}/projects/${projectId}/members/`);
   }
 
   states(projectId: string): Promise<PlaneState[]> {
@@ -174,10 +224,22 @@ export class PlaneClient {
     return this.list<PlaneLabel>(`${this.workspace}/projects/${projectId}/labels/`);
   }
 
-  issues(projectId: string): Promise<PlaneIssue[]> {
-    return this.withIssuePath((segment) =>
-      this.list<PlaneIssue>(`${this.workspace}/projects/${projectId}/${segment}/`)
-    );
+  /**
+   * Every work item of a project. With `fields`, Plane sends only those (leaving out the
+   * descriptions, the bulk of a list); a deployment that fails such a list gets asked for whole ones.
+   */
+  issues(projectId: string, fields?: readonly string[]): Promise<PlaneIssue[]> {
+    return this.withIssuePath(async (segment) => {
+      const path = `${this.workspace}/projects/${projectId}/${segment}/`;
+      if (!fields || this.fieldsRefused) return this.list<PlaneIssue>(path);
+      try {
+        return await this.list<PlaneIssue>(path, `&fields=${fields.join(',')}`);
+      } catch (error) {
+        if (!(error instanceof PlaneApiError) || error.code !== 'HTTP') throw error;
+        this.fieldsRefused = true;
+        return this.list<PlaneIssue>(path);
+      }
+    });
   }
 
   updateIssue(

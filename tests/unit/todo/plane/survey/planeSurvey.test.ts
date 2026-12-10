@@ -247,6 +247,51 @@ describe('Plane template survey', () => {
     ]);
   });
 
+  it('works for a guest, past public projects the user never joined and projects Plane refuses', async () => {
+    const base = surveyWorkspace();
+    const result = await survey(
+      surveyWorkspace({
+        // A guest may not list the workspace members; their own project's members stand in.
+        guest: true,
+        projectMembers: { p1: base.members.map((member) => member.member ?? member) },
+        projects: [
+          { id: 'p0', name: '公开项目', identifier: 'GK', is_member: false },
+          { id: 'p1', name: '北辰 A1', identifier: 'BC', is_member: true },
+          { id: 'p9', name: '老项目', identifier: 'LX' },
+        ],
+        forbidden: ['p0', 'p9'],
+        types: {
+          p1: { segment: 'issue-types', types: [{ id: 'ty-task', name: '任务', is_default: true }], properties: {} },
+        },
+      })
+    );
+    expect(result.projects.map((project) => [project.alias, project.not_member ?? false])).toEqual([
+      ['P1', true],
+      ['P2', false],
+      ['P3', true],
+    ]);
+    // A refused project does not stop the types of the readable one after it.
+    expect(result.projects[1]).toMatchObject({
+      items: { total: 9, task: 5, defect: 4 },
+      types: [{ name: '任务', default: true, properties: [] }],
+    });
+    expect(fake.calls.some((call) => call.path.includes('/projects/p0/'))).toBe(false);
+    expect(result.probes).toEqual(
+      expect.arrayContaining([
+        { endpoint: 'members', ok: 0, failed: 1, error: 'FORBIDDEN', status: 403 },
+        expect.objectContaining({ endpoint: 'project_members', ok: 1 }),
+      ])
+    );
+    expect(result.template.defect.lines.map((line) => line.text)).toEqual([
+      '问题描述：',
+      '【原因分析】',
+      '【解决方案】',
+      '回归结果：',
+    ]);
+    // 李四 stands on a line of its own in every defect; only the member list keeps it out.
+    for (const secret of SURVEY_SECRETS) expect(withoutNames(result)).not.toContain(secret);
+  });
+
   it('names the saved file plainly, without folders or characters Windows refuses', () => {
     expect(surveyFileName('Plane模板信息-20261209')).toBe('Plane模板信息-20261209.md');
     expect(surveyFileName('..\\..\\Windows/system.md')).toBe('system.md');
