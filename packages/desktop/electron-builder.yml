@@ -84,6 +84,10 @@ files:
   # Exclude large packages
   - '!**/node_modules/{@img,@emnapi}/**'
   - '!**/node_modules/@img/sharp-*/**'
+  # pdf.js (document library) only reads text: no native canvas, no viewer, no modern build
+  - '!**/node_modules/@napi-rs/**'
+  - '!**/node_modules/pdfjs-dist/{build,web,image_decoders,types}/**'
+  - '!**/node_modules/pdfjs-dist/legacy/{web,image_decoders}/**'
   # Exclude JAR files and JNI libraries that cause notarization issues
   - '!**/*.jar'
   - '!**/*.jnilib'

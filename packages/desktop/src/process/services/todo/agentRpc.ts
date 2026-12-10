@@ -9,7 +9,8 @@
  * work item with the saved API token, which never leaves this process, and describe a workbench
  * (its folders, code team and todos) or list every workbench's names for an email scan, which
  * needs the backend's teams; it also hands the
- * documentation expert the user's document standards, kept in the app's data folder. A local HTTP endpoint with
+ * documentation expert the user's document standards, kept in the app's data folder, and searches,
+ * reads and adds to the document library of the agent's project. A local HTTP endpoint with
  * a per-start secret; aioncore inherits the address and secret at spawn and passes them to the todo
  * MCP it starts, so it must start before the backend (see index.ts). The handlers are set later,
  * when the todo bridge has its Plane service; until then requests get "not ready".
@@ -19,6 +20,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { createServer, type ServerResponse } from 'node:http';
 import { z } from 'zod';
 import { DOC_STANDARD_KINDS, type DocStandardKind } from '@/common/types/todo/docStandards';
+import type { DocLibraryToolRequest } from '@process/services/memory/docLibrary';
 import type { PlaneItemQuery } from './plane/details';
 import type { WorkbenchQuery } from './workbenchInfo';
 
@@ -54,13 +56,31 @@ const docStandardSchema = z
   })
   .strict();
 
-type Action = 'plane_item' | 'workbench' | 'workbench_directory' | 'doc_standard';
+const docLibrarySchema = z
+  .object({
+    action: z.literal('doc_library'),
+    op: z.enum(['search', 'read', 'add', 'list']),
+    /** The agent's workspace, sent by the todo MCP. */
+    workspace: z.string().trim().min(1).max(1024).optional(),
+    query: z.string().trim().min(1).max(2000).optional(),
+    k: z.number().int().min(1).max(20).optional(),
+    doc: z.string().trim().min(1).max(400).optional(),
+    chunk: z.number().int().min(0).optional(),
+    around: z.number().int().min(0).max(5).optional(),
+    section: z.string().trim().min(1).max(400).optional(),
+    path: z.string().trim().min(1).max(1024).optional(),
+  })
+  .strict();
+
+type Action = 'plane_item' | 'workbench' | 'workbench_directory' | 'doc_standard' | 'doc_library';
 
 const INVALID: Record<Action, string> = {
   plane_item: 'Give the todo id (from todo_list), the readable id such as METER-12, or the Plane page link.',
   workbench: 'Give the workbench name, or nothing to use your workspace.',
   workbench_directory: 'Send no other fields.',
   doc_standard: 'Give kind: manual (user manual), spec (order specification) or check (requirement consistency check).',
+  doc_library:
+    'Give op: search (with query, optional k up to 20), read (with doc, and chunk with around, or section), add (with path) or list.',
 };
 
 const SCHEMAS = {
@@ -68,10 +88,18 @@ const SCHEMAS = {
   workbench: workbenchSchema,
   workbench_directory: workbenchDirectorySchema,
   doc_standard: docStandardSchema,
+  doc_library: docLibrarySchema,
 };
 
+const ACTIONS: ReadonlySet<string> = new Set<Action>([
+  'plane_item',
+  'workbench',
+  'workbench_directory',
+  'doc_standard',
+  'doc_library',
+]);
 const actionOf = (value: unknown): Action =>
-  value === 'workbench' || value === 'workbench_directory' || value === 'doc_standard' ? value : 'plane_item';
+  typeof value === 'string' && ACTIONS.has(value) ? (value as Action) : 'plane_item';
 
 /** What the agent reads: the text, and whether it is an error. */
 export type TodoAgentReply = { text: string; error?: boolean };
@@ -83,6 +111,8 @@ export type TodoAgentHandlers = {
   workbenchDirectory: () => Promise<TodoAgentReply>;
   /** The user's document standard for one kind of document. */
   docStandard: (kind: DocStandardKind) => Promise<TodoAgentReply>;
+  /** Search, read, add to or list the document library of the agent's project. */
+  docLibrary: (request: DocLibraryToolRequest) => Promise<TodoAgentReply>;
 };
 
 let handlers: TodoAgentHandlers | undefined;
@@ -149,6 +179,9 @@ export async function startTodoAgentRpc(getHandlers: () => TodoAgentHandlers | u
           send(response, 200, await current.workbenchDirectory());
         } else if (parsed.data.action === 'doc_standard') {
           send(response, 200, await current.docStandard(parsed.data.kind));
+        } else if (parsed.data.action === 'doc_library') {
+          const { action: _action, ...request } = parsed.data;
+          send(response, 200, await current.docLibrary(request));
         } else {
           const { action: _action, ...query } = parsed.data;
           send(response, 200, await current.planeItem(query));

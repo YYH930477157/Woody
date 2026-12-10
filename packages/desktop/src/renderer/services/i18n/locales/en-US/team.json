@@ -653,6 +653,7 @@
         "checkIntro": "Please check the requirement documents of the workbench \"{{name}}\" against the code.",
         "code": "Code: {{dir}}",
         "requirements": "Requirement documents: {{dir}}",
+        "library": "Put the requirement documents in the document library first with doc_library add on that folder (documents already there and unchanged are skipped), then look things up with doc_library search instead of opening the files again; cite document, chapter and page.",
         "output": "Output file: create {{file}} in {{dir}}",
         "outputOwn": "Output file: create {{file}} in your output folder",
         "manualSteps": "Follow \"Writing the user manual\" in the woody-doc-specialist skill and build the Word document with officecli. Then reply with the full path of the file and the items under \"To confirm\".",
@@ -764,6 +765,87 @@
         "noCommits": "The repository has no commits yet",
         "nameTaken": "A team branch or folder of that name already exists",
         "worktreeFailed": "The team's own workspace could not be created"
+      }
+    },
+    "library": {
+      "title": "Document library",
+      "summary": "{{docs}} documents · {{passages}} passages",
+      "hint": "The full text of the project's documents, cut by chapter and searched by meaning and by exact words. The documentation expert adds what it reads and searches here instead of opening files again. Stored in the project's .woody/doc-library folder.",
+      "noModelHint": "No embedding model chosen: the library is searched by keywords only. Choose an embedding model to also search by meaning.",
+      "embedStopped": "Vectors stopped: {{error}}",
+      "retry": "Retry",
+      "addFiles": "Add files",
+      "addFolder": "Add folder",
+      "addRequirements": "Add the requirement folder",
+      "empty": "The library is empty. Add documents, or let the documentation expert add what it reads.",
+      "noWorkspace": "This team has no project folder, so it has no document library.",
+      "fileFilter": "Word, Excel, PDF",
+      "searchPlaceholder": "Try a question, e.g. which data is frozen every day",
+      "searchFailed": "Search failed",
+      "noHits": "Nothing found",
+      "page": "page {{page}}",
+      "passages": "{{count}} passages",
+      "sections": "{{count}} chapters",
+      "pages": "{{count}} pages",
+      "openSource": "Open the source file",
+      "openText": "Open the stored full text",
+      "reindex": "Read again",
+      "remove": "Remove from the library",
+      "removeConfirm": "Remove \"{{title}}\" from the library? The source file stays.",
+      "actionFailed": "That did not work, please try again",
+      "mode": {
+        "hybrid": "Keywords + vectors",
+        "keyword": "Keywords only"
+      },
+      "reason": {
+        "noModel": "No embedding model chosen",
+        "pending": "Vectors are still being computed",
+        "unreachable": "The embedding model could not be reached",
+        "partial": "Some documents still lack vectors"
+      },
+      "status": {
+        "ready": "Ready",
+        "embedding": "Vectors {{done}}/{{total}}",
+        "stale": "Changed, reading again",
+        "missing": "Source file gone"
+      },
+      "errors": {
+        "tooLarge": "Too large (over 200 MB)",
+        "unreadable": "Cannot be read",
+        "encrypted": "Password protected",
+        "noText": "No text (a scan?)",
+        "unsupported": "Type not supported",
+        "missing": "File not found"
+      },
+      "addedBy": {
+        "user": "added by you",
+        "agent": "added by the expert"
+      },
+      "addResult": {
+        "added": "{{count}} added",
+        "unchanged": "{{count}} unchanged",
+        "failed": "{{count}} could not be read",
+        "skipped": "{{count}} other files skipped"
+      },
+      "model": {
+        "label": "Embedding model",
+        "none": "None (keywords only)",
+        "currentDims": "{{model}} · {{dims}} dims",
+        "change": "Change",
+        "choose": "Choose",
+        "title": "Embedding model of the document libraries",
+        "hint": "Used by every project's library on this computer. Choose an OpenAI-compatible provider and its embedding model, e.g. Qwen3-Embedding. Changing it computes all vectors again.",
+        "provider": "Provider",
+        "providerPlaceholder": "Choose a model provider",
+        "model": "Model",
+        "modelPlaceholder": "Choose or type the model name",
+        "notEmbedding": "not an embedding model?",
+        "test": "Test",
+        "testOk": "Works, {{dims}} dimensions",
+        "testFailed": "Does not work: {{error}}",
+        "saved": "Embedding model saved; vectors are being computed",
+        "cleared": "Embedding model removed; searching by keywords only",
+        "clear": "Use no model"
       }
     }
   }

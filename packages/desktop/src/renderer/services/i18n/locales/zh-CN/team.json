@@ -653,6 +653,7 @@
         "checkIntro": "请对照代码检查工作台“{{name}}”的需求文档。",
         "code": "代码：{{dir}}",
         "requirements": "需求文档：{{dir}}",
+        "library": "先用 doc_library add 把需求文档文件夹收进文档资料库（已收录且没变的会跳过），之后用 doc_library search 按问题检索，不用反复打开原文件；引用时写明文档、章节和页码。",
         "output": "输出文件：在 {{dir}} 里新建 {{file}}",
         "outputOwn": "输出文件：在你的成品文件夹里新建 {{file}}",
         "manualSteps": "按 woody-doc-specialist 技能里“Writing the user manual”一节的流程，用 officecli 生成 Word 文档。完成后回复文件的完整路径，以及“待确认事项”里的条目。",
@@ -764,6 +765,87 @@
         "noCommits": "仓库还没有提交",
         "nameTaken": "同名的团队分支或文件夹已经存在",
         "worktreeFailed": "创建独立工作区失败"
+      }
+    },
+    "library": {
+      "title": "文档资料库",
+      "summary": "{{docs}} 份文档 · {{passages}} 段",
+      "hint": "项目文档的全文，按章节切段，既按意思也按原词检索。文档专家读过的文档会收进来，之后直接在这里查，不用再打开原文件。存放在项目的 .woody/doc-library 文件夹。",
+      "noModelHint": "还没选向量模型：目前只按关键词检索。选一个向量模型后还能按意思检索。",
+      "embedStopped": "向量计算停了：{{error}}",
+      "retry": "重试",
+      "addFiles": "添加文件",
+      "addFolder": "添加文件夹",
+      "addRequirements": "收录需求文件夹",
+      "empty": "资料库还是空的。添加文档，或让文档专家把读过的文档收进来。",
+      "noWorkspace": "这个团队没有项目文件夹，所以没有文档资料库。",
+      "fileFilter": "Word、Excel、PDF",
+      "searchPlaceholder": "试搜一个问题，比如：每天冻结哪些数据",
+      "searchFailed": "检索失败",
+      "noHits": "没有找到",
+      "page": "第 {{page}} 页",
+      "passages": "{{count}} 段",
+      "sections": "{{count}} 章节",
+      "pages": "{{count}} 页",
+      "openSource": "打开源文件",
+      "openText": "打开存下的全文",
+      "reindex": "重新读取",
+      "remove": "从资料库移除",
+      "removeConfirm": "把“{{title}}”从资料库移除？源文件不受影响。",
+      "actionFailed": "没有成功，请重试",
+      "mode": {
+        "hybrid": "关键词 + 向量",
+        "keyword": "仅关键词"
+      },
+      "reason": {
+        "noModel": "未选向量模型",
+        "pending": "向量还在计算",
+        "unreachable": "向量模型连不上",
+        "partial": "部分文档还没算完向量"
+      },
+      "status": {
+        "ready": "就绪",
+        "embedding": "向量 {{done}}/{{total}}",
+        "stale": "已变更，重新读取中",
+        "missing": "源文件不见了"
+      },
+      "errors": {
+        "tooLarge": "文件太大（超过 200 MB）",
+        "unreadable": "读不出来",
+        "encrypted": "有密码保护",
+        "noText": "没有文字（扫描件？）",
+        "unsupported": "不支持的类型",
+        "missing": "找不到文件"
+      },
+      "addedBy": {
+        "user": "你添加",
+        "agent": "专家收录"
+      },
+      "addResult": {
+        "added": "收录 {{count}} 份",
+        "unchanged": "{{count}} 份未变",
+        "failed": "{{count}} 份读不出来",
+        "skipped": "跳过 {{count}} 个其他文件"
+      },
+      "model": {
+        "label": "向量模型",
+        "none": "未选（仅关键词）",
+        "currentDims": "{{model}} · {{dims}} 维",
+        "change": "更换",
+        "choose": "选择",
+        "title": "文档资料库的向量模型",
+        "hint": "本机所有项目的资料库共用。选一个 OpenAI 兼容的模型服务和它的向量模型，比如 Qwen3-Embedding。更换后所有向量会重新计算。",
+        "provider": "模型服务",
+        "providerPlaceholder": "选择模型服务",
+        "model": "模型",
+        "modelPlaceholder": "选择或输入模型名",
+        "notEmbedding": "可能不是向量模型",
+        "test": "测试",
+        "testOk": "可用，{{dims}} 维",
+        "testFailed": "不可用：{{error}}",
+        "saved": "向量模型已保存，正在计算向量",
+        "cleared": "已不用向量模型，只按关键词检索",
+        "clear": "不用向量模型"
       }
     }
   }

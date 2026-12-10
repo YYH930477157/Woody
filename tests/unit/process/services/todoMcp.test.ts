@@ -495,6 +495,40 @@ describe('bundled Todo MCP email ownership', () => {
     }
   });
 
+  it('forwards doc_library calls with the session workspace, dropping bad numbers', async () => {
+    const seen: unknown[] = [];
+    const woody = createServer((incoming, response) => {
+      void readBody(incoming).then((body) => {
+        seen.push(body);
+        response.writeHead(200, { 'Content-Type': 'application/json' });
+        response.end(JSON.stringify({ text: 'Document library search: 冻结' }));
+      });
+    });
+    await new Promise<void>((resolve) => woody.listen(0, '127.0.0.1', resolve));
+    const address = woody.address();
+    const port = typeof address === 'object' && address ? address.port : 0;
+    const workspace = path.join(todoDir, 'meter-project');
+    try {
+      await stopServer();
+      startServer({
+        AIONUI_TODO_RPC_PORT: String(port),
+        AIONUI_TODO_RPC_TOKEN: 'secret-for-test',
+        AIONUI_WORKSPACE: workspace,
+      });
+      const tools = (await request('tools/list')).result.tools!.map((tool) => tool.name);
+      expect(tools).toContain('doc_library');
+
+      expect(await callTool('doc_library', { op: 'search', query: ' 冻结 ', k: 4, chunk: -1, around: 'x' })).toBe(
+        'Document library search: 冻结'
+      );
+      const bad = await request('tools/call', { name: 'doc_library', arguments: { op: 'drop' } });
+      expect(bad.result.isError).toBe(true);
+      expect(seen).toEqual([{ action: 'doc_library', op: 'search', query: '冻结', k: 4, workspace }]);
+    } finally {
+      await new Promise<void>((resolve) => woody.close(() => resolve()));
+    }
+  });
+
   it('asks Woody for the workbench of its workspace, or of the name given', async () => {
     const seen: unknown[] = [];
     const woody = createServer((incoming, response) => {

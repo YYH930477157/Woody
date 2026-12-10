@@ -14,7 +14,15 @@ describe('the todo MCP endpoint in the main process', () => {
     close = undefined;
   });
 
-  const start = async (handlers: TodoAgentHandlers | undefined) => {
+  const start = async (given: Partial<TodoAgentHandlers> | undefined) => {
+    const handlers: TodoAgentHandlers | undefined = given && {
+      planeItem: vi.fn(),
+      workbench: vi.fn(),
+      workbenchDirectory: vi.fn(),
+      docStandard: vi.fn(),
+      docLibrary: vi.fn(),
+      ...given,
+    };
     const rpc = await startTodoAgentRpc(() => handlers);
     close = rpc.close;
     const post = (body: unknown, headers: Record<string, string> = {}) =>
@@ -85,6 +93,24 @@ describe('the todo MCP endpoint in the main process', () => {
     expect((await unknown.json()).error).toContain('manual (user manual)');
     expect((await post({ action: 'doc_standard', kind: 'manual', path: 'C:/x.docx' })).status).toBe(400);
     expect(docStandard).not.toHaveBeenCalled();
+  });
+
+  it('passes a document library request with the agent workspace to the handler', async () => {
+    const docLibrary = vi.fn(async () => ({ text: 'Document library search: 冻结' }));
+    const { post } = await start({ docLibrary });
+    const response = await post({ action: 'doc_library', op: 'search', workspace: 'D:/proj', query: '冻结', k: 3 });
+    expect(await response.json()).toEqual({ text: 'Document library search: 冻结' });
+    expect(docLibrary).toHaveBeenCalledWith({ op: 'search', workspace: 'D:/proj', query: '冻结', k: 3 });
+  });
+
+  it('refuses a document library request with an unknown op, a k over 20 or extra fields', async () => {
+    const docLibrary = vi.fn(async () => ({ text: 'never' }));
+    const { post } = await start({ docLibrary });
+    const unknown = await post({ action: 'doc_library', op: 'delete' });
+    expect((await unknown.json()).error).toContain('Give op: search');
+    expect((await post({ action: 'doc_library', op: 'search', query: 'x', k: 50 })).status).toBe(400);
+    expect((await post({ action: 'doc_library', op: 'list', token: 'x' })).status).toBe(400);
+    expect(docLibrary).not.toHaveBeenCalled();
   });
 
   it('answers the workbench list for an email scan, and only with nothing else asked', async () => {

@@ -24,6 +24,13 @@ import type {
   DocStandardsSaveParams,
 } from '@/common/types/todo/docStandards';
 import type {
+  DocAddResult,
+  DocLibraryEmbedding,
+  DocLibraryModelTest,
+  DocLibraryState,
+  DocSearchResult,
+} from '@/common/types/todo/docLibrary';
+import type {
   WorkbenchDocumentList,
   WorkbenchFolder,
   WorkbenchSaveParams,
@@ -1877,6 +1884,30 @@ export const docStandards = {
   ),
   /** Describe the format of a sample Word document, for draft rules. */
   describeSample: replyProvider<DocSampleFacts, { path: string }>('doc-standards.describe-sample'),
+};
+
+/**
+ * The document library of a team's project (Electron-only): its documents, adding and removing
+ * them, trying a search, and the embedding model chosen for every library on this computer.
+ * Library calls name the team; the library is in its workspace's `.woody/doc-library/`.
+ */
+export const docLibrary = {
+  /** null when the team has no project folder. */
+  state: replyProvider<DocLibraryState | null, { team_id: string }>('doc-library.state'),
+  /** Adds files, or every supported file in folders. */
+  add: replyProvider<DocAddResult, { team_id: string; paths: string[] }>('doc-library.add'),
+  remove: replyProvider<void, { team_id: string; id: string }>('doc-library.remove'),
+  /** Reads a document again from its source. */
+  reindex: replyProvider<void, { team_id: string; id: string }>('doc-library.reindex'),
+  search: replyProvider<DocSearchResult, { team_id: string; query: string; k?: number }>('doc-library.search'),
+  /** Opens the stored full text of a document. */
+  openText: replyProvider<void, { team_id: string; id: string }>('doc-library.open-text'),
+  model: {
+    get: replyProvider<DocLibraryEmbedding | null, void>('doc-library.model.get'),
+    /** Saves the choice (null clears it) and restarts vector work in every library opened since start. */
+    save: replyProvider<DocLibraryEmbedding | null, DocLibraryEmbedding | null>('doc-library.model.save'),
+    test: replyProvider<DocLibraryModelTest, DocLibraryEmbedding>('doc-library.model.test'),
+  },
 };
 
 /**

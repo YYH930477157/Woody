@@ -64,6 +64,7 @@ export function docTaskMessage(t: TFunction, kind: DocTaskKind, context: DocTask
     t(`team.workbench.docs.task.${kind}Intro`, { name: context.workbenchName }),
     t('team.workbench.docs.task.code', { dir: context.codeFolder }),
     t('team.workbench.docs.task.requirements', { dir: context.requirementsDir }),
+    t('team.workbench.docs.task.library'),
     output,
     t('team.workbench.docs.task.standard', { kind }),
     t(`team.workbench.docs.task.${kind}Steps`),

@@ -44,6 +44,11 @@
  * and template for a user manual, order specification or consistency check, and
  * where the code keeps its defaults. They live in Woody's data folder.
  *
+ * Document library: doc_library keeps the full text of the project's Word, Excel and
+ * PDF documents in <workspace>/.woody/doc-library, cut into passages by chapter, and
+ * searches them by keywords and vectors. The main process reads the files and calls
+ * the embedding model with its key; this process only forwards the call.
+ *
  * Protocol notes: stdio MCP uses newline-delimited JSON-RPC. stdout is the
  * protocol channel — all diagnostics go to stderr only.
  */
@@ -612,6 +617,30 @@ async function toolDocStandard(params) {
   return callWoody({ action: 'doc_standard', kind }, 'The document standard');
 }
 
+const DOC_LIBRARY_OPS = ['search', 'read', 'add', 'list'];
+/** Adding a folder of large PDFs takes a while; the rest answers fast. */
+const DOC_LIBRARY_ADD_TIMEOUT_MS = 5 * 60 * 1000;
+
+/** Search, read, add to or list the document library of this session's project. */
+async function toolDocLibrary(params) {
+  const op = params && typeof params.op === 'string' ? params.op.trim() : '';
+  if (!DOC_LIBRARY_OPS.includes(op)) throw new Error('give op: search, read, add or list');
+  const request = { action: 'doc_library', op };
+  for (const key of ['query', 'doc', 'section', 'path']) {
+    const value = params && typeof params[key] === 'string' ? params[key].trim() : '';
+    if (value) request[key] = value;
+  }
+  for (const key of ['k', 'chunk', 'around']) {
+    const value = params ? Number(params[key]) : NaN;
+    if (params && params[key] !== undefined && params[key] !== null && Number.isInteger(value) && value >= 0) {
+      request[key] = value;
+    }
+  }
+  const workspace = (process.env.AIONUI_WORKSPACE || '').trim();
+  if (workspace) request.workspace = workspace;
+  return callWoody(request, 'The document library', op === 'add' ? DOC_LIBRARY_ADD_TIMEOUT_MS : PLANE_ITEM_TIMEOUT_MS);
+}
+
 async function toolTodoCreate(params) {
   const title = String((params && params.title) || '').trim();
   if (!title) throw new Error('title is required');
@@ -901,6 +930,37 @@ const TOOLS = [
     },
   },
   {
+    name: 'doc_library',
+    description:
+      "The project's document library: the full text of its requirement documents, standards and specifications (.docx, .xlsx, .pdf), cut into passages by chapter and searched by meaning and by exact words. search finds the passages that answer a question, with document, chapter and page to cite; read gives the text around a passage (doc + chunk) or a whole chapter (doc + section), or the chapter list (doc alone); add puts a file or a folder of them in the library and returns its chapters, and a document already there is only read again when it changed; list shows the documents. Add a document before you read it, then search the library instead of opening the file again.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        op: { type: 'string', enum: ['search', 'read', 'add', 'list'] },
+        query: {
+          type: 'string',
+          description:
+            'search: the question or words; quote exact codes (OBIS codes, register names) as they are written.',
+        },
+        k: { type: 'integer', minimum: 1, maximum: 20, description: 'search: passages to return (default 6).' },
+        doc: { type: 'string', description: 'read: the doc id from search or list, or the document title.' },
+        chunk: { type: 'integer', minimum: 0, description: 'read: the passage number from search.' },
+        around: {
+          type: 'integer',
+          minimum: 0,
+          maximum: 5,
+          description: 'read: passages before and after chunk to include (default 1).',
+        },
+        section: { type: 'string', description: 'read: a chapter title or number, e.g. "5.2" or "冻结".' },
+        path: {
+          type: 'string',
+          description: 'add: a .docx, .xlsx or .pdf file or a folder, absolute or relative to your workspace.',
+        },
+      },
+      required: ['op'],
+    },
+  },
+  {
     name: 'todo_create',
     description:
       'Create a todo item. Pass email_ref when the task comes from an email so repeats stay deduplicated. due_at accepts epoch ms or an ISO 8601 string.',
@@ -1031,6 +1091,7 @@ const TOOL_HANDLERS = {
   plane_item: toolPlaneItem,
   workbench_info: toolWorkbenchInfo,
   doc_standard: toolDocStandard,
+  doc_library: toolDocLibrary,
   todo_create: toolTodoCreate,
   todo_update: toolTodoUpdate,
   todo_complete: toolTodoComplete,

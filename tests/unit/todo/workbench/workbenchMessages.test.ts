@@ -174,6 +174,7 @@ describe('documentation expert tasks', () => {
       '请对照代码检查工作台“北辰 A1”的需求文档。',
       '代码：D:\\work\\beichen-a1',
       '需求文档：\\\\fileserver\\北辰A1\\需求文档',
+      '先用 doc_library add 把需求文档文件夹收进文档资料库（已收录且没变的会跳过），之后用 doc_library search 按问题检索，不用反复打开原文件；引用时写明文档、章节和页码。',
       '输出文件：在 D:\\work\\beichen-a1\\.woody\\会话文件\\2026-12-06_北辰A1\\成品 里新建 北辰A1_需求与代码一致性检查_2026-12-06.xlsx',
       '写之前先调用 doc_standard（kind 填 check），按用户设置的公司模板和文档规范写；没有设置就按技能的默认做法。',
       expect.stringContaining('Checking requirements against the code'),

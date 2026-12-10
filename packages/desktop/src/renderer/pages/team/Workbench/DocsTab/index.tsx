@@ -15,8 +15,9 @@ import type { TTeam } from '@/common/types/team/teamTypes';
 import type { WorkbenchDocument, WorkbenchDocumentList } from '@/common/types/todo/workbench';
 import { getConversationCreateErrorMessage } from '@renderer/pages/conversation/utils/conversationCreateError';
 import { WORKBENCH_SETTINGS_KEY, type WorkbenchEntry } from '@renderer/pages/todo/workbench/useWorkbenches';
-import { addDocExpert, docTaskFileName, docTaskMessage, findDocExpert, type DocTaskKind } from './docTasks';
-import { useWorkbenchDocuments } from './useWorkbenchData';
+import { addDocExpert, docTaskFileName, docTaskMessage, findDocExpert, type DocTaskKind } from '../docTasks';
+import { useWorkbenchDocuments } from '../useWorkbenchData';
+import LibraryPanel from './LibraryPanel';
 
 const EXT_COLOR: Record<string, string> = {
   docx: 'arcoblue',
@@ -308,7 +309,10 @@ export function DocExpertPanel({
   );
 }
 
-/** The 需求文档 tab: the requirement folder and its documents beside the documentation expert. */
+/**
+ * The 需求文档 tab: the requirement folder and its documents beside the documentation expert, and
+ * below them the project's document library.
+ */
 export default function DocsTab({
   workbench,
   onOpenMember,
@@ -321,7 +325,7 @@ export default function DocsTab({
   const outputs = useWorkbenchDocuments(workbench.team.id, 'output', true);
   const count = requirements.list?.files.length ?? 0;
   return (
-    <div className='h-full min-h-0 overflow-y-auto box-border p-16px grid gap-16px grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] max-[960px]:grid-cols-1'>
+    <div className='h-full min-h-0 overflow-y-auto box-border p-16px grid content-start gap-16px grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] max-[960px]:grid-cols-1'>
       <section className='flex flex-col gap-10px min-w-0'>
         <div className='flex items-center gap-8px'>
           <span className='text-15px font-600 text-t-primary'>{t('team.workbench.tabs.docs')}</span>
@@ -357,6 +361,9 @@ export default function DocsTab({
           outputsLoading={outputs.loading}
           onOpenMember={onOpenMember}
         />
+      </section>
+      <section className='col-span-full min-w-0'>
+        <LibraryPanel workbench={workbench} />
       </section>
     </div>
   );

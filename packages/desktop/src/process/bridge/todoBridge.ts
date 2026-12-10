@@ -21,6 +21,9 @@
  *
  * Document standards (rules, templates, the code guide) live in doc-standards/
  * for the documentation expert, which reads them through the todo MCP.
+ *
+ * The document library of a team's project lives in its workspace's .woody/doc-library/; the
+ * embedding model chosen for it is kept in doc-library.json, its key stays in this process.
  */
 
 import { ipcBridge } from '@/common';
@@ -30,6 +33,8 @@ import { mapTodoScanSession, type CronConversationApi } from '@process/services/
 import { setTodoAgentHandlers } from '@process/services/todo/agentRpc';
 import { describeDocSample } from '@process/services/todo/docSample';
 import { createDocStandardsStore, describeDocStandard } from '@process/services/todo/docStandards';
+import { answerDocLibraryTool, getDocLibrary, testEmbeddingModel } from '@process/services/memory/docLibrary';
+import { textPath } from '@process/services/memory/docLibrary/store';
 import { createPlaneService, PlaneApiError } from '@process/services/todo/plane';
 import { describePlaneItem, planeErrorText } from '@process/services/todo/plane/details';
 import { surveyFileName } from '@process/services/todo/plane/survey';
@@ -43,7 +48,7 @@ import {
 import { createWorkbenchStore, listDocuments } from '@process/services/todo/workbenchStore';
 import { createAppNightDutyService } from '@process/services/todo/nightDuty';
 import { getGitBridgeRuntime } from '@process/bridge/sourceControlBridge/runtime';
-import { app, BrowserWindow, dialog, net, safeStorage } from 'electron';
+import { app, BrowserWindow, dialog, net, safeStorage, shell } from 'electron';
 import fs from 'fs';
 import path from 'path';
 import type { ICronJob } from '@/common/adapter/ipcBridge';
@@ -84,6 +89,17 @@ export function initTodoBridge(): void {
   });
   const planeItem = (id: string) => store.list().find((todo) => todo.id === id && todo.plane_ref);
   const docStandards = createDocStandardsStore(path.join(getTodoDir(), 'doc-standards'));
+  const library = getDocLibrary(path.join(getTodoDir(), 'doc-library.json'));
+  /** The team's project folder, which holds its document library; null when it has none. */
+  const teamWorkspace = async (team_id: string): Promise<string | null> => {
+    const team = (await backendWorkbenchApi.teams()).find((entry) => entry.id === team_id);
+    return team?.workspace?.trim() ? team.workspace : null;
+  };
+  const libraryWorkspace = async (team_id: string): Promise<string> => {
+    const workspace = await teamWorkspace(team_id);
+    if (!workspace) throw new Error('docLibrary.workspace');
+    return workspace;
+  };
 
   // Agents read a work item through the todo MCP; the token stays here.
   setTodoAgentHandlers({
@@ -113,12 +129,43 @@ export function initTodoBridge(): void {
       }
     },
     docStandard: async (kind) => ({ text: describeDocStandard(docStandards.get(), kind) }),
+    docLibrary: (request) => answerDocLibraryTool(library.service, request),
   });
 
   ipcBridge.docStandards.get.provider(() => docStandards.get());
   ipcBridge.docStandards.save.provider((input) => docStandards.save(input));
   ipcBridge.docStandards.setTemplate.provider(({ kind, path: source }) => docStandards.setTemplate(kind, source));
   ipcBridge.docStandards.describeSample.provider(({ path: file }) => describeDocSample(file));
+
+  ipcBridge.docLibrary.state.provider(async ({ team_id }) => {
+    const workspace = await teamWorkspace(team_id);
+    return workspace ? library.service.state(workspace) : null;
+  });
+  ipcBridge.docLibrary.add.provider(async ({ team_id, paths }) =>
+    library.service.add(await libraryWorkspace(team_id), paths, 'user')
+  );
+  ipcBridge.docLibrary.remove.provider(async ({ team_id, id }) =>
+    library.service.remove(await libraryWorkspace(team_id), id)
+  );
+  ipcBridge.docLibrary.reindex.provider(async ({ team_id, id }) =>
+    library.service.reindex(await libraryWorkspace(team_id), id)
+  );
+  ipcBridge.docLibrary.search.provider(async ({ team_id, query, k }) =>
+    library.service.search(await libraryWorkspace(team_id), query, k)
+  );
+  ipcBridge.docLibrary.openText.provider(async ({ team_id, id }) => {
+    const { root } = await library.service.state(await libraryWorkspace(team_id));
+    const failure = await shell.openPath(textPath(root, id));
+    if (failure) throw new Error(failure);
+  });
+  ipcBridge.docLibrary.model.get.provider(async () => library.config.get());
+  ipcBridge.docLibrary.model.save.provider(async (choice) => {
+    const saved = await library.config.save(choice);
+    library.service.modelChanged();
+    return saved;
+  });
+  ipcBridge.docLibrary.model.test.provider((choice) => testEmbeddingModel(choice));
+  app.once('will-quit', () => library.service.dispose());
 
   ipcBridge.workbench.list.provider(async () => workbenches.list());
   ipcBridge.workbench.get.provider(async ({ team_id }) => workbenches.get(team_id));
