@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ITodoItem, TodoStoreData } from '@/common/types/todo/todoTypes';
-import { createPlaneService, type TokenCipher } from '@process/services/todo/plane';
+import { createPlaneService, type PlaneServiceDeps, type TokenCipher } from '@process/services/todo/plane';
 import { fakePlane, sampleWorkspace } from './planeFake';
 
 const INTRANET = 'https://plane.intranet.test';
@@ -59,7 +59,7 @@ describe('Plane service', () => {
   const fetch = (url: string, init?: RequestInit) =>
     url.startsWith(INTRANET) ? intranet.fetch(url, init) : internet.fetch(url, init);
 
-  const createService = () =>
+  const createService = (extra: Partial<PlaneServiceDeps> = {}) =>
     createPlaneService({
       configFile,
       cipher,
@@ -72,6 +72,7 @@ describe('Plane service', () => {
         let next = 0;
         return () => `conn_${++next}`;
       })(),
+      ...extra,
     });
 
   beforeEach(() => {
@@ -170,6 +171,26 @@ describe('Plane service', () => {
       .map((todo) => `${todo.plane_ref?.connection_id}:${todo.plane_ref?.identifier}`);
     expect(byConnection).toEqual(['conn_1:BC-1', 'conn_1:BC-2', 'conn_2:XH-1', 'conn_2:XH-2']);
     expect(internet.calls.every((call) => call.apiKey === 'internet-token')).toBe(true);
+  });
+
+  it('hands the projects of each synced connection on, so bound projects take their new names', async () => {
+    const onProjects = vi.fn();
+    const service = createService({ onProjects });
+    await addBoth(service);
+    await service.sync();
+    expect(onProjects).toHaveBeenCalledTimes(1);
+    expect(onProjects).toHaveBeenCalledWith('conn_1', [{ id: 'p1', name: '北辰 A1', identifier: 'BC' }]);
+  });
+
+  it('still reports a sync done when passing the projects on fails', async () => {
+    const service = createService({
+      onProjects: () => {
+        throw new Error('workbench.json is read-only');
+      },
+    });
+    await addBoth(service);
+    const { results } = await service.sync();
+    expect(results).toEqual([expect.objectContaining({ id: 'conn_1', ok: true, count: 2 })]);
   });
 
   it('runs the scheduled sync for active connections only', async () => {

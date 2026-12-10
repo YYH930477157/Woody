@@ -17,11 +17,16 @@ import {
   samePlaneProject,
   type WorkbenchDocument,
   type WorkbenchDocumentList,
+  type WorkbenchPlaneProject,
   type WorkbenchSaveParams,
   type WorkbenchSettings,
 } from '@/common/types/todo/workbench';
+import type { PlaneProjectSummary } from '@/common/types/todo/planeTypes';
 
 type WorkbenchFile = { version: 1; workbenches: WorkbenchSettings[] };
+
+const sameNames = (a: WorkbenchPlaneProject | undefined, b: WorkbenchPlaneProject | undefined): boolean =>
+  a?.name === b?.name && a?.identifier === b?.identifier;
 
 /** Documents a workbench shows: office files, PDFs and text. */
 export const DOCUMENT_EXTENSIONS = new Set([
@@ -120,6 +125,33 @@ export function createWorkbenchStore(file: string) {
       data.workbenches = [...data.workbenches.filter((entry) => entry.team_id !== input.team_id), next];
       writeFile(file, data);
       return next;
+    },
+
+    /**
+     * Bound projects of one Plane connection take the name and identifier its last sync listed, so a
+     * project renamed in Plane shows its new name. Projects the list lacks keep theirs. Returns
+     * whether anything changed; the file is only written then.
+     */
+    renamePlaneProjects(connection_id: string, projects: readonly PlaneProjectSummary[]): boolean {
+      const listed = new Map(projects.map((project) => [project.id, project]));
+      const data = readFile(file);
+      let changed = false;
+      for (const entry of data.workbenches) {
+        const renamed = cleanPlaneProjects(
+          entry.plane_projects.map((bound) => {
+            const current = bound.connection_id === connection_id ? listed.get(bound.project_id) : undefined;
+            return current
+              ? { connection_id, project_id: bound.project_id, name: current.name, identifier: current.identifier }
+              : bound;
+          })
+        );
+        if (renamed.some((project, index) => !sameNames(project, entry.plane_projects[index]))) {
+          entry.plane_projects = renamed;
+          changed = true;
+        }
+      }
+      if (changed) writeFile(file, data);
+      return changed;
     },
 
     remove(team_id: string): boolean {

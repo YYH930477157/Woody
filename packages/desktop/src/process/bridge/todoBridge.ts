@@ -53,6 +53,7 @@ let scanInFlight = false;
 
 export function initTodoBridge(): void {
   const store = createTodoStoreService();
+  const workbenches = createWorkbenchStore(path.join(getTodoDir(), 'workbench.json'));
   const plane = createPlaneService({
     configFile: path.join(getTodoDir(), 'plane.json'),
     cipher: {
@@ -65,9 +66,10 @@ export function initTodoBridge(): void {
     fetch: (url, init) => net.fetch(url, init),
     newId: newTodoId,
     appVersion: app.getVersion(),
+    // A project renamed in Plane shows its new name on the workbenches bound to it.
+    onProjects: (connection_id, projects) => void workbenches.renamePlaneProjects(connection_id, projects),
   });
   const planeItem = (id: string) => store.list().find((todo) => todo.id === id && todo.plane_ref);
-  const workbenches = createWorkbenchStore(path.join(getTodoDir(), 'workbench.json'));
   const docStandards = createDocStandardsStore(path.join(getTodoDir(), 'doc-standards'));
 
   // Agents read a work item through the todo MCP; the token stays here.

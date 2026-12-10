@@ -9,6 +9,7 @@ import type {
   PlaneConfigView,
   PlaneConnectionSyncResult,
   PlaneErrorCode,
+  PlaneProjectSummary,
   PlaneSaveInput,
   PlaneSaveResult,
   PlaneStateGroup,
@@ -119,6 +120,8 @@ export type PlaneServiceDeps = {
   newConnectionId?: () => string;
   /** Written into the template survey, so its reader knows which Woody collected it. */
   appVersion?: string;
+  /** After each successful sync of a connection: the projects the user is a member of. */
+  onProjects?: (connection_id: string, projects: PlaneProjectSummary[]) => void;
 };
 
 type PlaneTodo = ITodoItem & { plane_ref: TodoPlaneRef };
@@ -324,18 +327,25 @@ export function createPlaneService(deps: PlaneServiceDeps) {
         return result;
       });
       const open = incoming.filter((fields) => fields.status !== 'done').length;
+      // What a workbench can be bound to; refused projects stay listed, the user is a member.
+      const listed: PlaneProjectSummary[] = projects.map((project) => ({
+        id: project.id,
+        name: project.name.trim() || project.identifier || project.id,
+        identifier: project.identifier ?? '',
+      }));
       config.patch(connection.id, {
         user: me,
         last_sync_at: at,
         last_sync_error: null,
         last_sync_count: open,
-        // What a workbench can be bound to; refused projects stay listed, the user is a member.
-        projects: projects.map((project) => ({
-          id: project.id,
-          name: project.name.trim() || project.identifier || project.id,
-          identifier: project.identifier ?? '',
-        })),
+        projects: listed,
       });
+      try {
+        deps.onProjects?.(connection.id, listed);
+      } catch (error) {
+        // The todos are synced; a workbench file that cannot be written must not fail the sync.
+        console.warn('[Plane] updating the bound project names failed:', error);
+      }
       return { ...base, ok: true, count: incoming.length, added: merged.added, removed: merged.removed };
     } catch (error) {
       config.patch(connection.id, { last_sync_at: now(), last_sync_error: codeOf(error) });

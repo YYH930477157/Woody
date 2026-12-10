@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -131,6 +131,36 @@ describe('workbench settings store', () => {
     expect(store.remove('team-2')).toBe(true);
     expect(store.remove('team-2')).toBe(false);
     expect(store.list().map((entry) => entry.team_id)).toEqual(['team-1']);
+  });
+
+  it('gives bound projects the names the last Plane sync listed', () => {
+    const file = path.join(dir, 'workbench.json');
+    const store = createWorkbenchStore(file);
+    const meter = { connection_id: 'c1', project_id: 'p-meter', name: '电表项目', identifier: 'METER' };
+    const gone = { connection_id: 'c1', project_id: 'p-old', name: '老项目', identifier: 'OLD' };
+    // The same project id on another Plane deployment is another project.
+    const elsewhere = { connection_id: 'c2', project_id: 'p-meter', name: '外网电表', identifier: 'WM' };
+    store.save({ team_id: 'team-1', plane_projects: [meter, gone] });
+    store.save({ team_id: 'team-2', plane_projects: [elsewhere] });
+
+    expect(store.renamePlaneProjects('c1', [{ id: 'p-meter', name: '北辰电表', identifier: 'BCDB' }])).toBe(true);
+    expect(store.get('team-1').plane_projects).toEqual([
+      { connection_id: 'c1', project_id: 'p-meter', name: '北辰电表', identifier: 'BCDB' },
+      gone,
+    ]);
+    expect(store.get('team-2').plane_projects).toEqual([elsewhere]);
+  });
+
+  it('leaves the file alone when no bound project was renamed', () => {
+    const file = path.join(dir, 'workbench.json');
+    const store = createWorkbenchStore(file);
+    const meter = { connection_id: 'c1', project_id: 'p-meter', name: '电表项目', identifier: 'METER' };
+    store.save({ team_id: 'team-1', plane_projects: [meter] });
+    const before = readFileSync(file, 'utf8');
+
+    expect(store.renamePlaneProjects('c1', [{ id: 'p-meter', name: '电表项目', identifier: 'METER' }])).toBe(false);
+    expect(store.renamePlaneProjects('c1', [])).toBe(false);
+    expect(readFileSync(file, 'utf8')).toBe(before);
   });
 
   it('binds Plane projects, and keeps them when other parts are saved', () => {

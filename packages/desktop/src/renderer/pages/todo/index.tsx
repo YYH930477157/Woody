@@ -8,6 +8,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Empty } from '@arco-design/web-react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
+import { useSWRConfig } from 'swr';
 import type { ITodoItem, TodoSkippedEmail } from '@/common/types/todo/todoTypes';
 import { belongsToWorkbench } from '@/common/types/todo/workbench';
 import { useLayoutContext } from '@renderer/hooks/context/LayoutContext';
@@ -35,7 +36,7 @@ import {
 } from './todoModel';
 import { useTodos, type TodoDraft } from './useTodos';
 import { useHandOff } from './workbench/useHandOff';
-import { useWorkbenches, type WorkbenchEntry } from './workbench/useWorkbenches';
+import { useWorkbenches, WORKBENCH_SETTINGS_KEY, type WorkbenchEntry } from './workbench/useWorkbenches';
 import WorkbenchAssign from './workbench/WorkbenchAssign';
 import WorkbenchSection from './workbench/WorkbenchSection';
 
@@ -78,7 +79,12 @@ const TodoPage: React.FC<TodoPageProps> = ({ scope, initialSelectedId = null }) 
     () => (scope ? data.todos.filter((item) => belongsToWorkbench(item, scope)) : data.todos),
     [data.todos, scope]
   );
-  const planeControls = usePlane(isDesktop, data.refresh);
+  const { mutate } = useSWRConfig();
+  // A sync may rename Plane projects, and with them the names on the workbenches bound to them.
+  const planeControls = usePlane(isDesktop, async () => {
+    await data.refresh();
+    await mutate(WORKBENCH_SETTINGS_KEY);
+  });
   const { workbenches, workbenchOf, refresh: refreshWorkbenches } = useWorkbenches(isDesktop && !scope);
   const { handOff, pendingId } = useHandOff(() => void data.refresh());
 
