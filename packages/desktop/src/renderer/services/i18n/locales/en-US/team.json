@@ -648,8 +648,15 @@
         "output": "Output file: create {{file}} in {{dir}}",
         "outputOwn": "Output file: create {{file}} in your output folder",
         "manualSteps": "Follow \"Writing the user manual\" in the woody-doc-specialist skill and build the Word document with officecli. Then reply with the full path of the file and the items under \"To confirm\".",
-        "checkSteps": "Follow \"Checking requirements against the code\" in the woody-doc-specialist skill item by item and build the Excel workbook with officecli. Then reply with the full path of the file, the count of each verdict (counted from the sheet) and the most important differences."
-      }
+        "checkSteps": "Follow \"Checking requirements against the code\" in the woody-doc-specialist skill item by item and build the Excel workbook with officecli. Then reply with the full path of the file, the count of each verdict (counted from the sheet) and the most important differences.",
+        "specIntro": "Please write the order specification for the workbench \"{{name}}\".",
+        "standard": "Before writing, call doc_standard (kind: {{kind}}) and follow the company template and rules the user set; when none are set, follow the skill.",
+        "specSteps": "Follow \"Writing an order specification\" in the woody-doc-specialist skill: find in the code the options of every item and this firmware's defaults, and build the Word document with officecli. Then reply with the full path of the file and the items under \"To confirm\"."
+      },
+      "writeSpec": "Write the order specification",
+      "specFile": "{{project}}_Order_Specification_{{date}}.docx",
+      "standards": "Document standards",
+      "standardsHint": "Set the company templates and rules the documentation expert follows"
     }
   }
 }

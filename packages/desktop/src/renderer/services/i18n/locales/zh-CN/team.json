@@ -648,8 +648,15 @@
         "output": "输出文件：在 {{dir}} 里新建 {{file}}",
         "outputOwn": "输出文件：在你的成品文件夹里新建 {{file}}",
         "manualSteps": "按 woody-doc-specialist 技能里“Writing the user manual”一节的流程，用 officecli 生成 Word 文档。完成后回复文件的完整路径，以及“待确认事项”里的条目。",
-        "checkSteps": "按 woody-doc-specialist 技能里“Checking requirements against the code”一节的流程逐条核对，用 officecli 生成 Excel。完成后回复文件的完整路径、各结论的数量（从表里数）和最重要的不一致。"
-      }
+        "checkSteps": "按 woody-doc-specialist 技能里“Checking requirements against the code”一节的流程逐条核对，用 officecli 生成 Excel。完成后回复文件的完整路径、各结论的数量（从表里数）和最重要的不一致。",
+        "specIntro": "请为工作台“{{name}}”编写订货规范。",
+        "standard": "写之前先调用 doc_standard（kind 填 {{kind}}），按用户设置的公司模板和文档规范写；没有设置就按技能的默认做法。",
+        "specSteps": "按 woody-doc-specialist 技能里“Writing an order specification”一节的流程，从代码里找出每一项的可选值和这个固件的默认值，用 officecli 生成 Word 文档。完成后回复文件的完整路径，以及“待确认事项”里的条目。"
+      },
+      "writeSpec": "生成订货规范",
+      "specFile": "{{project}}_订货规范_{{date}}.docx",
+      "standards": "文档规范",
+      "standardsHint": "设置公司的文档模板和规则，文档专家照着写"
     }
   }
 }

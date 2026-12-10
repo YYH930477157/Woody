@@ -1672,5 +1672,145 @@
         "separator": "、"
       }
     }
+  },
+  "docStandards": {
+    "title": "文档规范",
+    "intro": "文档专家写用户手册、订货规范和一致性检查表时，先读这里的公司模板和规则。模板会复制一份存进 Woody 的数据文件夹；这里的内容只保存在这台电脑上，不会上传。",
+    "kinds": {
+      "manual": "用户手册",
+      "spec": "订货规范",
+      "check": "一致性检查表"
+    },
+    "template": "公司模板",
+    "templateNone": "未设置，文档专家按默认格式写",
+    "chooseTemplate": "选择模板",
+    "changeTemplate": "更换模板",
+    "openTemplate": "打开",
+    "removeTemplate": "移除",
+    "removeConfirm": "移除这个模板？之后文档专家按默认格式写。",
+    "templateSaved": "模板已保存",
+    "templateRemoved": "模板已移除",
+    "templateHint": {
+      "docx": "选一份公司的 Word 文档（.docx）。文档专家复制它再写：保留封面、修订记录、页眉页脚、样式和目录，删掉原来的章节，用同样的样式写新内容。",
+      "xlsx": "选一份公司的 Excel 表格（.xlsx）。文档专家复制它再填写，沿用它的工作表和列。"
+    },
+    "fileTypes": {
+      "docx": "Word 文档",
+      "xlsx": "Excel 表格"
+    },
+    "rules": "规则",
+    "rulesPlaceholder": {
+      "manual": "写下格式和章节的要求，例如：\n- 字体、字号，标题和图表标题的样式\n- 表格格式：表头底色、边框、宽度\n- 显示、负荷曲线、事件等章节怎么写，用哪些表格\n可以先点“从样例文档生成”得到草稿，再修改。",
+      "spec": "写下订货规范的格式和章节要求，例如每一节表格的列（Item | Options | Specify by client）、哪些项必须写默认值。可以先用公司现有的订货规范生成草稿。",
+      "check": "写下一致性检查表的要求，例如工作表、列名和结论的写法。没有要求就留空，文档专家按默认格式写。"
+    },
+    "fromSample": "从样例文档生成",
+    "fromSampleHint": "选一份公司现有的同类文档，Woody 在这台电脑上读出它的页面、字体、标题和表格格式、页眉页脚和章节结构，生成规则草稿。检查修改后再保存。",
+    "useSampleAsTemplate": "把这份样例设为模板",
+    "draftReady": "草稿已生成，检查修改后点“保存”",
+    "replaceTitle": "用生成的草稿替换现在的规则？",
+    "replaceContent": "框里现在的内容会被替换。不保存就不会生效，点“撤销修改”可以回到已保存的内容。",
+    "replace": "替换",
+    "save": "保存",
+    "saved": "已保存",
+    "discard": "撤销修改",
+    "unsaved": "有未保存的修改",
+    "codeGuide": "代码里的默认配置",
+    "codeGuideHint": "告诉文档专家默认配置在代码的哪些文件里：功能开关和容量、默认显示列表、负荷曲线和事件的捕获对象、事件码、OBIS 对象表等。三种文档共用；不写时文档专家自己去代码里找。",
+    "codeGuidePlaceholder": "例如：\n- 功能开关、记录条数、默认周期：产品配置头文件\n- 默认显示列表、曲线和事件的捕获对象、事件表：默认参数表所在的文件\n- OBIS 码和名称：对象列表所在的文件\n- 事件码：事件码枚举所在的文件",
+    "errors": {
+      "tooLong": "内容太长：规则最多 30000 字，代码说明最多 10000 字",
+      "templateType": "文件类型不对：用户手册和订货规范的模板是 .docx，一致性检查表的模板是 .xlsx",
+      "templateMissing": "找不到这个文件",
+      "templateTooLarge": "文件太大（超过 100 MB）",
+      "sampleType": "请选择 Word 文档（.docx）",
+      "sampleUnreadable": "无法读取这份文档，它可能不是有效的 .docx 文件",
+      "sampleTooLarge": "文档太大（超过 80 MB）",
+      "kind": "未知的文档类型"
+    },
+    "draft": {
+      "title": "# {{kind}}规范（从样例“{{file}}”生成的草稿，请检查修改后保存）",
+      "sections": {
+        "page": "页面",
+        "text": "字体和标题",
+        "captions": "图表标题",
+        "tables": "表格",
+        "pages": "页眉页脚",
+        "front": "封面和前置页",
+        "chapters": "章节结构"
+      },
+      "page": "- 纸张：{{paper}}，{{orientation}}；页边距 上 {{top}} mm、下 {{bottom}} mm、左 {{left}} mm、右 {{right}} mm",
+      "customPaper": "{{width}} × {{height}} mm",
+      "portrait": "纵向",
+      "landscape": "横向",
+      "unknown": "- 样例里没有页面设置",
+      "body": "- 正文：样式“{{style}}”；{{format}}",
+      "heading": "- {{level}} 级标题：样式“{{style}}”，{{numbering}}；{{format}}",
+      "numbered": "编号形如 {{example}}",
+      "notNumbered": "不编号",
+      "headingNumbers": "- 标题编号由样式自动生成，不要手写编号",
+      "fonts": "西文 {{latin}}，中文 {{eastAsian}}",
+      "font": "{{font}}",
+      "size": "{{size}} 磅",
+      "bold": "加粗",
+      "align": {
+        "left": "左对齐",
+        "center": "居中",
+        "right": "右对齐",
+        "both": "两端对齐"
+      },
+      "indent": "首行缩进 {{chars}} 字符",
+      "separator": "，",
+      "listSeparator": "；",
+      "caption": {
+        "table": "- 表格标题：样式“{{style}}”，写成“{{label}} 标题文字”，放在表格{{position}}；{{format}}",
+        "figure": "- 图片标题：样式“{{style}}”，写成“{{label}} 标题文字”，放在图片{{position}}；{{format}}",
+        "above": "上方",
+        "below": "下方",
+        "none": {
+          "table": "- 表格标题：样例里没有找到带编号的表格标题",
+          "figure": "- 图片标题：样例里没有找到带编号的图片标题"
+        },
+        "auto": "- 图表标题的编号由样式自动生成，不要手写编号"
+      },
+      "table": {
+        "none": "- 样例里没有表格",
+        "header": "- 表头行：底色 #{{fill}}{{bold}}{{align}}",
+        "headerPlain": "- 表头行：无底色{{bold}}{{align}}",
+        "mixed": "- 样例 {{count}} 个表格的表头不统一（另有底色 {{others}}，{{unshaded}} 个没有底色），统一用 #{{fill}}",
+        "border": "- 边框：{{pt}} 磅实线，颜色 #{{color}}",
+        "fullWidth": "- 宽度：与正文同宽",
+        "autoWidth": "- 宽度：按内容",
+        "cell": "- 单元格文字：{{format}}",
+        "repeatHeader": "- 表格跨页时重复表头"
+      },
+      "part": {
+        "header": "- 页眉：{{texts}}{{extras}}",
+        "footer": "- 页脚：{{texts}}{{extras}}",
+        "fields": "域 {{fields}}",
+        "pictures": "{{count}} 张图片",
+        "noText": "无文字",
+        "none": {
+          "header": "- 页眉：样例里没有",
+          "footer": "- 页脚：样例里没有"
+        },
+        "keep": "- 页眉页脚保留模板原样，只改标题、文档编号、版本等字段的值"
+      },
+      "front": {
+        "cover": "- 封面：{{lines}}",
+        "revision": "- 修订记录表：{{columns}}",
+        "toc": "- 目录：标题“{{title}}”，用目录域生成",
+        "tocUntitled": "- 目录：用目录域生成",
+        "noToc": "- 样例里没有目录"
+      },
+      "chaptersIntro": "样例的章节和每节里的表格（表格标题和列名）。按项目内容增删章节，同类表格沿用这里的列。",
+      "section": {
+        "table": "{{caption}}（{{columns}}）",
+        "tableNoCaption": "无标题表格（{{columns}}）",
+        "tables": "表格：{{tables}}",
+        "figures": "{{count}} 张图"
+      },
+      "truncated": "- ……（只列出前 {{count}} 节）"
+    }
   }
 }

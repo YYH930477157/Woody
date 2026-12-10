@@ -7,7 +7,8 @@
 /**
  * The todo MCP's line to the main process, for what only the main process can do: read a Plane
  * work item with the saved API token, which never leaves this process, and describe a workbench
- * (its folders, code team and todos), which needs the backend's teams. A local HTTP endpoint with
+ * (its folders, code team and todos), which needs the backend's teams; it also hands the
+ * documentation expert the user's document standards, kept in the app's data folder. A local HTTP endpoint with
  * a per-start secret; aioncore inherits the address and secret at spawn and passes them to the todo
  * MCP it starts, so it must start before the backend (see index.ts). The handlers are set later,
  * when the todo bridge has its Plane service; until then requests get "not ready".
@@ -16,6 +17,7 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { createServer, type ServerResponse } from 'node:http';
 import { z } from 'zod';
+import { DOC_STANDARD_KINDS, type DocStandardKind } from '@/common/types/todo/docStandards';
 import type { PlaneItemQuery } from './plane/details';
 import type { WorkbenchQuery } from './workbenchInfo';
 
@@ -42,10 +44,24 @@ const workbenchSchema = z
   })
   .strict();
 
-const INVALID: Record<string, string> = {
+const docStandardSchema = z
+  .object({
+    action: z.literal('doc_standard'),
+    kind: z.enum(DOC_STANDARD_KINDS),
+  })
+  .strict();
+
+type Action = 'plane_item' | 'workbench' | 'doc_standard';
+
+const INVALID: Record<Action, string> = {
   plane_item: 'Give the todo id (from todo_list), the readable id such as METER-12, or the Plane page link.',
   workbench: 'Give the workbench name, or nothing to use your workspace.',
+  doc_standard: 'Give kind: manual (user manual), spec (order specification) or check (requirement consistency check).',
 };
+
+const SCHEMAS = { plane_item: planeItemSchema, workbench: workbenchSchema, doc_standard: docStandardSchema };
+
+const actionOf = (value: unknown): Action => (value === 'workbench' || value === 'doc_standard' ? value : 'plane_item');
 
 /** What the agent reads: the text, and whether it is an error. */
 export type TodoAgentReply = { text: string; error?: boolean };
@@ -53,6 +69,8 @@ export type TodoAgentReply = { text: string; error?: boolean };
 export type TodoAgentHandlers = {
   planeItem: (query: PlaneItemQuery) => Promise<TodoAgentReply>;
   workbench: (query: WorkbenchQuery) => Promise<TodoAgentReply>;
+  /** The user's document standard for one kind of document. */
+  docStandard: (kind: DocStandardKind) => Promise<TodoAgentReply>;
 };
 
 let handlers: TodoAgentHandlers | undefined;
@@ -101,8 +119,8 @@ export async function startTodoAgentRpc(getHandlers: () => TodoAgentHandlers | u
           chunks.push(buffer);
         }
         const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as { action?: unknown };
-        const action = body?.action === 'workbench' ? 'workbench' : 'plane_item';
-        const parsed = (action === 'workbench' ? workbenchSchema : planeItemSchema).safeParse(body);
+        const action = actionOf(body?.action);
+        const parsed = SCHEMAS[action].safeParse(body);
         if (!parsed.success) {
           send(response, 400, { error: INVALID[action] });
           return;
@@ -115,6 +133,8 @@ export async function startTodoAgentRpc(getHandlers: () => TodoAgentHandlers | u
         if (parsed.data.action === 'workbench') {
           const { action: _action, ...query } = parsed.data;
           send(response, 200, await current.workbench(query));
+        } else if (parsed.data.action === 'doc_standard') {
+          send(response, 200, await current.docStandard(parsed.data.kind));
         } else {
           const { action: _action, ...query } = parsed.data;
           send(response, 200, await current.planeItem(query));

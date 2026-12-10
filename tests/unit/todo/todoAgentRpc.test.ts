@@ -28,7 +28,7 @@ describe('the todo MCP endpoint in the main process', () => {
 
   it('answers a Plane work item request with the handler text', async () => {
     const planeItem = vi.fn(async () => ({ text: 'BC-2 · defect · 显示屏偶发花屏' }));
-    const { post } = await start({ planeItem, workbench: vi.fn() });
+    const { post } = await start({ planeItem, workbench: vi.fn(), docStandard: vi.fn() });
     const response = await post({ action: 'plane_item', identifier: ' BC-2 ' });
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ text: 'BC-2 · defect · 显示屏偶发花屏' });
@@ -38,7 +38,7 @@ describe('the todo MCP endpoint in the main process', () => {
   it('refuses requests without the secret, from a browser page, or of another shape', async () => {
     const planeItem = vi.fn(async () => ({ text: 'never' }));
     const workbench = vi.fn(async () => ({ text: 'never' }));
-    const { rpc, post } = await start({ planeItem, workbench });
+    const { rpc, post } = await start({ planeItem, workbench, docStandard: vi.fn() });
     const url = `http://127.0.0.1:${rpc.port}/todo`;
     expect((await post({ action: 'plane_item', identifier: 'BC-2' }, { authorization: 'Bearer wrong' })).status).toBe(
       403
@@ -60,13 +60,31 @@ describe('the todo MCP endpoint in the main process', () => {
 
   it('answers a workbench request with the workspace and name the todo MCP sends', async () => {
     const workbench = vi.fn(async () => ({ text: 'Workbench: 北辰 A1' }));
-    const { post } = await start({ planeItem: vi.fn(), workbench });
+    const { post } = await start({ planeItem: vi.fn(), workbench, docStandard: vi.fn() });
     const response = await post({ action: 'workbench', workspace: 'D:\\work\\beichen', name: ' 北辰A1 ' });
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ text: 'Workbench: 北辰 A1' });
     expect(workbench).toHaveBeenCalledWith({ workspace: 'D:\\work\\beichen', name: '北辰A1' });
     expect((await post({ action: 'workbench' })).status).toBe(200);
     expect(workbench).toHaveBeenLastCalledWith({});
+  });
+
+  it('answers a document standard request for a known kind of document', async () => {
+    const docStandard = vi.fn(async () => ({ text: 'Document standard for the order specification (spec)' }));
+    const { post } = await start({ planeItem: vi.fn(), workbench: vi.fn(), docStandard });
+    const response = await post({ action: 'doc_standard', kind: 'spec' });
+    expect(await response.json()).toEqual({ text: 'Document standard for the order specification (spec)' });
+    expect(docStandard).toHaveBeenCalledWith('spec');
+  });
+
+  it('refuses a document standard request for an unknown kind or with extra fields', async () => {
+    const docStandard = vi.fn(async () => ({ text: 'never' }));
+    const { post } = await start({ planeItem: vi.fn(), workbench: vi.fn(), docStandard });
+    const unknown = await post({ action: 'doc_standard', kind: 'brochure' });
+    expect(unknown.status).toBe(400);
+    expect((await unknown.json()).error).toContain('manual (user manual)');
+    expect((await post({ action: 'doc_standard', kind: 'manual', path: 'C:/x.docx' })).status).toBe(400);
+    expect(docStandard).not.toHaveBeenCalled();
   });
 
   it('says so while the todo bridge is not ready yet', async () => {

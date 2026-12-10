@@ -18,6 +18,9 @@
  *
  * Workbenches (one per team) keep their project aliases and requirement folder
  * in workbench.json; their team's output folder comes from the backend.
+ *
+ * Document standards (rules, templates, the code guide) live in doc-standards/
+ * for the documentation expert, which reads them through the todo MCP.
  */
 
 import { ipcBridge } from '@/common';
@@ -25,6 +28,8 @@ import { httpRequest } from '@/common/adapter/httpBridge';
 import { fetchEmailSnapshot, resolveEmailScriptPath } from '@process/services/todo/emailSource';
 import { mapTodoScanSession, type CronConversationApi } from '@process/services/todo/emailScanSessions';
 import { setTodoAgentHandlers } from '@process/services/todo/agentRpc';
+import { describeDocSample } from '@process/services/todo/docSample';
+import { createDocStandardsStore, describeDocStandard } from '@process/services/todo/docStandards';
 import { createPlaneService, PlaneApiError } from '@process/services/todo/plane';
 import { describePlaneItem, planeErrorText } from '@process/services/todo/plane/details';
 import { surveyFileName } from '@process/services/todo/plane/survey';
@@ -58,6 +63,7 @@ export function initTodoBridge(): void {
   });
   const planeItem = (id: string) => store.list().find((todo) => todo.id === id && todo.plane_ref);
   const workbenches = createWorkbenchStore(path.join(getTodoDir(), 'workbench.json'));
+  const docStandards = createDocStandardsStore(path.join(getTodoDir(), 'doc-standards'));
 
   // Agents read a work item through the todo MCP; the token stays here.
   setTodoAgentHandlers({
@@ -76,7 +82,13 @@ export function initTodoBridge(): void {
         return { text: 'The workbench list could not be read right now; try again in a moment.', error: true };
       }
     },
+    docStandard: async (kind) => ({ text: describeDocStandard(docStandards.get(), kind) }),
   });
+
+  ipcBridge.docStandards.get.provider(() => docStandards.get());
+  ipcBridge.docStandards.save.provider((input) => docStandards.save(input));
+  ipcBridge.docStandards.setTemplate.provider(({ kind, path: source }) => docStandards.setTemplate(kind, source));
+  ipcBridge.docStandards.describeSample.provider(({ path: file }) => describeDocSample(file));
 
   ipcBridge.workbench.list.provider(async () => workbenches.list());
   ipcBridge.workbench.get.provider(async ({ team_id }) => workbenches.get(team_id));

@@ -26,6 +26,7 @@ const WebsitePasswordSettings = React.lazy(
   () => import('@renderer/pages/settings/ToolsSettings/WebsitePasswordSettings')
 );
 const PlaneSettings = React.lazy(() => import('@renderer/pages/settings/ToolsSettings/PlaneSettings'));
+const DocStandardsSettings = React.lazy(() => import('@renderer/pages/team/Workbench/DocStandards'));
 const AppearanceSettings = React.lazy(() => import('@renderer/pages/settings/AppearanceSettings'));
 const ModeSettings = React.lazy(() => import('@renderer/pages/settings/ModeSettings'));
 const SystemSettings = React.lazy(() => import('@renderer/pages/settings/SystemSettings'));
@@ -138,6 +139,7 @@ const PanelRoute: React.FC<{ layout: React.ReactElement }> = ({ layout }) => {
             <Route path='/settings/appearance' element={withRouteFallback(AppearanceSettings)} />
             <Route path='/settings/website-passwords' element={withRouteFallback(WebsitePasswordSettings)} />
             <Route path='/settings/plane' element={withRouteFallback(PlaneSettings)} />
+            <Route path='/settings/doc-standards' element={withRouteFallback(DocStandardsSettings)} />
             <Route path='/settings/display' element={<Navigate to='/settings/appearance' replace />} />
             <Route path='/settings/webui' element={withRouteFallback(WebuiSettings)} />
             <Route path='/settings/pet' element={withRouteFallback(PetSettings)} />

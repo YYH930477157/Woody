@@ -13,7 +13,14 @@ import { resolveDefaultTeamAgentModel } from '../components/teamCreateModelResol
 /** The built-in documentation expert (AionCore assistant id). */
 export const DOC_EXPERT_ID = 'woody-doc-specialist';
 
-export type DocTaskKind = 'manual' | 'check';
+/** The expert's jobs: the user manual, the order specification, the requirement check (as doc_standard names them). */
+export type DocTaskKind = 'manual' | 'spec' | 'check';
+
+const FILE_KEYS: Record<DocTaskKind, string> = {
+  manual: 'team.workbench.docs.manualFile',
+  spec: 'team.workbench.docs.specFile',
+  check: 'team.workbench.docs.checkFile',
+};
 
 /** The team's documentation expert, when it has one. */
 export function findDocExpert(team: TTeam): TeamAssistant | undefined {
@@ -36,9 +43,7 @@ const UNSAFE_NAME = /[<>:"/\\|?*]+/g;
 export function docTaskFileName(t: TFunction, kind: DocTaskKind, workbenchName: string, now = Date.now()): string {
   const date = dayjs(now).format('YYYY-MM-DD');
   const project = workbenchName.replace(UNSAFE_NAME, '').replace(/\s+/g, '') || 'project';
-  return kind === 'manual'
-    ? t('team.workbench.docs.manualFile', { project, date })
-    : t('team.workbench.docs.checkFile', { project, date });
+  return t(FILE_KEYS[kind], { project, date });
 }
 
 export type DocTaskContext = {
@@ -50,18 +55,17 @@ export type DocTaskContext = {
   fileName: string;
 };
 
-/** What the documentation expert reads: where everything is and what to produce. */
+/** What the documentation expert reads: where everything is, the standard to follow and what to produce. */
 export function docTaskMessage(t: TFunction, kind: DocTaskKind, context: DocTaskContext): string {
   const output = context.outputDir
     ? t('team.workbench.docs.task.output', { dir: context.outputDir, file: context.fileName })
     : t('team.workbench.docs.task.outputOwn', { file: context.fileName });
   return [
-    t(kind === 'manual' ? 'team.workbench.docs.task.manualIntro' : 'team.workbench.docs.task.checkIntro', {
-      name: context.workbenchName,
-    }),
+    t(`team.workbench.docs.task.${kind}Intro`, { name: context.workbenchName }),
     t('team.workbench.docs.task.code', { dir: context.codeFolder }),
     t('team.workbench.docs.task.requirements', { dir: context.requirementsDir }),
     output,
-    t(kind === 'manual' ? 'team.workbench.docs.task.manualSteps' : 'team.workbench.docs.task.checkSteps'),
+    t('team.workbench.docs.task.standard', { kind }),
+    t(`team.workbench.docs.task.${kind}Steps`),
   ].join('\n');
 }

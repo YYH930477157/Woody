@@ -40,6 +40,10 @@
  * for the workbench of this session's workspace (AIONUI_WORKSPACE): its folders,
  * code team and open todos. A todo's handoff field says the user gave it to a team.
  *
+ * Document standards: doc_standard gives the documentation expert the user's rules
+ * and template for a user manual, order specification or consistency check, and
+ * where the code keeps its defaults. They live in Woody's data folder.
+ *
  * Protocol notes: stdio MCP uses newline-delimited JSON-RPC. stdout is the
  * protocol channel — all diagnostics go to stderr only.
  */
@@ -56,6 +60,7 @@ const LOCK_STALE_MS = 10000;
 const LOCK_ACQUIRE_TIMEOUT_MS = 3000;
 const LOCK_RETRY_DELAY_MS = 50;
 const SNAPSHOT_MAX_EMAILS = 15;
+const DOC_KINDS = ['manual', 'spec', 'check'];
 const SNAPSHOT_MAX_AGE_MS = 10 * 60 * 1000;
 const SNAPSHOT_REFRESH_TIMEOUT_MS = 120000;
 // Message-IDs only need to outlive the snapshot window (a few days, ≤100 emails per fetch).
@@ -597,6 +602,15 @@ async function toolWorkbenchInfo(params) {
   );
 }
 
+/** The user's document standard for one kind of document: rules, template copy, code guide. */
+async function toolDocStandard(params) {
+  const kind = params && typeof params.kind === 'string' ? params.kind.trim() : '';
+  if (!DOC_KINDS.includes(kind)) {
+    throw new Error('give kind: manual (user manual), spec (order specification) or check (consistency check)');
+  }
+  return callWoody({ action: 'doc_standard', kind }, 'The document standard');
+}
+
 async function toolTodoCreate(params) {
   const title = String((params && params.title) || '').trim();
   if (!title) throw new Error('title is required');
@@ -856,6 +870,22 @@ const TOOLS = [
     },
   },
   {
+    name: 'doc_standard',
+    description:
+      "The user's standard for a document you write: the company template to copy (a .docx or .xlsx path), the rules for format and chapters, and where the code keeps the defaults the document reports. Read it before writing a user manual (manual), an order specification (spec) or a requirement consistency check (check). The rules override your skill where they differ.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        kind: {
+          type: 'string',
+          enum: ['manual', 'spec', 'check'],
+          description: 'manual = user manual, spec = order specification, check = requirement consistency check.',
+        },
+      },
+      required: ['kind'],
+    },
+  },
+  {
     name: 'todo_create',
     description:
       'Create a todo item. Pass email_ref when the task comes from an email so repeats stay deduplicated. due_at accepts epoch ms or an ISO 8601 string.',
@@ -985,6 +1015,7 @@ const TOOL_HANDLERS = {
   todo_list: toolTodoList,
   plane_item: toolPlaneItem,
   workbench_info: toolWorkbenchInfo,
+  doc_standard: toolDocStandard,
   todo_create: toolTodoCreate,
   todo_update: toolTodoUpdate,
   todo_complete: toolTodoComplete,

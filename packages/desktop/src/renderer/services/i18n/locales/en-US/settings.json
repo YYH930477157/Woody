@@ -1671,5 +1671,145 @@
         "separator": ", "
       }
     }
+  },
+  "docStandards": {
+    "title": "Document standards",
+    "intro": "The documentation expert reads the company templates and rules here before it writes a user manual, an order specification or a consistency check. Templates are copied into the Woody data folder; everything here stays on this computer and is never uploaded.",
+    "kinds": {
+      "manual": "User manual",
+      "spec": "Order specification",
+      "check": "Consistency check"
+    },
+    "template": "Company template",
+    "templateNone": "Not set; the documentation expert uses its default format",
+    "chooseTemplate": "Choose template",
+    "changeTemplate": "Change template",
+    "openTemplate": "Open",
+    "removeTemplate": "Remove",
+    "removeConfirm": "Remove this template? The documentation expert will use its default format.",
+    "templateSaved": "Template saved",
+    "templateRemoved": "Template removed",
+    "templateHint": {
+      "docx": "Choose a company Word document (.docx). The documentation expert copies it and keeps the cover, revision table, page header and footer, styles and table of contents, removes the old chapters and writes the new ones in the same styles.",
+      "xlsx": "Choose a company Excel workbook (.xlsx). The documentation expert copies it and fills it in, keeping its sheets and columns."
+    },
+    "fileTypes": {
+      "docx": "Word document",
+      "xlsx": "Excel workbook"
+    },
+    "rules": "Rules",
+    "rulesPlaceholder": {
+      "manual": "Write the requirements for format and chapters, for example:\n- fonts and sizes, heading and caption styles\n- table format: header shading, borders, width\n- how the display, load profile and event chapters are written, and with which tables\nYou can start from a draft with \"Draft from a sample\".",
+      "spec": "Write the requirements for the order specification, for example the columns of each section's tables (Item | Options | Specify by client) and which items must show a default. You can start from a draft of an existing order specification.",
+      "check": "Write the requirements for the consistency check, for example its sheets, column names and how verdicts are written. Leave it empty to use the default format."
+    },
+    "fromSample": "Draft from a sample",
+    "fromSampleHint": "Choose an existing company document of this kind. Woody reads its page setup, fonts, heading and table formats, page header and footer and chapter structure on this computer and drafts the rules. Check and edit them, then save.",
+    "useSampleAsTemplate": "Use this sample as the template",
+    "draftReady": "Draft ready; check and edit it, then Save",
+    "replaceTitle": "Replace the current rules with the draft?",
+    "replaceContent": "The text in the box will be replaced. Nothing changes until you save; Discard changes returns to the saved rules.",
+    "replace": "Replace",
+    "save": "Save",
+    "saved": "Saved",
+    "discard": "Discard changes",
+    "unsaved": "Unsaved changes",
+    "codeGuide": "Defaults in the code",
+    "codeGuideHint": "Tell the documentation expert which code files hold the defaults: feature switches and capacities, default display lists, the capture objects of load profiles and event logs, event codes, the OBIS object list. Shared by all three documents; when empty, the expert searches the code itself.",
+    "codeGuidePlaceholder": "For example:\n- Feature switches, entry counts, default periods: the product configuration header\n- Default display lists, profile and event capture objects, event tables: the file with the default parameter tables\n- OBIS codes and names: the object list file\n- Event codes: the file with the event code enum",
+    "errors": {
+      "tooLong": "Too long: rules take at most 30000 characters, the code guide 10000",
+      "templateType": "Wrong file type: user manual and order specification templates are .docx, consistency check templates .xlsx",
+      "templateMissing": "File not found",
+      "templateTooLarge": "The file is too large (over 100 MB)",
+      "sampleType": "Choose a Word document (.docx)",
+      "sampleUnreadable": "Cannot read this document; it may not be a valid .docx file",
+      "sampleTooLarge": "The document is too large (over 80 MB)",
+      "kind": "Unknown kind of document"
+    },
+    "draft": {
+      "title": "# {{kind}} standard (draft from the sample \"{{file}}\"; check and edit it, then save)",
+      "sections": {
+        "page": "Page",
+        "text": "Fonts and headings",
+        "captions": "Captions",
+        "tables": "Tables",
+        "pages": "Page header and footer",
+        "front": "Cover and front matter",
+        "chapters": "Chapters"
+      },
+      "page": "- Paper: {{paper}}, {{orientation}}; margins top {{top}} mm, bottom {{bottom}} mm, left {{left}} mm, right {{right}} mm",
+      "customPaper": "{{width}} × {{height}} mm",
+      "portrait": "portrait",
+      "landscape": "landscape",
+      "unknown": "- The sample has no page setup",
+      "body": "- Body text: style \"{{style}}\"; {{format}}",
+      "heading": "- Heading level {{level}}: style \"{{style}}\", {{numbering}}; {{format}}",
+      "numbered": "numbered like {{example}}",
+      "notNumbered": "not numbered",
+      "headingNumbers": "- Heading numbers come from the styles; never type them",
+      "fonts": "Latin {{latin}}, Chinese {{eastAsian}}",
+      "font": "{{font}}",
+      "size": "{{size}} pt",
+      "bold": "bold",
+      "align": {
+        "left": "left aligned",
+        "center": "centred",
+        "right": "right aligned",
+        "both": "justified"
+      },
+      "indent": "first line indented {{chars}} characters",
+      "separator": ", ",
+      "listSeparator": "; ",
+      "caption": {
+        "table": "- Table captions: style \"{{style}}\", written \"{{label}} caption text\", {{position}} the table; {{format}}",
+        "figure": "- Figure captions: style \"{{style}}\", written \"{{label}} caption text\", {{position}} the figure; {{format}}",
+        "above": "above",
+        "below": "below",
+        "none": {
+          "table": "- Table captions: none numbered in the sample",
+          "figure": "- Figure captions: none numbered in the sample"
+        },
+        "auto": "- Caption numbers come from the styles; never type them"
+      },
+      "table": {
+        "none": "- The sample has no tables",
+        "header": "- Header row: shaded #{{fill}}{{bold}}{{align}}",
+        "headerPlain": "- Header row: not shaded{{bold}}{{align}}",
+        "mixed": "- The {{count}} tables of the sample differ (other shading {{others}}, {{unshaded}} not shaded): use #{{fill}} for all",
+        "border": "- Borders: {{pt}} pt single lines, colour #{{color}}",
+        "fullWidth": "- Width: the full text width",
+        "autoWidth": "- Width: fitted to the content",
+        "cell": "- Cell text: {{format}}",
+        "repeatHeader": "- Repeat the header row on each page"
+      },
+      "part": {
+        "header": "- Page header: {{texts}}{{extras}}",
+        "footer": "- Page footer: {{texts}}{{extras}}",
+        "fields": "fields {{fields}}",
+        "pictures": "{{count}} pictures",
+        "noText": "no text",
+        "none": {
+          "header": "- Page header: none in the sample",
+          "footer": "- Page footer: none in the sample"
+        },
+        "keep": "- Keep the template's header and footer; change only the values of title, document number and revision"
+      },
+      "front": {
+        "cover": "- Cover: {{lines}}",
+        "revision": "- Revision table: {{columns}}",
+        "toc": "- Table of contents: titled \"{{title}}\", built from a TOC field",
+        "tocUntitled": "- Table of contents: built from a TOC field",
+        "noToc": "- The sample has no table of contents"
+      },
+      "chaptersIntro": "The sample's chapters and the tables in each (caption and columns). Add or drop chapters for the project; tables of the same kind keep these columns.",
+      "section": {
+        "table": "{{caption}} ({{columns}})",
+        "tableNoCaption": "table without caption ({{columns}})",
+        "tables": "tables: {{tables}}",
+        "figures": "{{count}} figures"
+      },
+      "truncated": "- … (only the first {{count}} sections)"
+    }
   }
 }

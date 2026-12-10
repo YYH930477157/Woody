@@ -18,6 +18,12 @@ import { bridge } from '@/common/platform/bridge';
 import type * as GitStorage from '@/common/types/sourceControl/storageTypes';
 import { replyProvider } from '@/common/platform/replyProvider';
 import type {
+  DocSampleFacts,
+  DocStandardKind,
+  DocStandards,
+  DocStandardsSaveParams,
+} from '@/common/types/todo/docStandards';
+import type {
   WorkbenchDocumentList,
   WorkbenchFolder,
   WorkbenchSaveParams,
@@ -1839,6 +1845,22 @@ export const workbench = {
   save: replyProvider<WorkbenchSettings, WorkbenchSaveParams & { name?: string }>('workbench.save'),
   /** The documents in the requirement folder, or in the team's output folder. */
   documents: replyProvider<WorkbenchDocumentList, { team_id: string; folder: WorkbenchFolder }>('workbench.documents'),
+};
+
+/**
+ * Document standards for the documentation expert (Electron-only): one set for the app. Failures
+ * reject with an Error whose message is a docStandards.* i18n key.
+ */
+export const docStandards = {
+  get: replyProvider<DocStandards, void>('doc-standards.get'),
+  /** Save rules or the code guide; what is left out keeps its saved value. */
+  save: replyProvider<DocStandards, DocStandardsSaveParams>('doc-standards.save'),
+  /** Copy a file in as a kind's template, or drop the template when `path` is null. */
+  setTemplate: replyProvider<DocStandards, { kind: DocStandardKind; path: string | null }>(
+    'doc-standards.set-template'
+  ),
+  /** Describe the format of a sample Word document, for draft rules. */
+  describeSample: replyProvider<DocSampleFacts, { path: string }>('doc-standards.describe-sample'),
 };
 
 /**

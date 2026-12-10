@@ -7,6 +7,7 @@ import {
   Cat,
   Communication,
   Computer,
+  DocDetail,
   Earth,
   Inbox,
   Info,
@@ -37,6 +38,7 @@ export const BUILTIN_TAB_IDS = [
   'appearance',
   'website-passwords',
   'plane',
+  'doc-standards',
   'webui',
   'pet',
   'system',
@@ -119,6 +121,12 @@ const SettingsSider: React.FC<{ collapsed?: boolean; tooltipEnabled?: boolean }>
         path: 'website-passwords',
       },
       plane: { id: 'plane', label: t('settings.plane.title'), icon: <ListCheckbox />, path: 'plane' },
+      'doc-standards': {
+        id: 'doc-standards',
+        label: t('settings.docStandards.title'),
+        icon: <DocDetail />,
+        path: 'doc-standards',
+      },
       webui: {
         id: 'webui',
         label: t('settings.webui'),
@@ -138,7 +146,7 @@ const SettingsSider: React.FC<{ collapsed?: boolean; tooltipEnabled?: boolean }>
 
     // Start with ordered builtin IDs, hiding desktop-only tabs in browser mode
     const result: SiderItem[] = BUILTIN_TAB_IDS.filter(
-      (id) => isDesktop || (id !== 'pet' && id !== 'website-passwords' && id !== 'plane')
+      (id) => isDesktop || (id !== 'pet' && id !== 'website-passwords' && id !== 'plane' && id !== 'doc-standards')
     ).map((id) => builtinMap[id]);
 
     // Extension tabs with position anchoring

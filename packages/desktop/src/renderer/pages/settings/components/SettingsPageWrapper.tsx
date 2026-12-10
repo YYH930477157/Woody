@@ -12,6 +12,7 @@ import {
   Cat,
   Communication,
   Computer,
+  DocDetail,
   Earth,
   Inbox,
   Info,
@@ -87,6 +88,12 @@ export function getBuiltinSettingsNavItems(isDesktop: boolean, t: TranslateFn): 
       icon: <ListCheckbox theme='outline' size='16' />,
       path: 'plane',
     },
+    'doc-standards': {
+      id: 'doc-standards',
+      label: t('settings.docStandards.title'),
+      icon: <DocDetail theme='outline' size='16' />,
+      path: 'doc-standards',
+    },
     webui: {
       id: 'webui',
       label: t('settings.webui'),
@@ -104,9 +111,9 @@ export function getBuiltinSettingsNavItems(isDesktop: boolean, t: TranslateFn): 
     about: { id: 'about', label: t('settings.about'), icon: <Info theme='outline' size='16' />, path: 'about' },
   };
 
-  return BUILTIN_TAB_IDS.filter((id) => isDesktop || (id !== 'website-passwords' && id !== 'plane')).map(
-    (id) => builtinMap[id]
-  );
+  return BUILTIN_TAB_IDS.filter(
+    (id) => isDesktop || (id !== 'website-passwords' && id !== 'plane' && id !== 'doc-standards')
+  ).map((id) => builtinMap[id]);
 }
 
 const SettingsPageWrapper: React.FC<SettingsPageWrapperProps> = ({ children, className, contentClassName }) => {

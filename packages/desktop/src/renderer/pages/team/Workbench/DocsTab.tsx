@@ -8,6 +8,7 @@ import React, { useState } from 'react';
 import { Button, Empty, Message, Spin, Tag, Tooltip } from '@arco-design/web-react';
 import { FolderOpen, Refresh } from '@icon-park/react';
 import { useTranslation } from 'react-i18next';
+import { useNavigate } from 'react-router-dom';
 import { useSWRConfig } from 'swr';
 import { ipcBridge } from '@/common';
 import type { TTeam } from '@/common/types/team/teamTypes';
@@ -49,6 +50,13 @@ export function useChooseRequirementsFolder(team: TTeam) {
     }
   };
 }
+
+/** The button of each of the expert's jobs. */
+const TASK_LABELS: Record<DocTaskKind, string> = {
+  manual: 'team.workbench.docs.writeManual',
+  spec: 'team.workbench.docs.writeSpec',
+  check: 'team.workbench.docs.checkRequirements',
+};
 
 const formatModified = (at: number, locale: string): string =>
   new Intl.DateTimeFormat(locale, { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).format(
@@ -160,8 +168,9 @@ export function RequirementsFolder({ workbench, compact }: { workbench: Workbenc
 }
 
 /**
- * The documentation expert's two jobs, and the files the team produced. Each job is a message to
- * the expert with the folders and the file to write; the expert's chat opens afterwards.
+ * The documentation expert's jobs, and the files the team produced. Each job is a message to the
+ * expert with the folders and the file to write; the expert's chat opens afterwards. The expert
+ * follows the document standards set in Settings, which the link opens.
  */
 export function DocExpertPanel({
   workbench,
@@ -177,6 +186,7 @@ export function DocExpertPanel({
   onOpenMember: (slot_id: string) => void;
 }) {
   const { t } = useTranslation();
+  const navigate = useNavigate();
   const { mutate } = useSWRConfig();
   const { team, settings } = workbench;
   const expert = findDocExpert(team);
@@ -229,7 +239,7 @@ export function DocExpertPanel({
         data-testid={`workbench-doc-${kind}`}
         onClick={() => void run(kind)}
       >
-        {t(kind === 'manual' ? 'team.workbench.docs.writeManual' : 'team.workbench.docs.checkRequirements')}
+        {t(TASK_LABELS[kind])}
       </Button>
     );
     return disabledReason ? (
@@ -249,14 +259,25 @@ export function DocExpertPanel({
       <div className='flex items-center gap-8px min-w-0'>
         <span className='text-14px font-600 text-t-primary'>{t('team.workbench.docs.expertName')}</span>
         <span className='min-w-0 truncate text-12px text-t-tertiary'>{t('team.workbench.docs.expertSkills')}</span>
+        <Tooltip content={t('team.workbench.docs.standardsHint')} mini>
+          <Button
+            size='mini'
+            type='text'
+            className='!ms-auto'
+            data-testid='workbench-doc-standards'
+            onClick={() => void navigate('/settings/doc-standards')}
+          >
+            {t('team.workbench.docs.standards')}
+          </Button>
+        </Tooltip>
         {expert && (
-          <Button size='mini' type='text' className='!ms-auto' onClick={() => onOpenMember(expert.slot_id)}>
+          <Button size='mini' type='text' onClick={() => onOpenMember(expert.slot_id)}>
             {t('team.workbench.docs.openExpert')}
           </Button>
         )}
       </div>
       {expert ? (
-        <div className='flex flex-wrap gap-8px'>{(['manual', 'check'] as const).map(action)}</div>
+        <div className='flex flex-wrap gap-8px'>{(['manual', 'spec', 'check'] as const).map(action)}</div>
       ) : (
         <div className='flex items-center gap-10px flex-wrap'>
           <span className='text-12px text-t-secondary'>{t('team.workbench.docs.noExpert')}</span>
