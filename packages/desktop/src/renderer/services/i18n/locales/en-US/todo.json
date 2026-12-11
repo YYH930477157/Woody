@@ -129,6 +129,7 @@
     "matrixTitle": "Project × deadline",
     "total": "Total",
     "allOpen": "All open todos",
+    "scheduled": "Scheduled",
     "less": "Less",
     "more": "More",
     "hint": "Click a cell, a project or a column heading to see its todos",

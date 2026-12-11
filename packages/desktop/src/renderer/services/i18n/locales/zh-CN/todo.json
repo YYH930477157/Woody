@@ -129,6 +129,7 @@
     "matrixTitle": "项目 × 截止时间",
     "total": "合计",
     "allOpen": "全部未完成",
+    "scheduled": "排期",
     "less": "少",
     "more": "多",
     "hint": "点击格子、项目或列标题，查看对应的待办",

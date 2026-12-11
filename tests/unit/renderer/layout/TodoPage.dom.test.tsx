@@ -298,6 +298,43 @@ describe('Todo heatmap', () => {
     fireEvent.click(screen.getByText('todo.heatmap.title'));
     expect(await screen.findByText('todo.heatmap.matrixTitle')).toBeInTheDocument();
   });
+
+  it('filters todos from the top summary metric chips and toggles off on second click', async () => {
+    localStorage.setItem('todo.layout', 'heatmap');
+    const now = Date.now();
+    mocks.list.mockResolvedValue([
+      { ...base, id: 'a', title: 'Overdue task', project: 'Virgo 06', due_at: now - 2 * DAY },
+      { ...base, id: 'b', title: 'Later task', project: 'Virgo 06', due_at: now + 10 * DAY },
+    ] satisfies ITodoItem[]);
+    render(<TodoPage />);
+
+    const overdueChip = await screen.findByTestId('todo-heatmap-metric-overdue');
+    fireEvent.click(overdueChip);
+    expect(await screen.findByText('Overdue task')).toBeInTheDocument();
+    expect(screen.queryByText('Later task')).toBeNull();
+
+    fireEvent.click(overdueChip);
+    expect(screen.queryByText('Overdue task')).toBeNull();
+  });
+
+  it('updates the hover crosshair readout on cell hover and clears it on mouse leave', async () => {
+    localStorage.setItem('todo.layout', 'heatmap');
+    const now = Date.now();
+    mocks.list.mockResolvedValue([
+      { ...base, id: 'a', title: 'Overdue task', project: 'Virgo 06', due_at: now - 2 * DAY },
+    ] satisfies ITodoItem[]);
+    render(<TodoPage />);
+
+    const matrix = (await screen.findByText('todo.heatmap.matrixTitle')).closest('section')!;
+    const cell = within(matrix).getByRole('button', { name: 'todo.heatmap.cellTip' });
+
+    fireEvent.mouseEnter(cell);
+    expect(screen.getByTestId('todo-heatmap-hover')).toBeInTheDocument();
+
+    // Moving onto a header clears the stale cell readout.
+    fireEvent.mouseEnter(within(matrix).getByRole('button', { name: 'Virgo 06' }));
+    expect(screen.queryByTestId('todo-heatmap-hover')).toBeNull();
+  });
 });
 
 describe('Todo projects', () => {

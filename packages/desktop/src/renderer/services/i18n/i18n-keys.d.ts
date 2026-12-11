@@ -4373,6 +4373,7 @@ export type I18nKey =
   | 'todo.heatmap.less'
   | 'todo.heatmap.matrixTitle'
   | 'todo.heatmap.more'
+  | 'todo.heatmap.scheduled'
   | 'todo.heatmap.selectionEmpty'
   | 'todo.heatmap.title'
   | 'todo.heatmap.total'

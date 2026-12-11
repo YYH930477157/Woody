@@ -10,12 +10,12 @@ import { Left, Right } from '@icon-park/react';
 import classNames from 'classnames';
 import dayjs from 'dayjs';
 import { useTranslation } from 'react-i18next';
-import { HEAT_TONE, heatLevel, type DayLoad } from '../heatmapModel';
+import { heatLevel, type DayLoad } from '../heatmapModel';
 import { startOfDay } from '../todoModel';
-import { HeatLegend } from './TodoHeatmap';
+import { HeatLegend, heatToneClass } from './TodoHeatmap';
 import styles from './TodoHeatmap.module.css';
 
-/** Month calendar shaded by how many open todos are due each day. */
+/** Flat month calendar shaded by open todos due each day, with past-due days highlighted. */
 export default function MiniCalendar({
   load,
   selectedDay,
@@ -55,9 +55,9 @@ export default function MiniCalendar({
 
   return (
     <div className='select-none'>
-      <div className='flex items-center justify-between px-4px mb-4px'>
+      <div className='flex items-center justify-between px-4px mb-6px'>
         <span className='text-13px font-600 text-t-primary'>{title}</span>
-        <div className='flex items-center'>
+        <div className='flex items-center gap-2px'>
           <Tooltip content={t('todo.cal.prev')} mini>
             <Button
               size='mini'
@@ -88,7 +88,7 @@ export default function MiniCalendar({
           </Tooltip>
         </div>
       </div>
-      <div className='grid grid-cols-7 text-center'>
+      <div className='grid grid-cols-7 gap-y-2px text-center'>
         {weekdays.map((weekday, index) => (
           <div key={index} className='h-22px leading-22px text-11px text-t-tertiary'>
             {weekday}
@@ -101,27 +101,41 @@ export default function MiniCalendar({
           const selected = day === selectedDay;
           const entry = load.get(day);
           const level = heatLevel(entry?.total ?? 0, max);
+          const overdueDay = Boolean(entry && day < today);
+          const waitingOnly = Boolean(entry && !overdueDay && entry.waiting === entry.total);
           const select = () => onSelectDay(selected ? null : day);
           const mark = (
             <span
               className={classNames(
                 styles.cell,
                 selected && styles.selected,
+                isToday && !selected && styles.todayRing,
                 'relative size-28px rd-6px flex-center text-12px tabular-nums',
                 level > 0
-                  ? HEAT_TONE[level as Exclude<typeof level, 0>]
+                  ? heatToneClass(
+                      overdueDay ? 'overdue' : waitingOnly ? 'waiting' : 'normal',
+                      level as Exclude<typeof level, 0>
+                    )
                   : inMonth && day >= today
                     ? 'text-t-primary group-hover:bg-fill-2'
                     : inMonth
                       ? 'text-t-tertiary group-hover:bg-fill-2'
                       : 'text-t-disabled group-hover:bg-fill-2',
                 level > 0 && !inMonth && 'opacity-50',
-                (isToday || selected) && 'font-700'
+                (isToday || selected) && 'font-600'
               )}
             >
               {cell.date()}
-              {isToday && (
-                <i className='absolute bottom-3px left-1/2 -translate-x-1/2 block w-10px h-2px rd-1px bg-current' />
+              {overdueDay && (
+                <i
+                  className={classNames(
+                    'absolute bottom-2px left-1/2 -translate-x-1/2 block size-4px rd-full',
+                    level >= 3 ? 'bg-current opacity-85' : 'bg-danger'
+                  )}
+                />
+              )}
+              {!overdueDay && entry && entry.waiting > 0 && (
+                <i className='absolute bottom-2px left-1/2 -translate-x-1/2 block size-4px rd-full bg-warning' />
               )}
             </span>
           );
@@ -132,7 +146,7 @@ export default function MiniCalendar({
               tabIndex={0}
               aria-pressed={selected}
               aria-label={cell.format('YYYY-MM-DD')}
-              className='h-32px flex-center cursor-pointer outline-none group'
+              className='h-30px flex-center cursor-pointer outline-none group'
               onClick={select}
               onKeyDown={(event) => {
                 if (event.key === 'Enter' || event.key === ' ') {
@@ -152,8 +166,11 @@ export default function MiniCalendar({
           );
         })}
       </div>
-      <div className='flex items-center justify-between gap-8px px-4px mt-6px'>
-        <span className='text-11px text-t-tertiary truncate'>{t('todo.cal.heatHint')}</span>
+      <div className='flex items-center justify-between gap-8px px-4px mt-8px'>
+        <span className='inline-flex items-center gap-4px text-11px text-t-tertiary truncate'>
+          <i className='block size-5px rd-full bg-danger shrink-0' />
+          <span className='truncate'>{t('todo.cal.heatHint')}</span>
+        </span>
         <HeatLegend />
       </div>
     </div>
