@@ -5,7 +5,7 @@
  */
 
 import React, { useState } from 'react';
-import { Alert, Badge, Button, Divider, Drawer, Message, Popconfirm, Spin } from '@arco-design/web-react';
+import { Alert, Badge, Button, Divider, Drawer, Message, Popconfirm, Spin, Tooltip } from '@arco-design/web-react';
 import { Moon } from '@icon-park/react';
 import { useTranslation } from 'react-i18next';
 import { ipcBridge } from '@/common';
@@ -20,7 +20,17 @@ const K = 'team.workbench.night';
  * Night duty of a workbench's team: the header button, and a drawer to start a night, follow it,
  * end it early and read the morning report.
  */
-export default function NightDutyEntry({ team_id, onOpenTeam }: { team_id: string; onOpenTeam: () => void }) {
+export default function NightDutyEntry({
+  team_id,
+  onOpenTeam,
+  buttonClassName,
+  labelClassName,
+}: {
+  team_id: string;
+  onOpenTeam: () => void;
+  buttonClassName?: string;
+  labelClassName?: string;
+}) {
   const { t } = useTranslation();
   const { status, loading, error, refresh } = useNightDuty(team_id);
   const [open, setOpen] = useState(false);
@@ -48,19 +58,26 @@ export default function NightDutyEntry({ team_id, onOpenTeam }: { team_id: strin
     }
   };
 
+  const label = running ? t(`${K}.runningChip`, { until: running.until_label }) : t(`${K}.button`);
+
   return (
     <>
-      <Badge dot={unseen} offset={[-4, 4]}>
-        <Button
-          size='small'
-          type={running ? 'primary' : 'secondary'}
-          icon={<Moon theme='outline' size='14' fill='currentColor' />}
-          data-testid='night-duty-btn'
-          onClick={show}
-        >
-          {running ? t(`${K}.runningChip`, { until: running.until_label }) : t(`${K}.button`)}
-        </Button>
-      </Badge>
+      <Tooltip content={label} mini>
+        <Badge count={unseen ? 1 : 0} dot={unseen} offset={[-4, 4]}>
+          <Button
+            size='small'
+            type={running ? 'primary' : 'secondary'}
+            icon={<Moon theme='outline' size='14' fill='currentColor' />}
+            aria-label={label}
+            data-testid='night-duty-btn'
+            data-running={running ? 'true' : 'false'}
+            className={buttonClassName}
+            onClick={show}
+          >
+            <span className={labelClassName}>{label}</span>
+          </Button>
+        </Badge>
+      </Tooltip>
       <Drawer
         width={520}
         title={t(`${K}.title`)}

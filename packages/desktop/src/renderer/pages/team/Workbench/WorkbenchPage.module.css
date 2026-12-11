@@ -1,0 +1,218 @@
+/* Container-driven responsive layout for the workbench header row.
+ * Priority when space shrinks (from first to drop to always visible):
+ * 1. Defect/overdue chips hide first (<= 1160px)
+ * 2. NightDutyEntry collapses to icon-only with tooltip (<= 900px)
+ * 3. Team name truncates down to min-width: 64px; tabs and settings gear stay visible
+ * 4. Below 720px/480px (down to --app-min-width: 360px), decorative icon and
+ *    narrow-desktop team actions yield so tabs, 64px name, night duty and settings fit.
+ */
+
+.header {
+  container-type: inline-size;
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.headerRow {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  padding: 0 16px;
+  gap: 12px;
+  flex-wrap: nowrap;
+  box-sizing: border-box;
+}
+
+.brandIcon {
+  flex-shrink: 0;
+}
+
+.teamName {
+  flex: 0 100 auto;
+  min-width: 64px;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tabs {
+  flex-shrink: 0;
+  margin-inline-end: auto;
+}
+
+.tabTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.teamActions {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  flex-shrink: 0;
+}
+
+.teamActions:empty,
+.teamActions:empty + .divider {
+  display: none;
+}
+
+.divider {
+  flex-shrink: 0;
+}
+
+.chips {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.utilities {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+/* Tier 1: hide defect/overdue chips before anything else. */
+@container (max-width: 1160px) {
+  .chips {
+    display: none;
+  }
+}
+
+/* Tier 2: tighten row and tab chrome so 1440x900 (920px row with panels open) keeps full NightDuty. */
+@container (max-width: 1020px) {
+  .headerRow {
+    padding: 0 10px;
+    gap: 7px;
+  }
+
+  .utilities {
+    gap: 6px;
+  }
+
+  .headerRow .nightDutyBtn {
+    padding-inline: 10px;
+    font-size: 13px;
+  }
+}
+
+/* Tier 3: collapse NightDutyEntry to a 28px square icon button (tooltip keeps full label). */
+@container (max-width: 900px) {
+  .utilities {
+    gap: 4px;
+  }
+
+  .headerRow .nightDutyBtn {
+    width: 28px;
+    min-width: 28px;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .nightDutyLabel {
+    display: none;
+  }
+}
+
+/* Tier 4: fit 1280x800 with both sidebars open (760px row) in all views and locales. */
+@container (max-width: 800px) {
+  .headerRow {
+    padding: 0 8px;
+    gap: 6px;
+  }
+}
+
+/* Tier 5: compact tabs, drop decorative icon, and let team actions scroll before pushing settings. */
+@container (max-width: 720px) {
+  .headerRow {
+    padding: 0 8px;
+    gap: 4px;
+  }
+
+  .headerRow .brandIcon {
+    display: none;
+  }
+
+  .tabs :global(.arco-tabs-header-nav-text .arco-tabs-header-title) {
+    font-size: 12px;
+    margin: 0 1px;
+  }
+
+  .tabs :global(.arco-tabs-header-nav-text .arco-tabs-header-title:not(:first-of-type)::before) {
+    display: none;
+  }
+
+  .tabs :global(.arco-tabs-header-nav-text .arco-tabs-header-title-text) {
+    padding-inline: 3px;
+  }
+
+  .teamActions {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .teamActions::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+/* Tier 6: narrow desktop splits and mobile; keep tabs, 64px team name, night duty and settings visible. */
+@container (max-width: 480px) {
+  .teamActions,
+  .divider {
+    display: none;
+  }
+
+  .tabs :global(.arco-tabs-header-nav-text .arco-tabs-header-title) {
+    margin: 0;
+  }
+
+  .tabs :global(.arco-tabs-header-nav-text .arco-tabs-header-title-text) {
+    padding-inline: 2px;
+  }
+}
+
+/* Tier 7: tightest fit down to --app-min-width (360px) across both locales. */
+@container (max-width: 420px) {
+  .headerRow {
+    padding: 0 4px;
+    gap: 2px;
+  }
+
+  .utilities {
+    gap: 2px;
+  }
+
+  .tabs :global(.arco-tabs-header-nav-text .arco-tabs-header-title) {
+    font-size: 11px;
+    letter-spacing: -0.02em;
+  }
+
+  .tabs :global(.arco-tabs-header-nav-text .arco-tabs-header-title-text) {
+    padding-inline: 1.5px;
+  }
+
+  .tabTitle {
+    gap: 2px;
+  }
+
+  .tabs :global(.arco-badge-number) {
+    height: 16px;
+    line-height: 16px;
+    min-width: 16px;
+    padding: 0 4px;
+    font-size: 10px;
+  }
+}

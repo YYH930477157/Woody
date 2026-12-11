@@ -7,6 +7,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Badge, Button, Tabs, Tag, Tooltip } from '@arco-design/web-react';
 import { SettingTwo, Workbench } from '@icon-park/react';
+import classNames from 'classnames';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import type { TTeam } from '@/common/types/team/teamTypes';
@@ -18,6 +19,7 @@ import DocsTab from './DocsTab';
 import NightDutyEntry from './NightDuty';
 import OverviewTab from './OverviewTab';
 import { useWorkbenchTodos } from './useWorkbenchData';
+import styles from './WorkbenchPage.module.css';
 import WorkbenchSettingsModal from './WorkbenchSettingsModal';
 
 export type WorkbenchTab = 'overview' | 'team' | 'todos' | 'docs';
@@ -113,7 +115,7 @@ const WorkbenchPage: React.FC<{ team: TTeam }> = ({ team }) => {
     const label = t(`team.workbench.tabs.${key}`);
     const count = key === 'todos' ? todos.counts.open : 0;
     return (
-      <span className='inline-flex items-center gap-6px' data-testid={`workbench-tab-${key}`}>
+      <span className={styles.tabTitle} data-testid={`workbench-tab-${key}`}>
         {label}
         {count > 0 && <Badge count={count} maxCount={99} dotStyle={{ boxShadow: 'none' }} />}
       </span>
@@ -123,65 +125,85 @@ const WorkbenchPage: React.FC<{ team: TTeam }> = ({ team }) => {
   return (
     <div className='h-full min-h-0 flex flex-col' data-testid='workbench-page'>
       <div
-        className='shrink-0 flex items-center gap-12px px-16px h-46px border-b border-solid border-[var(--border-base)] bg-base'
+        className={classNames(
+          styles.header,
+          'shrink-0 h-46px border-b border-solid border-[var(--border-base)] bg-base'
+        )}
         data-testid='workbench-header'
       >
-        <Workbench theme='outline' size='16' fill='currentColor' className='shrink-0 text-t-secondary' />
-        <span className='min-w-0 max-w-220px truncate text-15px font-600 text-t-primary' title={team.name}>
-          {team.name}
-        </span>
-        <Tabs
-          activeTab={tab}
-          onChange={(key) => setTab(key as WorkbenchTab)}
-          className='workbench-tabs shrink-0 [&_.arco-tabs-header-nav::before]:hidden'
-          type='text'
-          size='default'
-        >
-          {TABS.map((key) => (
-            <Tabs.TabPane key={key} title={tabTitle(key)} />
-          ))}
-        </Tabs>
-        <span className='flex-1 min-w-0' />
-        {tab === 'team' && (
-          <>
-            <div
-              ref={setTeamHeaderActions}
-              data-testid='workbench-team-header-actions'
-              className='shrink-0 flex items-center flex-nowrap'
-            />
-            <span
-              data-testid='workbench-team-header-divider'
-              className='shrink-0 w-1px h-16px bg-b-base'
-              aria-hidden='true'
-            />
-          </>
-        )}
-        {(todos.counts.defects > 0 || todos.counts.overdue > 0) && (
-          <span className='shrink-0 hidden min-[900px]:inline-flex items-center gap-6px'>
-            {todos.counts.defects > 0 && (
-              <Tag size='small' color='red' bordered={false}>
-                {t('team.workbench.chips.defects', { count: todos.counts.defects })}
-              </Tag>
-            )}
-            {todos.counts.overdue > 0 && (
-              <Tag size='small' color='orange' bordered={false}>
-                {t('team.workbench.chips.overdue', { count: todos.counts.overdue })}
-              </Tag>
-            )}
-          </span>
-        )}
-        <NightDutyEntry team_id={team.id} onOpenTeam={() => setTab('team')} />
-        <Tooltip content={t('team.workbench.settings.open')} mini>
-          <Button
-            size='small'
-            type='text'
-            className='shrink-0'
-            icon={<SettingTwo theme='outline' size='16' fill='currentColor' />}
-            aria-label={t('team.workbench.settings.open')}
-            data-testid='workbench-settings-btn'
-            onClick={() => setSettingsOpen(true)}
+        <div className={styles.headerRow}>
+          <Workbench
+            theme='outline'
+            size='16'
+            fill='currentColor'
+            className={classNames(styles.brandIcon, 'text-t-secondary')}
           />
-        </Tooltip>
+          <span
+            className={classNames(styles.teamName, 'text-15px font-600 text-t-primary')}
+            title={team.name}
+            data-testid='workbench-team-name'
+          >
+            {team.name}
+          </span>
+          <Tabs
+            activeTab={tab}
+            onChange={(key) => setTab(key as WorkbenchTab)}
+            className={classNames('workbench-tabs [&_.arco-tabs-header-nav::before]:hidden', styles.tabs)}
+            type='text'
+            size='default'
+          >
+            {TABS.map((key) => (
+              <Tabs.TabPane key={key} title={tabTitle(key)} />
+            ))}
+          </Tabs>
+          {tab === 'team' && (
+            <>
+              <div
+                ref={setTeamHeaderActions}
+                data-testid='workbench-team-header-actions'
+                className={styles.teamActions}
+              />
+              <span
+                data-testid='workbench-team-header-divider'
+                className={classNames(styles.divider, 'w-1px h-16px bg-b-base')}
+                aria-hidden='true'
+              />
+            </>
+          )}
+          {(todos.counts.defects > 0 || todos.counts.overdue > 0) && (
+            <span className={styles.chips} data-testid='workbench-chips'>
+              {todos.counts.defects > 0 && (
+                <Tag size='small' color='red' bordered={false}>
+                  {t('team.workbench.chips.defects', { count: todos.counts.defects })}
+                </Tag>
+              )}
+              {todos.counts.overdue > 0 && (
+                <Tag size='small' color='orange' bordered={false}>
+                  {t('team.workbench.chips.overdue', { count: todos.counts.overdue })}
+                </Tag>
+              )}
+            </span>
+          )}
+          <div className={styles.utilities}>
+            <NightDutyEntry
+              team_id={team.id}
+              onOpenTeam={() => setTab('team')}
+              buttonClassName={styles.nightDutyBtn}
+              labelClassName={styles.nightDutyLabel}
+            />
+            <Tooltip content={t('team.workbench.settings.open')} mini>
+              <Button
+                size='small'
+                type='text'
+                className='shrink-0'
+                icon={<SettingTwo theme='outline' size='16' fill='currentColor' />}
+                aria-label={t('team.workbench.settings.open')}
+                data-testid='workbench-settings-btn'
+                onClick={() => setSettingsOpen(true)}
+              />
+            </Tooltip>
+          </div>
+        </div>
       </div>
 
       <div className='flex-1 min-h-0 relative'>

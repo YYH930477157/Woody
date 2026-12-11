@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TChatConversation } from '@/common/config/storage';
 import type { TTeam } from '@/common/types/team/teamTypes';
 
-const { ensureSessionMock, layoutState, makeEventChannel } = vi.hoisted(() => {
+const { ensureSessionMock, layoutState, makeEventChannel, todoCounts } = vi.hoisted(() => {
   const makeChannel = () => ({
     on: vi.fn(() => vi.fn()),
   });
@@ -20,6 +20,7 @@ const { ensureSessionMock, layoutState, makeEventChannel } = vi.hoisted(() => {
     ensureSessionMock: vi.fn(async () => undefined),
     layoutState: { isMobile: false },
     makeEventChannel: makeChannel,
+    todoCounts: { open: 0, defects: 0, overdue: 0, handedOff: 0 },
   };
 });
 
@@ -235,7 +236,7 @@ vi.mock('@renderer/pages/team/Workbench/useWorkbenchData', () => ({
     todos: [],
     open: [],
     loading: false,
-    counts: { open: 0, defects: 0, overdue: 0, handedOff: 0 },
+    counts: todoCounts,
     refresh: vi.fn(),
   }),
 }));
@@ -253,7 +254,13 @@ vi.mock('@renderer/pages/team/Workbench/DocsTab', () => ({
 }));
 
 vi.mock('@renderer/pages/team/Workbench/NightDuty', () => ({
-  default: () => <div data-testid='mock-night-duty' />,
+  default: ({ buttonClassName, labelClassName }: { buttonClassName?: string; labelClassName?: string }) => (
+    <div
+      data-testid='mock-night-duty'
+      data-button-class={buttonClassName ?? ''}
+      data-label-class={labelClassName ?? ''}
+    />
+  ),
 }));
 
 vi.mock('@renderer/pages/team/Workbench/WorkbenchSettingsModal', () => ({
@@ -321,6 +328,7 @@ vi.mock('@/renderer/pages/team/components/TeamAgentIdentity', () => ({
 }));
 
 import WorkbenchPage from '@/renderer/pages/team/Workbench/WorkbenchPage';
+import styles from '@/renderer/pages/team/Workbench/WorkbenchPage.module.css';
 
 const renderWorkbench = (initialPath = '/team/team-header-1?tab=team') =>
   render(
@@ -335,6 +343,10 @@ describe('WorkbenchPage and TeamPage unified header row', () => {
   beforeEach(() => {
     localStorage.clear();
     layoutState.isMobile = false;
+    todoCounts.open = 0;
+    todoCounts.defects = 0;
+    todoCounts.overdue = 0;
+    todoCounts.handedOff = 0;
     ensureSessionMock.mockReset().mockResolvedValue(undefined);
   });
 
@@ -412,5 +424,29 @@ describe('WorkbenchPage and TeamPage unified header row', () => {
     expect(screen.queryByTestId('workbench-team-header-actions')).not.toBeInTheDocument();
     expect(screen.queryByTestId('workbench-team-header-divider')).not.toBeInTheDocument();
     expect(screen.queryByTestId('team-governance-entry')).not.toBeInTheDocument();
+  });
+
+  it('applies container-query module classes to the workbench header row, team name, chips, and NightDuty', () => {
+    todoCounts.defects = 2;
+    todoCounts.overdue = 1;
+
+    renderWorkbench();
+
+    const header = screen.getByTestId('workbench-header');
+    expect(header).toHaveClass(styles.header);
+    expect(header.firstElementChild).toHaveClass(styles.headerRow);
+
+    const teamName = screen.getByTestId('workbench-team-name');
+    expect(teamName).toHaveClass(styles.teamName);
+    expect(teamName).toHaveAttribute('title', 'Alpha workbench');
+
+    const chips = screen.getByTestId('workbench-chips');
+    expect(chips).toHaveClass(styles.chips);
+    expect(chips.className).not.toContain('min-[900px]:inline-flex');
+
+    const nightDuty = screen.getByTestId('mock-night-duty');
+    expect(nightDuty).toHaveAttribute('data-button-class', styles.nightDutyBtn);
+    expect(nightDuty).toHaveAttribute('data-label-class', styles.nightDutyLabel);
+    expect(within(header).getByTestId('workbench-settings-btn')).toBeInTheDocument();
   });
 });
