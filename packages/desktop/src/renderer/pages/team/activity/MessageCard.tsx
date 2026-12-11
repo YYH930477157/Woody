@@ -28,7 +28,7 @@ type Props = {
 const MemberChip: React.FC<{ name: string; color: string }> = ({ name, color }) => (
   <span className='inline-flex items-center gap-4px min-w-0'>
     <span className='inline-block w-8px h-8px rounded-full shrink-0' style={{ backgroundColor: color }} />
-    <span className='truncate text-12px text-[color:var(--color-text-1)]'>{name}</span>
+    <span className='truncate text-12px font-500 text-t-primary'>{name}</span>
   </span>
 );
 

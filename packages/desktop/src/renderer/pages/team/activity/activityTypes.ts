@@ -26,6 +26,8 @@ export type ActivityLane = {
   isFallback: boolean;
   /** Assistant backend for the column-header icon (absent on the fallback lane). */
   backend?: string;
+  /** Optional assistant id for built-in expert icon lookup. */
+  assistantId?: string;
   /** Optional custom assistant icon override. */
   icon?: string;
   /** Conversation id, enabling preset-aware avatars in the header. */

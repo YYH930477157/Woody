@@ -279,13 +279,9 @@ const MessageText: React.FC<{
               senderName={displaySenderName}
               senderConversationId={senderConversationId}
               backendLogo={fallbackBackendLogo}
+              color={teammateColor}
             />
-            <span
-              className='text-12px'
-              style={teammateColor ? { color: teammateColor } : { color: 'var(--text-secondary)' }}
-            >
-              {displaySenderName}
-            </span>
+            <span className='text-12px font-500 text-t-primary'>{displaySenderName}</span>
           </div>
         )}
         {deliverySource && (

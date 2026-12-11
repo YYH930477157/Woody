@@ -23,6 +23,7 @@ import {
   Calendar as LucideCalendar,
   CalendarDays as LucideCalendarDays,
   Cat as LucideCat,
+  ChartSpline as LucideChartSpline,
   Check as LucideCheck,
   ChevronDown as LucideChevronDown,
   ChevronLeft as LucideChevronLeft,
@@ -120,7 +121,9 @@ import {
   Settings2 as LucideSettings2,
   Share as LucideShare,
   Shield as LucideShield,
+  ShieldCheck as LucideShieldCheck,
   SlidersHorizontal as LucideSlidersHorizontal,
+  SlidersVertical as LucideSlidersVertical,
   Square as LucideSquare,
   SquareCheckBig as LucideSquareCheckBig,
   SquarePen as LucideSquarePen,
@@ -171,6 +174,7 @@ export const Calendar = createIcon('Calendar', LucideCalendar);
 export const CalendarThirty = createIcon('CalendarThirty', LucideCalendarDays);
 export const Cat = createIcon('Cat', LucideCat);
 export const Caution = createIcon('Caution', LucideTriangleAlert);
+export const ChartSpline = createIcon('ChartSpline', LucideChartSpline);
 export const Check = createIcon('Check', LucideCheck);
 export const CheckCorrect = createIcon('CheckCorrect', LucideSquareCheckBig);
 export const CheckOne = createIcon('CheckOne', LucideCircleCheck);
@@ -278,6 +282,8 @@ export const SendOne = createIcon('SendOne', LucideSend);
 export const SettingOne = createIcon('SettingOne', LucideSettings);
 export const SettingTwo = createIcon('SettingTwo', LucideSettings);
 export const Shield = createIcon('Shield', LucideShield, { fillable: true });
+export const ShieldCheck = createIcon('ShieldCheck', LucideShieldCheck);
+export const SlidersVertical = createIcon('SlidersVertical', LucideSlidersVertical);
 export const SortTwo = createIcon('SortTwo', LucideArrowUpDown);
 export const Speed = createIcon('Speed', LucideGauge);
 export const Square = createIcon('Square', LucideSquare, { fillable: true });

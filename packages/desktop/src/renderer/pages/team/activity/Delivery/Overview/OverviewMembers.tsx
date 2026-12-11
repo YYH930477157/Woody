@@ -9,6 +9,8 @@ import { Button, Tooltip } from '@arco-design/web-react';
 import classNames from 'classnames';
 import { useTranslation } from 'react-i18next';
 import type { ITeamSlotWork, ITeamTaskItem, ITeamUserQuestion, TeamAssistant } from '@/common/types/team/teamTypes';
+import MemberAvatar from '@renderer/pages/team/identity/MemberAvatar';
+import { resolveAssistantAvatar } from '@renderer/utils/model/assistantAvatar';
 import { extractTaskRequirementKeys, stripRequirementPrefix } from '../deliveryGrouping';
 import {
   ACTIVITY_WINDOW_MS,
@@ -161,15 +163,24 @@ const OverviewMembers: React.FC<Props> = ({
               data-slot-id={slotId}
             >
               <div className='flex items-center gap-8px min-w-0'>
-                <span
-                  className='relative inline-flex size-24px shrink-0 items-center justify-center rd-full text-12px font-600 text-white'
-                  style={{ backgroundColor: colorOf(slotId) }}
-                >
-                  {assistant.assistant_name.slice(0, 1)}
-                  {state === 'working' && (
-                    <i className='absolute -bottom-1px -right-1px block size-8px rd-full bg-success border border-solid border-[var(--bg-base)]' />
-                  )}
-                </span>
+                {(() => {
+                  const iconAvatar = assistant.icon ? resolveAssistantAvatar(assistant.icon) : undefined;
+                  return (
+                    <MemberAvatar
+                      name={assistant.assistant_name}
+                      assistantId={assistant.assistant_id}
+                      color={colorOf(slotId)}
+                      size={24}
+                      imageSrc={iconAvatar?.kind === 'image' ? iconAvatar.value : undefined}
+                      emoji={iconAvatar?.kind === 'emoji' ? iconAvatar.value : undefined}
+                      overlay={
+                        state === 'working' ? (
+                          <i className='absolute -bottom-1px -right-1px block size-8px rd-full bg-success border border-solid border-[var(--bg-base)]' />
+                        ) : undefined
+                      }
+                    />
+                  );
+                })()}
                 <span className='truncate text-13px font-500 text-t-primary'>{assistant.assistant_name}</span>
                 <span className={classNames('shrink-0 text-12px', STATE_TEXT_CLASS[state])}>
                   {t(`team.overview.memberState.${state}`)}

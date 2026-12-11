@@ -4,12 +4,14 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Button, Radio, Tag, Tooltip } from '@arco-design/web-react';
 import { CheckOne, RightBar } from '@renderer/components/icons';
 import classNames from 'classnames';
 import { useTranslation } from 'react-i18next';
-import type { ITeamUserQuestion } from '@/common/types/team/teamTypes';
+import type { ITeamUserQuestion, TeamAssistant } from '@/common/types/team/teamTypes';
+import MemberAvatar from '@renderer/pages/team/identity/MemberAvatar';
+import { resolveAssistantAvatar } from '@renderer/utils/model/assistantAvatar';
 import { OVERVIEW_STAGES, type InboxEntry, type OverviewCard, type OverviewStage } from './overviewModel';
 import styles from './TeamOverview.module.css';
 
@@ -174,6 +176,7 @@ export const OverviewInbox: React.FC<InboxProps> = ({ entries, titleOf, nameOf, 
 
 type BoardProps = {
   cards: ReadonlyArray<OverviewCard>;
+  assistants?: ReadonlyArray<TeamAssistant>;
   selectedKey?: string;
   reworkLimit?: number | null;
   nameOf: (slotId: string) => string;
@@ -186,6 +189,7 @@ type BoardProps = {
 /** Requirements grouped by stage: Linear-style flat grouped list by default, with an active-columns board toggle. */
 export const OverviewColumns: React.FC<BoardProps> = ({
   cards,
+  assistants,
   selectedKey,
   reworkLimit,
   nameOf,
@@ -197,6 +201,10 @@ export const OverviewColumns: React.FC<BoardProps> = ({
   const { t } = useTranslation();
   const [viewMode, setViewModeState] = useState<BoardViewMode>(readBoardView);
   const [stageFilter, setStageFilter] = useState<OverviewStage | null>(null);
+  const assistantBySlot = useMemo(
+    () => new Map((assistants ?? []).map((assistant) => [assistant.slot_id, assistant] as const)),
+    [assistants]
+  );
 
   const setViewMode = (next: BoardViewMode) => {
     setViewModeState(next);
@@ -401,13 +409,21 @@ export const OverviewColumns: React.FC<BoardProps> = ({
                             <span className='inline-flex items-center -space-x-4px ms-2px'>
                               {item.owners.slice(0, 3).map((owner) => {
                                 const displayName = nameOf(owner.slotId);
+                                const assistant = assistantBySlot.get(owner.slotId);
+                                const iconAvatar = assistant?.icon ? resolveAssistantAvatar(assistant.icon) : undefined;
                                 return (
                                   <span
                                     key={owner.slotId}
-                                    className='inline-flex size-20px items-center justify-center rd-full text-10px font-600 text-white border border-solid border-[var(--bg-base)]'
-                                    style={{ backgroundColor: colorOf?.(owner.slotId) ?? 'var(--primary)' }}
+                                    className='inline-flex rd-6px bg-base border border-solid border-[var(--bg-base)]'
                                   >
-                                    {displayName.slice(0, 1)}
+                                    <MemberAvatar
+                                      name={displayName}
+                                      assistantId={assistant?.assistant_id}
+                                      color={colorOf?.(owner.slotId) ?? owner.color}
+                                      size={20}
+                                      imageSrc={iconAvatar?.kind === 'image' ? iconAvatar.value : undefined}
+                                      emoji={iconAvatar?.kind === 'emoji' ? iconAvatar.value : undefined}
+                                    />
                                   </span>
                                 );
                               })}
@@ -495,7 +511,7 @@ export const OverviewColumns: React.FC<BoardProps> = ({
                         <div className='text-13px font-500 text-t-primary break-words line-clamp-2'>{item.title}</div>
                         {(owners || meta) && (
                           <div className='flex items-center justify-between gap-6px text-12px text-t-tertiary pt-2px'>
-                            <span className='truncate'>{owners}</span>
+                            <span className='truncate font-500 text-t-primary'>{owners}</span>
                             {meta && <span className='shrink-0 font-mono'>{meta}</span>}
                           </div>
                         )}

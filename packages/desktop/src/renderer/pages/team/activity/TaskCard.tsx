@@ -112,9 +112,9 @@ const TaskCard: React.FC<Props> = ({ task, identity }) => {
         </Tag>
       </div>
 
-      <div className='flex items-center gap-6px text-12px text-[color:var(--color-text-2)]'>
+      <div className='flex items-center gap-6px text-12px'>
         <span className='inline-block w-8px h-8px rounded-full shrink-0' style={{ backgroundColor: ownerColor }} />
-        <span className='truncate'>{ownerName}</span>
+        <span className='truncate font-500 text-t-primary'>{ownerName}</span>
       </div>
 
       {task.blocked_by.length > 0 && (

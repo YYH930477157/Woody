@@ -114,6 +114,7 @@ type TeamChatViewProps = {
   slot_id?: string;
   assistant_name?: string;
   assistant_backend?: string;
+  assistant_id?: string;
   agent_icon?: string;
   isLeader?: boolean;
   teamRunView?: TeamRunViewState;
@@ -133,6 +134,7 @@ const TeamChatView: React.FC<TeamChatViewProps> = ({
   slot_id,
   assistant_name,
   assistant_backend,
+  assistant_id,
   agent_icon,
   isLeader,
   teamRunView = EMPTY_TEAM_RUN_VIEW,
@@ -154,6 +156,7 @@ const TeamChatView: React.FC<TeamChatViewProps> = ({
       conversation_id={conversation.id}
       assistant_name={assistant_name}
       assistant_backend={assistant_backend}
+      assistant_id={assistant_id}
       icon={agent_icon}
       isLeader={isLeader}
     />

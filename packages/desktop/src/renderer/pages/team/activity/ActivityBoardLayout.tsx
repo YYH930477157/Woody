@@ -65,7 +65,7 @@ const BoardColumn: React.FC<{
         {lane.isFallback || !lane.backend ? (
           <>
             <span className='inline-block w-8px h-8px rounded-full shrink-0' style={{ backgroundColor: lane.color }} />
-            <span className='truncate text-12px font-medium text-[color:var(--color-text-1)]' title={lane.name}>
+            <span className='truncate text-12px font-500 text-t-primary' title={lane.name}>
               {lane.name}
             </span>
           </>
@@ -74,11 +74,12 @@ const BoardColumn: React.FC<{
             <TeamAgentIdentity
               assistant_name={lane.name}
               assistant_backend={lane.backend}
+              assistant_id={lane.assistantId}
               icon={lane.icon}
               conversation_id={lane.conversationId}
-              logoClassName='w-16px h-16px object-cover rounded-full'
-              avatarClassName='w-16px h-16px rounded-full flex items-center justify-center text-10px leading-none bg-fill-2 shrink-0'
-              nameClassName='truncate text-12px font-medium text-[color:var(--color-text-1)]'
+              color={lane.color}
+              avatarSize={16}
+              nameClassName='truncate text-12px font-500 text-t-primary'
             />
           </div>
         )}

@@ -50,7 +50,10 @@ vi.mock('@arco-design/web-react', async (importOriginal) => ({
 }));
 
 vi.mock('@/common/adapter/ipcBridge', () => ({ gitWorkbench: { compare: { invoke: vi.fn() } } }));
-vi.mock('@renderer/utils/platform', () => ({ isElectronDesktop: () => false }));
+vi.mock('@renderer/utils/platform', () => ({
+  isElectronDesktop: () => false,
+  resolveBackendAssetUrl: (value: string | undefined) => value,
+}));
 vi.mock('@renderer/pages/conversation/SourceControl/scmStore', () => ({
   openScmProject: vi.fn(() => Promise.resolve()),
   useScm: () => ({ projectId: null, repositories: [], selectedRepoId: null }),

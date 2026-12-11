@@ -413,4 +413,17 @@ describe('TeamTabs', () => {
     expect(isTeamMemberOpsDisabled(true)).toBe(true);
     expect(isTeamMemberOpsDisabled(false)).toBe(false);
   });
+
+  it('styles the selected chip with a neutral fill, 8px radius, and no border ring', () => {
+    renderTabs(false);
+
+    const activeChip = screen.getByTestId('team-tab-lead-slot');
+    const inactiveChip = screen.getByTestId('team-tab-worker-slot');
+
+    expect(activeChip).toHaveClass('rounded-8px', 'bg-active');
+    expect(activeChip.className).not.toMatch(/rounded-full|border|ring/);
+
+    expect(inactiveChip).toHaveClass('rounded-8px', 'bg-transparent', 'hover:bg-fill-2');
+    expect(inactiveChip.className).not.toMatch(/rounded-full|border|ring/);
+  });
 });

@@ -1,6 +1,12 @@
 import React from 'react';
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('react-i18next', () => ({
+  useTranslation: () => ({
+    t: (_key: string, options?: { defaultValue?: string }) => options?.defaultValue ?? _key,
+  }),
+}));
 
 const useSWRMock = vi.fn();
 const usePresetAssistantInfoMock = vi.fn();
@@ -106,5 +112,84 @@ describe('TeamAgentIdentity', () => {
     // Non-tintable SVG (no currentColor in stub) → renders as <img>
     const img = container.querySelector('img');
     expect(img).not.toBeNull();
+  });
+
+  it('renders the leader crown as a warning-stroked line icon with its test ids and tooltip', async () => {
+    useSWRMock.mockReturnValue({ data: { id: 'conv-1' } });
+    usePresetAssistantInfoMock.mockReturnValue({ info: null });
+
+    render(
+      <TeamAgentIdentity
+        assistant_name='电表总管'
+        assistant_backend='aionrs'
+        assistant_id='woody-meter-lead'
+        conversation_id='conv-1'
+        isLeader
+      />
+    );
+
+    const crownWrapper = screen.getByTestId('team-leader-crown');
+    const crownIcon = screen.getByTestId('team-leader-crown-icon');
+    const svg = crownIcon.querySelector('svg');
+
+    expect(crownIcon).toHaveClass('i-icon', 'i-icon-crown');
+    expect(svg).toHaveAttribute('fill', 'none');
+    expect(svg).toHaveAttribute('stroke', 'var(--warning)');
+    expect(svg).toHaveAttribute('width', '13');
+    expect(svg).toHaveAttribute('height', '13');
+
+    fireEvent.mouseEnter(crownWrapper);
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Team Leader');
+  });
+
+  it('does not render the leader crown for non-leader members', () => {
+    useSWRMock.mockReturnValue({ data: { id: 'conv-1' } });
+    usePresetAssistantInfoMock.mockReturnValue({ info: null });
+
+    render(
+      <TeamAgentIdentity
+        assistant_name='告警专家'
+        assistant_backend='aionrs'
+        assistant_id='woody-alarm-expert'
+        conversation_id='conv-1'
+      />
+    );
+
+    expect(screen.queryByTestId('team-leader-crown')).not.toBeInTheDocument();
+  });
+
+  it('uses the mapped expert line icon and keeps member names in primary text at weight 500', () => {
+    useSWRMock.mockReturnValue({ data: { id: 'conv-1' } });
+    usePresetAssistantInfoMock.mockReturnValue({
+      info: {
+        name: '告警专家',
+        logo: 'http://127.0.0.1:1/api/assets/logos/woody-alarm.jpg',
+        isEmoji: false,
+        backend: 'aionrs',
+      },
+    });
+
+    const { container } = render(
+      <TeamAgentIdentity
+        assistant_name='告警专家'
+        assistant_backend='aionrs'
+        assistant_id='builtin-woody-alarm-expert'
+        conversation_id='conv-1'
+        color='#5c9ea4'
+        avatarSize={22}
+        avatarTestId='identity-avatar'
+        nameTestId='identity-name'
+      />
+    );
+
+    const avatar = screen.getByTestId('identity-avatar');
+    expect(avatar).toHaveAttribute('data-avatar-kind', 'expert');
+    expect(avatar.style.getPropertyValue('--member-avatar-color')).toBe('#5c9ea4');
+    expect(avatar.querySelector('span.i-icon.i-icon-caution')).not.toBeNull();
+    expect(container.querySelector('img')).toBeNull();
+
+    const name = screen.getByTestId('identity-name');
+    expect(name).toHaveClass('font-500', 'text-t-primary');
+    expect(name.style.color).toBe('');
   });
 });

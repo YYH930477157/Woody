@@ -7,59 +7,64 @@
 import React from 'react';
 import useSWR from 'swr';
 import { usePresetAssistantInfo } from '@renderer/hooks/agent/usePresetAssistantInfo';
-import ThemedLogo from '@/renderer/components/agent/ThemedLogo';
 import { getConversationOrNull } from '@/renderer/pages/conversation/utils/conversationCache';
-import { Robot } from '@renderer/components/icons';
+import { resolveMemberAssistantId } from '@renderer/pages/team/identity/expertIcons';
+import MemberAvatar from '@renderer/pages/team/identity/MemberAvatar';
+import { useTeammateColor } from '@renderer/pages/team/identity/TeamIdentityContext';
 
 type Props = {
   senderName: string;
   /** Sender teammate's conversation id — enables preset-aware avatar resolution via conversation extras. */
   senderConversationId?: string;
   /** Precomputed backend logo URL (fallback when no preset avatar is found). */
-  backendLogo: string | null;
+  backendLogo?: string | null;
+  /** Optional member identity color override (falls back to TeamIdentityContext). */
+  color?: string;
 };
 
 /**
- * Avatar shown next to a teammate's message bubble. Prefers the sender's preset
- * assistant icon (emoji or svg) over the generic backend logo so preset-backed
- * teammates keep their persona when messaging others.
+ * Avatar shown next to a teammate's message bubble. Delegates to MemberAvatar so
+ * built-in Woody experts render their line icon while other assistants keep their
+ * preset picture, emoji, backend logo, or tinted initial.
  */
-const TeammateMessageAvatar: React.FC<Props> = ({ senderName, senderConversationId, backendLogo }) => {
+const TeammateMessageAvatar: React.FC<Props> = ({ senderName, senderConversationId, backendLogo = null, color }) => {
   // Share the SWR key with AgentChatSlot / TeamAgentIdentity so this hits cache
   // instead of firing another fetch for the same conversation.
   const { data: conversation } = useSWR(senderConversationId ? ['team-conversation', senderConversationId] : null, () =>
     getConversationOrNull(senderConversationId!)
   );
   const { info: presetInfo } = usePresetAssistantInfo(conversation ?? undefined);
+  const contextColor = useTeammateColor(senderConversationId);
+  const resolvedColor = color ?? contextColor;
+  const assistantId = resolveMemberAssistantId({
+    presetAssistantId: presetInfo?.assistantId,
+    conversation: conversation ?? undefined,
+  });
 
+  let imageSrc: string | undefined;
+  let emoji: string | undefined;
   if (presetInfo) {
-    if (presetInfo.isFallback) {
-      return (
-        <span className='w-20px h-20px rounded-full flex items-center justify-center text-12px leading-none bg-fill-2'>
-          <Robot theme='outline' size={12} />
-        </span>
-      );
+    if (!presetInfo.isFallback) {
+      if (presetInfo.isEmoji) {
+        emoji = presetInfo.logo;
+      } else {
+        imageSrc = presetInfo.logo;
+      }
     }
-    if (presetInfo.isEmoji) {
-      return (
-        <span className='w-20px h-20px rounded-full flex items-center justify-center text-14px leading-none bg-fill-2'>
-          {presetInfo.logo}
-        </span>
-      );
-    }
-    return (
-      <ThemedLogo src={presetInfo.logo} alt={presetInfo.name} className='w-20px h-20px rounded-full object-contain' />
-    );
-  }
-
-  if (backendLogo) {
-    return <ThemedLogo src={backendLogo} alt={senderName} className='w-20px h-20px rounded-full object-contain' />;
+  } else if (backendLogo) {
+    imageSrc = backendLogo;
   }
 
   return (
-    <div className='w-20px h-20px rounded-full bg-fill-3 flex items-center justify-center text-10px text-t-secondary font-medium'>
-      <Robot theme='outline' size={12} />
-    </div>
+    <MemberAvatar
+      name={senderName}
+      assistantId={assistantId}
+      color={resolvedColor}
+      size={20}
+      imageSrc={imageSrc}
+      imageAlt={presetInfo?.name || senderName}
+      emoji={emoji}
+    />
   );
 };
 

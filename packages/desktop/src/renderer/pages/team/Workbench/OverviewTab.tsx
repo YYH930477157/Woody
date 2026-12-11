@@ -6,7 +6,6 @@
 
 import React, { useEffect, useState } from 'react';
 import { Button, Empty, Spin, Tag } from '@arco-design/web-react';
-import { Peoples } from '@renderer/components/icons';
 import { useTranslation } from 'react-i18next';
 import { ipcBridge } from '@/common';
 import type { TeammateStatus } from '@/common/types/team/teamTypes';
@@ -14,7 +13,10 @@ import type { ITodoItem } from '@/common/types/todo/todoTypes';
 import { dueInfo, formatDue } from '@renderer/pages/todo/todoModel';
 import { useHandOff } from '@renderer/pages/todo/workbench/useHandOff';
 import type { WorkbenchEntry } from '@renderer/pages/todo/workbench/useWorkbenches';
+import { resolveAssistantAvatar } from '@renderer/utils/model/assistantAvatar';
 import AgentStatusBadge from '../components/AgentStatusBadge';
+import MemberAvatar from '../identity/MemberAvatar';
+import { useTeamMemberColors } from '../identity/useTeamMemberColors';
 import { DocExpertPanel, DocumentList, RequirementsFolder } from './DocsTab';
 import { useWorkbenchDocuments, type useWorkbenchTodos } from './useWorkbenchData';
 
@@ -155,6 +157,7 @@ export default function OverviewTab({
   const { handOff, pendingId } = useHandOff(() => void todos.refresh());
   const requirements = useWorkbenchDocuments(team.id, 'requirements', true);
   const outputs = useWorkbenchDocuments(team.id, 'output', true);
+  const { colorOf } = useTeamMemberColors(team.id, team.assistants);
   const members = [...team.assistants].toSorted((a, b) => Number(b.role === 'leader') - Number(a.role === 'leader'));
 
   return (
@@ -215,6 +218,7 @@ export default function OverviewTab({
         {members.map((member) => {
           const state = live.get(member.slot_id);
           const status = state?.status ?? member.status;
+          const iconAvatar = member.icon ? resolveAssistantAvatar(member.icon) : undefined;
           return (
             <div
               key={member.slot_id}
@@ -227,10 +231,15 @@ export default function OverviewTab({
                 if (event.key === 'Enter') onOpenMember(member.slot_id);
               }}
             >
-              <span className='relative shrink-0 size-30px rd-8px bg-fill-3 flex-center text-t-secondary'>
-                <Peoples theme='outline' size='15' fill='currentColor' />
-                <AgentStatusBadge status={status} />
-              </span>
+              <MemberAvatar
+                name={member.assistant_name}
+                assistantId={member.assistant_id}
+                color={colorOf(member.slot_id)}
+                size={30}
+                imageSrc={iconAvatar?.kind === 'image' ? iconAvatar.value : undefined}
+                emoji={iconAvatar?.kind === 'emoji' ? iconAvatar.value : undefined}
+                overlay={<AgentStatusBadge status={status} />}
+              />
               <span className='flex-1 min-w-0 flex flex-col'>
                 <span className='text-13px font-500 text-t-primary truncate'>
                   {member.assistant_name}

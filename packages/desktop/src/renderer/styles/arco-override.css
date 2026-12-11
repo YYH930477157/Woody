@@ -312,9 +312,33 @@ html body .arco-popconfirm-arrow.arco-trigger-arrow {
 } */
 
 .arco-btn {
-  &.arco-btn-outline {
-    border-color: var(--bg-6);
-    color: var(--bg-6);
+  font-weight: 500;
+}
+
+/* Lighter neutral outline buttons across light and dark themes; status variants keep their semantic colors. */
+.arco-btn-outline:not(.arco-btn-status-danger):not(.arco-btn-status-warning):not(.arco-btn-status-success) {
+  &:not(.arco-btn-disabled) {
+    border-color: var(--border-base);
+    color: var(--text-primary);
+    background-color: transparent;
+
+    &:not(.arco-btn-loading):hover {
+      border-color: var(--border-base);
+      color: var(--text-primary);
+      background-color: var(--color-fill-2);
+    }
+
+    &:not(.arco-btn-loading):active {
+      border-color: var(--border-base);
+      color: var(--text-primary);
+      background-color: var(--color-fill-3);
+    }
+  }
+
+  &.arco-btn-disabled {
+    border-color: var(--border-base);
+    color: var(--text-disabled);
+    background-color: transparent;
   }
 }
 

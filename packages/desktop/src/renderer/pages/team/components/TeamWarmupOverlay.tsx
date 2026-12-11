@@ -107,17 +107,19 @@ const TeamWarmupOverlay: React.FC<Props> = ({ phase, assistants, runtimeStatus, 
                 key={a.slot_id}
                 data-testid={`team-warmup-avatar-${a.slot_id}`}
                 data-status={status ?? 'idle'}
-                className={`relative inline-flex rounded-full transition-all duration-300 ${isPending ? 'team-warmup-breathe' : ''}`}
+                className={`relative inline-flex rounded-6px transition-all duration-300 ${isPending ? 'team-warmup-breathe' : ''}`}
                 style={{ opacity, boxShadow }}
               >
                 <TeamAgentIdentity
-                  assistant_name=''
+                  assistant_name={a.assistant_name}
                   assistant_backend={a.assistant_backend}
+                  assistant_id={a.assistant_id}
                   icon={a.icon}
                   conversation_id={a.conversation_id}
+                  color={mc}
+                  avatarSize={34}
+                  avatarGrayscale={isFailed}
                   className='!gap-0'
-                  logoClassName={`w-34px h-34px object-cover rounded-full ${isFailed ? 'grayscale' : ''}`}
-                  avatarClassName='w-34px h-34px rounded-full flex items-center justify-center text-15px leading-none bg-fill-2'
                   nameClassName='hidden'
                 />
                 {isFailed && (

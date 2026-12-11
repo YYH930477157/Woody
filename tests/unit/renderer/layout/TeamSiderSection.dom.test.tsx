@@ -226,13 +226,23 @@ vi.mock('@renderer/components/icons', async () => {
     };
 
   return {
+    AllApplication: icon('AllApplication'),
+    Caution: icon('Caution'),
+    ChartSpline: icon('ChartSpline'),
+    Computer: icon('Computer'),
+    DocSearch: icon('DocSearch'),
     EditOne: icon('EditOne'),
     FolderClose: icon('FolderClose'),
+    LinkCloud: icon('LinkCloud'),
     MoreOne: icon('MoreOne'),
     Peoples: icon('Peoples'),
     Plus: icon('Plus'),
     Pushpin: icon('Pushpin'),
     Right: icon('Right'),
+    ShieldCheck: icon('ShieldCheck'),
+    SlidersVertical: icon('SlidersVertical'),
+    Speed: icon('Speed'),
+    Time: icon('Time'),
   };
 });
 
@@ -470,8 +480,9 @@ describe('TeamSiderSection', () => {
       expect(rows[0]).toHaveAttribute('data-slot-id', 'slot-lead');
       const leadInitial = screen.getByTestId('team-member-initial-team-live-slot-lead');
       expect(leadInitial).toHaveTextContent('总');
-      expect(leadInitial.className).toContain('border-[var(--border-base)]');
-      expect(leadInitial.className).toContain('bg-fill-3');
+      expect(leadInitial).toHaveAttribute('data-avatar-kind', 'letter');
+      expect(leadInitial.style.borderRadius).toBe('4px');
+      expect(leadInitial.style.getPropertyValue('--member-avatar-color')).toBe('var(--brand)');
 
       const leadState = screen.getByTestId('team-member-state-team-live-slot-lead');
       expect(leadState).toHaveTextContent('工作中');
@@ -498,6 +509,36 @@ describe('TeamSiderSection', () => {
       expect(blockedState.className).toContain('text-danger');
 
       expect(screen.queryByTestId('team-member-state-team-live-slot-idle')).not.toBeInTheDocument();
+    });
+
+    it('renders built-in expert line icons in sidebar member avatars', () => {
+      fixtures.teams = [
+        makeTeam('team-experts', 'Meter team', [
+          makeAssistant({
+            slot_id: 'slot-lead',
+            assistant_id: 'woody-meter-lead',
+            assistant_name: '电表总管',
+            role: 'leader',
+          }),
+          makeAssistant({
+            slot_id: 'slot-alarm',
+            assistant_id: 'builtin-woody-alarm-expert',
+            assistant_name: '告警专家',
+            role: 'teammate',
+          }),
+        ]),
+      ];
+
+      renderSection({ pathname: '/team/team-experts' });
+
+      const leadAvatar = screen.getByTestId('team-member-initial-team-experts-slot-lead');
+      expect(leadAvatar).toHaveAttribute('data-avatar-kind', 'expert');
+      expect(leadAvatar.style.borderRadius).toBe('4px');
+      expect(leadAvatar.querySelector('[data-mock-icon="Speed"]')).not.toBeNull();
+
+      const alarmAvatar = screen.getByTestId('team-member-initial-team-experts-slot-alarm');
+      expect(alarmAvatar).toHaveAttribute('data-avatar-kind', 'expert');
+      expect(alarmAvatar.querySelector('[data-mock-icon="Caution"]')).not.toBeNull();
     });
 
     it('shows 等你 above 工作中 when a running member has an open question', () => {

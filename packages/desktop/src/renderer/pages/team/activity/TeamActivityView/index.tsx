@@ -102,6 +102,7 @@ const TeamActivityView: React.FC<Props> = ({ team, projectId, violations, onFocu
         color: colorOf(a.slot_id),
         isFallback: false,
         backend: a.assistant_backend,
+        assistantId: a.assistant_id,
         icon: a.icon,
         conversationId: a.conversation_id,
       }));

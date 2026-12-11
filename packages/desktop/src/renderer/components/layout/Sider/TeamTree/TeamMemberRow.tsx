@@ -8,11 +8,14 @@ import React from 'react';
 import classNames from 'classnames';
 import { useTranslation } from 'react-i18next';
 import type { ITeamSlotWork, TeamAssistant } from '@/common/types/team/teamTypes';
-import { getMemberInitial, resolveMemberState } from './memberState';
+import MemberAvatar from '@renderer/pages/team/identity/MemberAvatar';
+import { resolveAssistantAvatar } from '@renderer/utils/model/assistantAvatar';
+import { resolveMemberState } from './memberState';
 
 type TeamMemberRowProps = {
   teamId: string;
   assistant: TeamAssistant;
+  color?: string;
   slotWork: ITeamSlotWork | undefined;
   hasOpenQuestion?: boolean;
   nowMs: number;
@@ -24,6 +27,7 @@ type TeamMemberRowProps = {
 const TeamMemberRow: React.FC<TeamMemberRowProps> = ({
   teamId,
   assistant,
+  color,
   slotWork,
   hasOpenQuestion = false,
   nowMs,
@@ -32,6 +36,7 @@ const TeamMemberRow: React.FC<TeamMemberRowProps> = ({
 }) => {
   const { t } = useTranslation();
   const state = resolveMemberState(assistant, slotWork, nowMs, hasOpenQuestion);
+  const iconAvatar = assistant.icon ? resolveAssistantAvatar(assistant.icon) : undefined;
 
   let stateLabel: string | null = null;
   let stateClassName = '';
@@ -71,22 +76,19 @@ const TeamMemberRow: React.FC<TeamMemberRowProps> = ({
         }
       }}
     >
-      <span
-        aria-hidden='true'
-        data-testid={`team-member-initial-${teamId}-${assistant.slot_id}`}
-        className={classNames(
-          'size-16px box-border rd-full border border-solid border-[var(--border-base)] text-t-secondary text-10px font-500 leading-none flex items-center justify-center shrink-0',
-          isSelected ? 'bg-1' : 'bg-fill-3'
-        )}
-      >
-        {getMemberInitial(assistant.assistant_name)}
-      </span>
+      <MemberAvatar
+        name={assistant.assistant_name}
+        assistantId={assistant.assistant_id}
+        color={color}
+        size={16}
+        imageSrc={iconAvatar?.kind === 'image' ? iconAvatar.value : undefined}
+        emoji={iconAvatar?.kind === 'emoji' ? iconAvatar.value : undefined}
+        ariaHidden
+        testId={`team-member-initial-${teamId}-${assistant.slot_id}`}
+      />
       <span
         title={assistant.assistant_name}
-        className={classNames(
-          'flex-1 min-w-0 truncate text-12px leading-none',
-          isSelected ? 'text-t-primary font-500' : 'text-t-secondary'
-        )}
+        className='flex-1 min-w-0 truncate text-12px font-500 text-t-primary leading-none'
       >
         {assistant.assistant_name}
       </span>

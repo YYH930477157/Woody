@@ -3,6 +3,7 @@ import { DndContext, PointerSensor, closestCenter, useSensor, useSensors, type D
 import { SortableContext, horizontalListSortingStrategy, useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { CloseSmall, Drag, Edit, Plus, Shield } from '@renderer/components/icons';
+import classNames from 'classnames';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TeammateStatus } from '@/common/types/team/teamTypes';
@@ -19,14 +20,15 @@ type TeamTabViewProps = {
   slot_id: string;
   assistant_name: string;
   assistant_backend: string;
+  assistant_id?: string;
   icon?: string;
   conversation_id?: string;
   isActive: boolean;
   status: TeammateStatus;
   isLeader: boolean;
-  /** warmup 失败：头像加红环 + 感叹角标提示。 */
+  /** Warm-up failed: grayscale avatar with error corner mark. */
   warmupFailed?: boolean;
-  /** 成员身份色 CSS 值（胶囊底色 / 选中描边）。 */
+  /** Member identity color CSS value (applied to the avatar). */
   color: string;
   /** Number of pending permission confirmations for this agent */
   pendingCount?: number;
@@ -44,6 +46,7 @@ const TeamTabView: React.FC<TeamTabViewProps> = ({
   slot_id,
   assistant_name,
   assistant_backend,
+  assistant_id,
   icon,
   conversation_id,
   isActive,
@@ -110,12 +113,10 @@ const TeamTabView: React.FC<TeamTabViewProps> = ({
     [assistant_name]
   );
 
-  // 胶囊底色恒定浅灰（hover / 选中都不改底色，避免压低彩色名字可读性）；
-  // 选中态用一圈成员自己的身份色边框表示（与彩色名字呼应，明显但不脏）。身份色只落在名字与边框上。
-  // 拖拽走 dnd-kit sortable：hover 时手柄内联出现在头像前（同改名/移除按钮的「hover 增宽」语言，
-  // 不遮头像和状态点），拖动时兄弟胶囊实时让位（transform 平移），松手原位落地。
-  // dragActive 期间冻结其他胶囊的 hover 增宽（拖动经过时布局不能跳）；正被拖动的胶囊则保持
-  // 手柄和按钮可见，宽度全程恒定。
+  // Selected chip uses a neutral active fill with no border ring; inactive chips are
+  // transparent with a neutral hover fill. Member color stays on the avatar alone.
+  // Dragging runs via dnd-kit sortable: hover reveals the handle inline before the avatar
+  // and freezes on non-dragged chips while dragActive is true to avoid reflow jitter.
   const showDragHandle = !isLeader && !editing && ((hovered && !dragActive) || isDragging);
   const showHoverActions = !editing && ((hovered && !dragActive) || isDragging);
   const canMakeLead = !isLeader && Boolean(onMakeLead);
@@ -134,10 +135,11 @@ const TeamTabView: React.FC<TeamTabViewProps> = ({
       data-testid={`team-tab-${slot_id}`}
       data-team-tab-role={isLeader ? 'leader' : 'teammate'}
       data-active={isActive ? 'true' : 'false'}
-      className='relative flex items-center gap-6px ps-6px pe-10px h-34px max-w-220px cursor-pointer rounded-999px border border-solid transition-colors duration-150 shrink-0 bg-[color:var(--bg-2)]'
+      className={classNames(
+        'relative flex items-center gap-6px ps-6px pe-10px h-34px max-w-220px cursor-pointer rounded-8px transition-colors duration-150 shrink-0',
+        isActive ? 'bg-active' : 'bg-transparent hover:bg-fill-2'
+      )}
       style={{
-        ['--mc' as string]: color,
-        borderColor: isActive ? color : 'transparent',
         transform: CSS.Transform.toString(transform),
         transition,
         opacity: isDragging ? 0.72 : undefined,
@@ -206,14 +208,15 @@ const TeamTabView: React.FC<TeamTabViewProps> = ({
           <TeamAgentIdentity
             assistant_name={assistant_name}
             assistant_backend={assistant_backend}
+            assistant_id={assistant_id}
             icon={icon}
             conversation_id={conversation_id}
+            color={color}
+            avatarSize={22}
+            avatarGrayscale={warmupFailed}
             isLeader={isLeader}
             className='min-w-0 flex-1 !gap-6px'
-            logoClassName={`w-22px h-22px object-cover rounded-full ${warmupFailed ? 'grayscale' : ''}`}
-            avatarClassName={`w-22px h-22px rounded-full flex items-center justify-center text-12px leading-none bg-fill-2 shrink-0 ${warmupFailed ? 'grayscale' : ''}`}
-            nameClassName='text-13px font-600 whitespace-nowrap overflow-hidden text-ellipsis select-none'
-            nameStyle={{ color }}
+            nameClassName='text-13px font-500 text-t-primary whitespace-nowrap overflow-hidden text-ellipsis select-none'
             nameTestId={`team-tab-name-${slot_id}`}
             avatarOverlay={
               warmupFailed ? (
@@ -413,6 +416,7 @@ const TeamTabs: React.FC<TeamTabsProps> = ({
                     slot_id={assistant.slot_id}
                     assistant_name={assistant.assistant_name}
                     assistant_backend={assistant.assistant_backend}
+                    assistant_id={assistant.assistant_id}
                     icon={assistant.icon}
                     conversation_id={assistant.conversation_id}
                     isActive={assistant.slot_id === activeSlotId}

@@ -10,6 +10,7 @@ import { EditOne, FolderClose, MoreOne, Pushpin, Right } from '@renderer/compone
 import classNames from 'classnames';
 import { useTranslation } from 'react-i18next';
 import type { ITeamSlotWork, TTeam } from '@/common/types/team/teamTypes';
+import { useTeamMemberColors } from '@renderer/pages/team/identity/useTeamMemberColors';
 import { sortMembersLeaderFirst } from './memberState';
 import TeamMemberRow from './TeamMemberRow';
 import styles from './TeamTree.module.css';
@@ -59,6 +60,7 @@ const TeamTreeItem: React.FC<TeamTreeItemProps> = ({
   const [menuVisible, setMenuVisible] = useState(false);
 
   const sortedMembers = useMemo(() => sortMembersLeaderFirst(team.assistants), [team.assistants]);
+  const { colorOf } = useTeamMemberColors(team.id, team.assistants);
 
   return (
     <div
@@ -198,6 +200,7 @@ const TeamTreeItem: React.FC<TeamTreeItemProps> = ({
               key={member.slot_id}
               teamId={team.id}
               assistant={member}
+              color={colorOf(member.slot_id)}
               slotWork={slotWorkMap.get(member.slot_id)}
               hasOpenQuestion={questionSlotIds.has(member.slot_id)}
               nowMs={nowMs}

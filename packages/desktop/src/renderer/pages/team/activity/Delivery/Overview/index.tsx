@@ -172,6 +172,7 @@ const TeamOverview: React.FC<Props> = ({ team, projectId, slotWorkBySlot, rework
             <OverviewColumns
               key={team.id}
               cards={cards}
+              assistants={assistants}
               selectedKey={selected?.item.key}
               reworkLimit={reworkLimit}
               nameOf={nameOf}

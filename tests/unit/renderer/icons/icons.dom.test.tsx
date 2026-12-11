@@ -33,6 +33,7 @@ const EXPECTED_ICON_NAMES = [
   'CalendarThirty',
   'Cat',
   'Caution',
+  'ChartSpline',
   'Check',
   'CheckCorrect',
   'CheckOne',
@@ -140,6 +141,8 @@ const EXPECTED_ICON_NAMES = [
   'SettingOne',
   'SettingTwo',
   'Shield',
+  'ShieldCheck',
+  'SlidersVertical',
   'SortTwo',
   'Speed',
   'Square',
@@ -283,10 +286,10 @@ describe('createIcon', () => {
 });
 
 describe('@renderer/components/icons exports', () => {
-  it('exports the exact 153 icon names', () => {
+  it('exports the exact 156 icon names', () => {
     const exportedNames = Object.keys(Icons).toSorted();
     expect(exportedNames).toEqual([...EXPECTED_ICON_NAMES].toSorted());
-    expect(exportedNames).toHaveLength(153);
+    expect(exportedNames).toHaveLength(156);
   });
 
   it('keeps Crown visibly distinct between filled and outline while keeping non-fillable icons outline', () => {

@@ -106,9 +106,7 @@ const DeliveryCard: React.FC<Props> = ({ item, onFocusMember, onOpenQuestion, on
                       className='inline-block w-7px h-7px rounded-full shrink-0'
                       style={{ backgroundColor: owner.color }}
                     />
-                    <span className='truncate max-w-120px text-12px text-[color:var(--color-text-1)]'>
-                      {owner.name}
-                    </span>
+                    <span className='truncate max-w-120px text-12px font-500 text-t-primary'>{owner.name}</span>
                     {owner.taskCount > 0 && (
                       <span className='text-11px text-[color:var(--color-text-3)] shrink-0'>
                         {owner.completedCount}/{owner.taskCount}
