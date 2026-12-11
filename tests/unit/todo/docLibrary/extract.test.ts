@@ -147,7 +147,7 @@ describe('Word documents', () => {
     expect(formatCounter(0, 'upperLetter')).toBe('0');
   });
 
-  it('skips mc:Fallback duplicates in text boxes and ignores blank numbered paragraphs', () => {
+  it('skips mc:Fallback duplicates in text boxes and counts blank numbered paragraphs like Word', () => {
     const numbering = `
       <w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
         <w:abstractNum w:abstractNumId="0">
@@ -186,7 +186,7 @@ describe('Word documents', () => {
     const blocks = docxBlocks(doc, undefined, numbering);
     expect(blocks).toEqual([
       { kind: 'heading', level: 1, text: '0 前言' },
-      { kind: 'heading', level: 1, text: '1 范围' },
+      { kind: 'heading', level: 1, text: '2 范围' },
       { kind: 'para', text: '框内说明' },
     ]);
   });

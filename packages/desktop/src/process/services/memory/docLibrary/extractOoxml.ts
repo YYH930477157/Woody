@@ -334,11 +334,12 @@ export function docxBlocks(documentXml: string, stylesXml?: string, numberingXml
   };
 
   const paragraph = (p: Element) => {
-    const text = textOf(p).trim();
-    if (!text) return;
     const pPr = wFirst(p, 'pPr');
     const style = wAttr(wFirst(pPr, 'pStyle'), 'val');
+    // Word numbers empty list paragraphs too, so they advance the counter before being dropped.
     const label = numberOf(pPr, style);
+    const text = textOf(p).trim();
+    if (!text) return;
     const level = headingLevel(pPr, style);
     const shown = label ? (label === '-' ? `- ${text}` : `${label} ${text}`) : text;
     if (level !== null && text.length <= 200) blocks.push({ kind: 'heading', level, text: shown });

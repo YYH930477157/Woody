@@ -140,6 +140,19 @@ type Cache = { key: string; index: PassageIndex; refs: { doc: DocRecord; chunk: 
 const statusAfterRead = (embedding: EmbeddingEndpoint | null): DocRecord['status'] =>
   embedding ? 'embedding' : 'ready';
 
+/**
+ * Drops every stored vector so all documents are embedded again: vectors of another model, or of
+ * another size, cannot be compared with new ones. The caller writes the library afterwards.
+ */
+async function restartVectors(root: string, library: LibraryFile): Promise<void> {
+  for (const doc of library.docs) {
+    await clearVectors(root, doc.id);
+    doc.embedded = 0;
+    if (doc.status === 'ready' && doc.chunks > 0) doc.status = 'embedding';
+  }
+  library.dims = null;
+}
+
 export function createDocLibraryService(deps: DocLibraryDeps) {
   const extract = deps.extract ?? defaultExtract;
   const embed = deps.embed ?? embedTexts;
@@ -344,14 +357,8 @@ export function createDocLibraryService(deps: DocLibraryDeps) {
           }
         }
       } else if (library.model !== endpoint.model) {
-        // Vectors from another model cannot be compared with this one's.
-        for (const doc of library.docs) {
-          await clearVectors(root, doc.id);
-          doc.embedded = 0;
-          if (doc.status === 'ready' && doc.chunks > 0) doc.status = 'embedding';
-        }
+        await restartVectors(root, library);
         library.model = endpoint.model;
-        library.dims = null;
         dirty = true;
       } else {
         for (const doc of library.docs) {
@@ -366,6 +373,7 @@ export function createDocLibraryService(deps: DocLibraryDeps) {
     });
     if (!endpoint) return;
     let library = prepared;
+    let dimsReset = false;
     for (;;) {
       if (!current()) return;
       // A document whose source is gone stays searchable, so it gets vectors too.
@@ -396,6 +404,8 @@ export function createDocLibraryService(deps: DocLibraryDeps) {
       const chunks = await readChunks(root, doc.id);
       const texts = chunks.slice(startEmbedded).map((chunk) => passageText(doc.title, chunk));
       const signal = { cancelled: false };
+      // Where this job's next vectors belong; anyone else moving it (a reset) makes them unwanted.
+      let position = startEmbedded;
       try {
         await embed(endpoint, texts, {
           kind: 'passage',
@@ -404,8 +414,14 @@ export function createDocLibraryService(deps: DocLibraryDeps) {
             serial(root, async () => {
               const latest = await readLibrary(root);
               const record = latest.docs.find((entry) => entry.id === doc.id);
-              // Read again or removed meanwhile, or another model chosen: these vectors are not wanted.
-              if (!current() || !record || record.updated_at !== doc.updated_at || latest.model !== endpoint.model) {
+              // Read again, removed or reset meanwhile, or another model chosen: these vectors are not wanted.
+              if (
+                !current() ||
+                !record ||
+                record.updated_at !== doc.updated_at ||
+                latest.model !== endpoint.model ||
+                record.embedded !== position
+              ) {
                 signal.cancelled = true;
                 return;
               }
@@ -414,15 +430,25 @@ export function createDocLibraryService(deps: DocLibraryDeps) {
                 throw new EmbeddingError('the embedding service returned inconsistent vector dimensions', 'format');
               }
               if (latest.dims !== null && latest.dims !== dims) {
-                throw new EmbeddingError(
-                  `vector dimensions changed from ${latest.dims} to ${dims} for ${endpoint.model}`,
-                  'format'
-                );
+                // A size that changes again within one run means the service itself is inconsistent.
+                if (dimsReset) {
+                  throw new EmbeddingError(
+                    `vector dimensions changed from ${latest.dims} to ${dims} for ${endpoint.model}`,
+                    'format'
+                  );
+                }
+                // Same model name, another size (a different service behind it): start every document again.
+                dimsReset = true;
+                await restartVectors(root, latest);
+                await writeLibrary(root, latest);
+                signal.cancelled = true;
+                return;
               }
               const offsetBytes = record.embedded * dims * 4;
               await appendVectors(root, doc.id, vectors, offsetBytes);
               embedErrors.delete(root);
               record.embedded = Math.min(record.chunks, record.embedded + vectors.length);
+              position = record.embedded;
               if (record.embedded >= record.chunks && record.status === 'embedding') record.status = 'ready';
               latest.dims = dims;
               await writeLibrary(root, latest);
@@ -598,12 +624,23 @@ export function createDocLibraryService(deps: DocLibraryDeps) {
           delays: [],
           timeoutMs: SEARCH_EMBED_TIMEOUT_MS,
         });
-        if (vector?.length) {
+        const lacking = library.docs.filter((doc) => doc.chunks > 0 && doc.embedded < doc.chunks);
+        if (vector?.length && library.dims !== null && vector.length !== library.dims) {
+          // The service behind this model name now answers in another size: compute the passages again.
+          await serial(root, async () => {
+            const latest = await readLibrary(root);
+            if (latest.model !== endpoint.model || latest.dims === null || latest.dims === vector.length) return;
+            await restartVectors(root, latest);
+            await writeLibrary(root, latest);
+          });
+          kick(root, true);
+          reason = 'pending';
+          note = 'the passage vectors are being computed again for a new vector size, so only keywords were matched';
+        } else if (vector?.length) {
           rankings.push(vectorRank(index, vector));
           mode = 'hybrid';
         }
-        const lacking = library.docs.filter((doc) => doc.chunks > 0 && doc.embedded < doc.chunks);
-        if (lacking.length > 0) {
+        if (reason !== 'pending' && lacking.length > 0) {
           reason = 'partial';
           note = `vectors are still being computed for: ${lacking.map((doc) => doc.title).join(', ')}`;
         }

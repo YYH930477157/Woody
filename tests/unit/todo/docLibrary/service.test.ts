@@ -46,6 +46,21 @@ const fakeEmbed: typeof embedTexts = async (_endpoint, texts, options) => {
   return vectors;
 };
 
+/** The fake model answering in a given vector size, as another service behind the same name would. */
+const embedWithSize =
+  (size: () => number): typeof embedTexts =>
+  async (_endpoint, texts, options) => {
+    const vectors: Float32Array[] = [];
+    for (let start = 0; start < texts.length; start += 2) {
+      if (options.signal?.cancelled) break;
+      const dims = size();
+      const batch = texts.slice(start, start + 2).map((text) => fakeVector(text).slice(0, dims));
+      vectors.push(...batch);
+      await options.onBatch?.(batch, vectors.length);
+    }
+    return vectors;
+  };
+
 const MODEL: EmbeddingEndpoint = { base_url: 'http://embed.local/v1', api_key: 'k', model: 'qwen3-embedding-8b' };
 
 let workspace: string;
@@ -220,6 +235,49 @@ describe('keeping documents current', () => {
     await library.idle(workspace);
     const state = await library.state(workspace);
     expect([state.model, state.docs[0].embedded]).toEqual(['text-embedding-3-small', 3]);
+  });
+
+  it('computes every vector again when the same model name answers in another size', async () => {
+    const first = service();
+    await first.add(workspace, [await writeDoc('规格书.docx', SPEC)], 'user');
+    await first.idle(workspace);
+    // Another service behind the same model name: 4 values per vector instead of 8.
+    const switched = service({ embed: embedWithSize(() => 4) });
+    await switched.add(workspace, [await writeDoc('事件.docx', '# 1 掉电\n掉电事件记录发生时刻。')], 'user');
+    await switched.idle(workspace);
+    const state = await switched.state(workspace);
+    expect(state.embed_error).toBeNull();
+    expect(state.dims).toBe(4);
+    expect(state.docs).toHaveLength(2);
+    expect(state.docs.every((doc) => doc.status === 'ready' && doc.embedded === doc.chunks)).toBe(true);
+    for (const doc of state.docs) {
+      const stat = await fs.promises.stat(path.join(state.root, 'vectors', `${doc.id}.f32`));
+      expect(stat.size).toBe(doc.chunks * 4 * 4);
+    }
+  });
+
+  it('starts the vectors again when a search gets a query vector of another size', async () => {
+    const first = service();
+    await first.add(workspace, [await writeDoc('规格书.docx', SPEC)], 'user');
+    await first.idle(workspace);
+    const switched = service({ embed: embedWithSize(() => 4) });
+    const during = await switched.search(workspace, '月冻结保存多久');
+    expect([during.mode, during.reason]).toEqual(['keyword', 'pending']);
+    await switched.idle(workspace);
+    const state = await switched.state(workspace);
+    expect([state.dims, state.docs[0].embedded]).toEqual([4, 3]);
+    const after = await switched.search(workspace, '月冻结保存多久');
+    expect(after.mode).toBe('hybrid');
+  });
+
+  it('stops with the reason when the vector size keeps changing within one run', async () => {
+    let calls = 0;
+    const library = service({ embed: embedWithSize(() => (calls++ % 2 === 0 ? 8 : 4)) });
+    await library.add(workspace, [await writeDoc('规格书.docx', SPEC)], 'user');
+    await library.idle(workspace);
+    const state = await library.state(workspace);
+    expect(state.embed_error).toContain('vector dimensions changed');
+    expect(state.docs[0].status).toBe('embedding');
   });
 
   it('starts embedding on state() when a model is configured for an existing keyword-only library', async () => {
