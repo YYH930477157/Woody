@@ -54,7 +54,7 @@ vi.mock('@/renderer/pages/team/components/memberPicker/TeamAddMemberPopover', ()
   default: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
 
-import TeamTabs from '@/renderer/pages/team/components/TeamTabs';
+import TeamTabs, { isTeamMemberOpsDisabled } from '@/renderer/pages/team/components/TeamTabs';
 import TeamLeadSettingsControl from '@/renderer/pages/team/components/TeamTabs/TeamLeadSettingsControl';
 import { TeamTabsProvider } from '@/renderer/pages/team/hooks/TeamTabsContext';
 
@@ -390,5 +390,27 @@ describe('TeamTabs', () => {
 
     expect(screen.getByTestId('team-tab-governance-lead-slot')).toHaveAttribute('data-level', 'warning');
     expect(screen.getByTestId('team-tab-governance-worker-slot')).toHaveAttribute('data-level', 'tripped');
+  });
+
+  it('renders TeamLeadSettingsControl as an icon button with tooltip and honors disabled state', async () => {
+    const onSetLead = vi.fn().mockResolvedValue(undefined);
+    const { rerender } = render(<TeamLeadSettingsControl assistants={assistants} onSetLead={onSetLead} />);
+
+    const trigger = screen.getByTestId('team-lead-settings-entry');
+    expect(trigger).toHaveTextContent('');
+    expect(trigger).toHaveAttribute('aria-label', 'Change team lead');
+
+    fireEvent.mouseEnter(trigger);
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Change team lead');
+
+    rerender(<TeamLeadSettingsControl assistants={assistants} disabled onSetLead={onSetLead} />);
+    expect(screen.getByTestId('team-lead-settings-entry')).toBeDisabled();
+    fireEvent.click(screen.getByTestId('team-lead-settings-entry'));
+    expect(screen.queryByRole('menuitem', { name: 'Make Worker the team lead' })).not.toBeInTheDocument();
+  });
+
+  it('computes memberOpsDisabled as true only while warming up', () => {
+    expect(isTeamMemberOpsDisabled(true)).toBe(true);
+    expect(isTeamMemberOpsDisabled(false)).toBe(false);
   });
 });

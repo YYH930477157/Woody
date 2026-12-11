@@ -5,7 +5,7 @@
  */
 
 import React, { useEffect, useState } from 'react';
-import { Badge, Button, InputNumber, Message, Modal, Switch, Tag } from '@arco-design/web-react';
+import { Badge, Button, InputNumber, Message, Modal, Switch, Tag, Tooltip } from '@arco-design/web-react';
 import { Shield } from '@icon-park/react';
 import { useTranslation } from 'react-i18next';
 import type { TeamGuardrails, TeamMemberWritePolicy } from '@/common/types/team/governance';
@@ -64,19 +64,19 @@ const TeamGovernanceControl: React.FC<Props> = ({
 
   return (
     <>
-      <Badge count={alertCount} dot={alertCount > 0} offset={[-2, 4]}>
-        <Button
-          type='text'
-          size='small'
-          disabled={disabled}
-          icon={<Shield theme='outline' size='14' fill='currentColor' />}
-          aria-label={t('team.governance.headerAction')}
-          data-testid='team-governance-entry'
-          onClick={() => onVisibleChange(true)}
-        >
-          {t('team.governance.headerAction')}
-        </Button>
-      </Badge>
+      <Tooltip content={t('team.governance.headerAction')} mini>
+        <Badge count={alertCount} dot={alertCount > 0} offset={[-2, 4]}>
+          <Button
+            type='text'
+            size='small'
+            disabled={disabled}
+            icon={<Shield theme='outline' size='16' fill='currentColor' />}
+            aria-label={t('team.governance.headerAction')}
+            data-testid='team-governance-entry'
+            onClick={() => onVisibleChange(true)}
+          />
+        </Badge>
+      </Tooltip>
 
       <Modal
         visible={visible}

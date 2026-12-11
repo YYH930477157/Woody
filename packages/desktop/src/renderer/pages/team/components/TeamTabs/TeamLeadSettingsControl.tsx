@@ -1,4 +1,5 @@
-import { Button, Dropdown, Menu } from '@arco-design/web-react';
+import { Button, Dropdown, Menu, Tooltip } from '@arco-design/web-react';
+import { Switch } from '@icon-park/react';
 import React, { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TeamAssistant } from '@/common/types/team/teamTypes';
@@ -49,18 +50,21 @@ const TeamLeadSettingsControl: React.FC<Props> = ({ assistants, disabled = false
 
   if (!currentLead || teammates.length === 0) return null;
 
+  const actionLabel = t('team.leadTransfer.settingsAction', { defaultValue: 'Change team lead' });
+
   return (
     <>
       <Dropdown trigger='click' droplist={menu} position='br' disabled={disabled}>
-        <Button
-          type='text'
-          size='small'
-          disabled={disabled}
-          aria-label={t('team.leadTransfer.settingsAction', { defaultValue: 'Change team lead' })}
-          data-testid='team-lead-settings-entry'
-        >
-          {t('team.leadTransfer.settingsAction', { defaultValue: 'Change team lead' })}
-        </Button>
+        <Tooltip content={actionLabel} mini>
+          <Button
+            type='text'
+            size='small'
+            disabled={disabled}
+            icon={<Switch theme='outline' size='16' fill='currentColor' />}
+            aria-label={actionLabel}
+            data-testid='team-lead-settings-entry'
+          />
+        </Tooltip>
       </Dropdown>
       {pendingLeadTransfer && (
         <TeamLeadTransferConfirmation

@@ -739,4 +739,67 @@ describe('Governance UI components', () => {
     await userEvent.click(screen.getByTestId('governance-dismiss-watchdog'));
     expect(dismissWatchdogAlert).toHaveBeenCalledTimes(2);
   });
+
+  it('renders TeamGovernanceControl as an icon button with tooltip, badge dot, and disabled state', async () => {
+    const user = userEvent.setup();
+    const onVisibleChange = vi.fn();
+    const team = makeTeam();
+    const governance = {
+      guardrails: team.guardrails!,
+      policyBySlot: new Map(),
+      violations: [
+        {
+          id: 'v-dot',
+          team_id: team.id,
+          slot_id: 'slot-alarm',
+          path: 'src/display.c',
+          tool: 'edit_file',
+          reason: 'out_of_scope' as const,
+          created_at: Date.now(),
+        },
+      ],
+      guardrailAlerts: [],
+      watchdogAlerts: [],
+      alertLevelBySlot: new Map(),
+      totalSessionTokens: 0,
+      updateGuardrails: vi.fn(async () => undefined),
+      grantWriteAccess: vi.fn(async () => true),
+      pauseSlot: vi.fn(async () => true),
+      dismissViolation: vi.fn(),
+      dismissGuardrailAlert: vi.fn(),
+      dismissWatchdogAlert: vi.fn(),
+    };
+
+    const { container, rerender } = render(
+      <TeamGovernanceControl
+        assistants={team.assistants}
+        colorOf={() => '#5c9ea4'}
+        slotWorkBySlot={{}}
+        governance={governance}
+        visible={false}
+        onVisibleChange={onVisibleChange}
+      />
+    );
+
+    const entry = screen.getByTestId('team-governance-entry');
+    expect(entry).toHaveTextContent('');
+    expect(entry).toHaveAttribute('aria-label', 'team.governance.headerAction');
+    expect(container.querySelector('.arco-badge-dot')).not.toBeNull();
+
+    await user.hover(entry);
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('team.governance.headerAction');
+
+    rerender(
+      <TeamGovernanceControl
+        assistants={team.assistants}
+        colorOf={() => '#5c9ea4'}
+        slotWorkBySlot={{}}
+        governance={governance}
+        visible={false}
+        onVisibleChange={onVisibleChange}
+        disabled
+      />
+    );
+    expect(screen.getByTestId('team-governance-entry')).toBeDisabled();
+  });
 });

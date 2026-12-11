@@ -65,6 +65,12 @@ const ChatLayout: React.FC<{
   onRenameTitle?: (new_name: string) => Promise<boolean>;
   /** Optional override for the leading icon shown before the title (e.g. team Peoples icon) */
   headerLeading?: React.ReactNode;
+  /**
+   * Optional external desktop container (e.g. the workbench header row) where desktop
+   * header actions are portaled. When passed — even while `null` on initial render —
+   * ChatLayout suppresses its own desktop header so there is no duplicate header row.
+   */
+  headerActionsTarget?: HTMLElement | null;
 }> = (props) => {
   const { conversation_id, workspacePath, isTemporaryWorkspace } = props;
   const { backend, presetAssistant, agent_name, workspaceEnabled = true, workspacePreferenceKey } = props;
@@ -238,11 +244,23 @@ const ChatLayout: React.FC<{
     </ArcoLayout.Header>
   );
 
+  const externalHeaderActions = (
+    <div className='flex items-center gap-4px flex-nowrap shrink-0'>
+      <TerminalButton conversationId={conversation_id} cwd={workspacePath} />
+      <CmakeButton cwd={workspacePath} />
+      {props.headerExtra}
+    </div>
+  );
+
+  const usesExternalHeaderActions = props.headerActionsTarget !== undefined;
+
   const headerBlock = (
     <>
       {layout?.isMobile
         ? mobileActionsSlot && props.headerExtra && createPortal(props.headerExtra, mobileActionsSlot)
-        : desktopHeader}
+        : usesExternalHeaderActions
+          ? props.headerActionsTarget && createPortal(externalHeaderActions, props.headerActionsTarget)
+          : desktopHeader}
       {props.tabsSlot}
     </>
   );

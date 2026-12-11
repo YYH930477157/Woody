@@ -8,6 +8,7 @@ import WorkbenchPage from '@/renderer/pages/team/Workbench/WorkbenchPage';
 
 const fixtures = vi.hoisted(() => ({
   refreshTodos: vi.fn(),
+  lastHeaderActionsTarget: undefined as HTMLElement | null | undefined,
 }));
 
 const sampleTeam: TTeam = {
@@ -120,13 +121,24 @@ vi.mock('@renderer/pages/team/Workbench/useWorkbenchData', () => ({
 }));
 
 vi.mock('@renderer/pages/team/TeamPage', () => ({
-  default: ({ focus }: { team: TTeam; focus?: TeamFocusRequest | null }) => (
-    <div
-      data-testid='mock-team-page'
-      data-focus-slot={focus?.slot_id ?? ''}
-      data-focus-nonce={focus ? String(focus.nonce) : ''}
-    />
-  ),
+  default: ({
+    focus,
+    headerActionsTarget,
+  }: {
+    team: TTeam;
+    focus?: TeamFocusRequest | null;
+    headerActionsTarget?: HTMLElement | null;
+  }) => {
+    fixtures.lastHeaderActionsTarget = headerActionsTarget;
+    return (
+      <div
+        data-testid='mock-team-page'
+        data-focus-slot={focus?.slot_id ?? ''}
+        data-focus-nonce={focus ? String(focus.nonce) : ''}
+        data-has-header-target={headerActionsTarget ? 'true' : 'false'}
+      />
+    );
+  },
 }));
 
 vi.mock('@renderer/pages/todo', () => ({
@@ -180,6 +192,7 @@ const NavHarness: React.FC<{ team: TTeam }> = ({ team }) => {
 describe('WorkbenchPage member link handling', () => {
   beforeEach(() => {
     localStorage.clear();
+    fixtures.lastHeaderActionsTarget = undefined;
   });
 
   afterEach(() => {
@@ -268,5 +281,23 @@ describe('WorkbenchPage member link handling', () => {
     fireEvent.click(screen.getByTestId('go-todo-9'));
     expect(screen.getByTestId('workbench-tabs')).toHaveAttribute('data-active-tab', 'todos');
     expect(screen.getByTestId('mock-todo-page')).toHaveAttribute('data-selected-todo', 'todo-9');
+  });
+
+  it('passes the header actions container to TeamPage only while the team tab is active', () => {
+    render(
+      <MemoryRouter initialEntries={['/team/team-1?tab=team']}>
+        <WorkbenchPage team={sampleTeam} />
+      </MemoryRouter>
+    );
+
+    const actionsContainer = screen.getByTestId('workbench-team-header-actions');
+    expect(screen.getByTestId('workbench-team-header-divider')).toBeInTheDocument();
+    expect(fixtures.lastHeaderActionsTarget).toBe(actionsContainer);
+
+    fireEvent.click(screen.getByTestId('workbench-tab-todos'));
+
+    expect(screen.queryByTestId('workbench-team-header-actions')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('workbench-team-header-divider')).not.toBeInTheDocument();
+    expect(fixtures.lastHeaderActionsTarget).toBeNull();
   });
 });

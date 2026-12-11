@@ -1,5 +1,5 @@
 import { Button, Dropdown, Menu, Message, Modal, Spin, Tooltip } from '@arco-design/web-react';
-import { FullScreen, MoreOne, OffScreen, Peoples } from '@icon-park/react';
+import { AddUser, FullScreen, MoreOne, OffScreen, Peoples } from '@icon-park/react';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import useSWR, { useSWRConfig } from 'swr';
@@ -23,8 +23,9 @@ import AionrsModelSelector from '@/renderer/pages/conversation/platforms/aionrs/
 import { useAionrsModelSelection } from '@/renderer/pages/conversation/platforms/aionrs/useAionrsModelSelection';
 import { CronJobManager } from '@/renderer/pages/cron';
 import { resolveCronJobId } from '@/renderer/pages/cron/cronUtils';
-import TeamTabs from './components/TeamTabs';
+import TeamTabs, { isTeamMemberOpsDisabled } from './components/TeamTabs';
 import TeamLeadSettingsControl from './components/TeamTabs/TeamLeadSettingsControl';
+import TeamAddMemberPopover from './components/memberPicker/TeamAddMemberPopover';
 import { TeamGovernanceBanner, TeamGovernanceControl, useTeamGovernance } from './WorkflowPresets/Governance';
 import { executeLeadTransferWithBusyRecovery, type LeadTransferBusyMember } from './utils/confirmLeadTransfer';
 import TeamChatView from './components/TeamChatView';
@@ -60,6 +61,8 @@ export type TeamFocusRequest = { slot_id: string; nonce: number };
 type Props = {
   team: TTeam;
   focus?: TeamFocusRequest | null;
+  /** External desktop container (e.g. workbench header row) where desktop header actions are portaled. */
+  headerActionsTarget?: HTMLElement | null;
 };
 
 const NON_ACP_BACKENDS = new Set(['aionrs', 'openclaw-gateway', 'nanobot', 'remote']);
@@ -76,6 +79,7 @@ type TeamPageContentProps = {
   warmupRuntimeStatus: Map<string, TeamWarmupMemberState>;
   onRetryWarmup: () => void;
   focus?: TeamFocusRequest | null;
+  headerActionsTarget?: HTMLElement | null;
 };
 
 const configErrorMessageKey = (error: unknown) => {
@@ -597,6 +601,7 @@ const TeamPageContent: React.FC<TeamPageContentProps> = ({
   warmupRuntimeStatus,
   onRetryWarmup,
   focus,
+  headerActionsTarget,
 }) => {
   const { t } = useTranslation();
   useActiveLease({ type: 'team', id: team.id });
@@ -606,6 +611,7 @@ const TeamPageContent: React.FC<TeamPageContentProps> = ({
     switchTab,
     colorOf,
     colorOfConversation,
+    addAssistant,
     setLeadAssistant,
     membershipMutationBusy,
   } = useTeamTabs();
@@ -793,9 +799,14 @@ const TeamPageContent: React.FC<TeamPageContentProps> = ({
   );
 
   const openBoard = useCallback(() => setViewMode('board'), [setViewMode]);
+  const isOverviewView = viewMode === 'overview';
+  const memberOpsDisabled = isTeamMemberOpsDisabled(isWarmingUp);
+  const showHeaderAddMember = isOverviewView && Boolean(addAssistant);
+  const addMemberTitle = t('team.addMember.title', { defaultValue: 'Add member' });
 
-  const tabsSlot = useMemo(
-    () => (
+  const tabsSlot = useMemo(() => {
+    if (isOverviewView) return undefined;
+    return (
       <TeamTabs
         onTabClick={handleTabClick}
         pendingCounts={slotPendingCounts}
@@ -803,9 +814,15 @@ const TeamPageContent: React.FC<TeamPageContentProps> = ({
         failedSlotIds={warmupFailedSlotIds}
         governanceAlertBySlot={governance.alertLevelBySlot}
       />
-    ),
-    [handleTabClick, slotPendingCounts, isWarmingUp, warmupFailedSlotIds, governance.alertLevelBySlot]
-  );
+    );
+  }, [
+    isOverviewView,
+    handleTabClick,
+    slotPendingCounts,
+    isWarmingUp,
+    warmupFailedSlotIds,
+    governance.alertLevelBySlot,
+  ]);
 
   return (
     <TeamPermissionProvider
@@ -834,26 +851,45 @@ const TeamPageContent: React.FC<TeamPageContentProps> = ({
                 isTemporaryWorkspace={isTeamWorkspaceTemporary}
                 workspacePreferenceKey={team.id}
                 onRenameTitle={onRenameTeam}
+                headerActionsTarget={headerActionsTarget}
                 headerExtra={
-                  assistants.length > 1 ? (
-                    <div className='flex items-center gap-8px'>
-                      <TeamGovernanceControl
-                        assistants={assistants}
-                        colorOf={colorOf}
-                        slotWorkBySlot={teamRun.state.slotWorkBySlot}
-                        governance={governance}
-                        visible={governanceOpen}
-                        onVisibleChange={setGovernanceOpen}
-                        disabled={isWarmingUp}
-                      />
-                      {setLeadAssistant && (
-                        <TeamLeadSettingsControl
-                          assistants={assistants}
-                          disabled={isWarmingUp || membershipMutationBusy}
-                          onSetLead={setLeadAssistant}
-                        />
+                  showHeaderAddMember || assistants.length > 1 ? (
+                    <div className='flex items-center gap-4px flex-nowrap shrink-0'>
+                      {showHeaderAddMember && (
+                        <TeamAddMemberPopover disabled={memberOpsDisabled}>
+                          <Tooltip content={addMemberTitle} mini>
+                            <Button
+                              type='text'
+                              size='small'
+                              disabled={memberOpsDisabled}
+                              icon={<AddUser theme='outline' size='16' fill='currentColor' />}
+                              aria-label={addMemberTitle}
+                              data-testid='team-header-add-member'
+                            />
+                          </Tooltip>
+                        </TeamAddMemberPopover>
                       )}
-                      <TeamViewToggle value={viewMode} onChange={setViewMode} />
+                      {assistants.length > 1 && (
+                        <>
+                          <TeamGovernanceControl
+                            assistants={assistants}
+                            colorOf={colorOf}
+                            slotWorkBySlot={teamRun.state.slotWorkBySlot}
+                            governance={governance}
+                            visible={governanceOpen}
+                            onVisibleChange={setGovernanceOpen}
+                            disabled={isWarmingUp}
+                          />
+                          {setLeadAssistant && (
+                            <TeamLeadSettingsControl
+                              assistants={assistants}
+                              disabled={isWarmingUp || membershipMutationBusy}
+                              onSetLead={setLeadAssistant}
+                            />
+                          )}
+                          <TeamViewToggle value={viewMode} onChange={setViewMode} />
+                        </>
+                      )}
                     </div>
                   ) : undefined
                 }
@@ -951,7 +987,7 @@ const TeamPageContent: React.FC<TeamPageContentProps> = ({
   );
 };
 
-const TeamPage: React.FC<Props> = ({ team, focus }) => {
+const TeamPage: React.FC<Props> = ({ team, focus, headerActionsTarget }) => {
   const { t } = useTranslation();
   const { phase: warmupPhase, runtimeStatus: warmupRuntimeStatus, retry: retryWarmup } = useTeamWarmup(team.id);
   const { statusMap, membershipMutationBusy, addAssistant, renameAssistant, removeAssistant, mutateTeam } =
@@ -1057,6 +1093,7 @@ const TeamPage: React.FC<Props> = ({ team, focus }) => {
         warmupRuntimeStatus={warmupRuntimeStatus}
         onRetryWarmup={retryWarmup}
         focus={focus}
+        headerActionsTarget={headerActionsTarget}
       />
     </TeamTabsProvider>
   );

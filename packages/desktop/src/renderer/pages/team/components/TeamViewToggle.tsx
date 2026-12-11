@@ -16,7 +16,7 @@ type Props = {
 };
 
 /**
- * 总览 / 成员对话 / 详细消息视图切换 —— 放在标题行右侧的分段控件。
+ * Segmented view switcher (overview / member chat / messages) in the team header actions.
  */
 const TeamViewToggle: React.FC<Props> = ({ value, onChange }) => {
   const { t } = useTranslation();
@@ -39,30 +39,25 @@ const TeamViewToggle: React.FC<Props> = ({ value, onChange }) => {
   ];
 
   return (
-    <div className='flex items-center gap-6px' data-testid='team-view-toggle'>
-      <span className='text-12px text-[color:var(--color-text-3)] whitespace-nowrap select-none'>
-        {t('team.view.label', { defaultValue: 'View' })}
-      </span>
-      <div className='flex items-center gap-2px p-2px rounded-8px bg-2'>
-        {options.map((opt) => {
-          const selected = value === opt.mode;
-          return (
-            <Tooltip key={opt.mode} content={opt.label} mini>
-              <Button
-                size='mini'
-                type={selected ? 'primary' : 'text'}
-                icon={opt.icon}
-                data-testid={`team-view-toggle-${opt.mode}`}
-                data-selected={selected ? 'true' : 'false'}
-                aria-label={opt.label}
-                aria-pressed={selected}
-                onClick={() => onChange(opt.mode)}
-                className={selected ? '' : '!text-t-secondary hover:!text-t-primary'}
-              />
-            </Tooltip>
-          );
-        })}
-      </div>
+    <div className='flex items-center gap-2px p-2px rounded-8px bg-2 shrink-0' data-testid='team-view-toggle'>
+      {options.map((opt) => {
+        const selected = value === opt.mode;
+        return (
+          <Tooltip key={opt.mode} content={opt.label} mini>
+            <Button
+              size='mini'
+              type={selected ? 'primary' : 'text'}
+              icon={opt.icon}
+              data-testid={`team-view-toggle-${opt.mode}`}
+              data-selected={selected ? 'true' : 'false'}
+              aria-label={opt.label}
+              aria-pressed={selected}
+              onClick={() => onChange(opt.mode)}
+              className={selected ? '' : '!text-t-secondary hover:!text-t-primary'}
+            />
+          </Tooltip>
+        );
+      })}
     </div>
   );
 };

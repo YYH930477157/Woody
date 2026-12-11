@@ -59,6 +59,7 @@ const WorkbenchPage: React.FC<{ team: TTeam }> = ({ team }) => {
   );
   const [todoFocus, setTodoFocus] = useState<{ id: string | null; nonce: number }>({ id: urlTodo, nonce: 0 });
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [teamHeaderActions, setTeamHeaderActions] = useState<HTMLDivElement | null>(null);
 
   const { settings } = useWorkbenchSettings();
   const { teams } = useTeamList();
@@ -121,15 +122,18 @@ const WorkbenchPage: React.FC<{ team: TTeam }> = ({ team }) => {
 
   return (
     <div className='h-full min-h-0 flex flex-col' data-testid='workbench-page'>
-      <div className='shrink-0 flex items-center gap-12px px-16px h-46px border-b border-solid border-[var(--border-base)] bg-base'>
+      <div
+        className='shrink-0 flex items-center gap-12px px-16px h-46px border-b border-solid border-[var(--border-base)] bg-base'
+        data-testid='workbench-header'
+      >
         <Workbench theme='outline' size='16' fill='currentColor' className='shrink-0 text-t-secondary' />
-        <span className='shrink-0 max-w-220px truncate text-15px font-600 text-t-primary' title={team.name}>
+        <span className='min-w-0 max-w-220px truncate text-15px font-600 text-t-primary' title={team.name}>
           {team.name}
         </span>
         <Tabs
           activeTab={tab}
           onChange={(key) => setTab(key as WorkbenchTab)}
-          className='workbench-tabs min-w-0 [&_.arco-tabs-header-nav::before]:hidden'
+          className='workbench-tabs shrink-0 [&_.arco-tabs-header-nav::before]:hidden'
           type='text'
           size='default'
         >
@@ -137,24 +141,41 @@ const WorkbenchPage: React.FC<{ team: TTeam }> = ({ team }) => {
             <Tabs.TabPane key={key} title={tabTitle(key)} />
           ))}
         </Tabs>
-        <span className='flex-1' />
-        <span className='shrink-0 hidden min-[900px]:inline-flex items-center gap-6px'>
-          {todos.counts.defects > 0 && (
-            <Tag size='small' color='red' bordered={false}>
-              {t('team.workbench.chips.defects', { count: todos.counts.defects })}
-            </Tag>
-          )}
-          {todos.counts.overdue > 0 && (
-            <Tag size='small' color='orange' bordered={false}>
-              {t('team.workbench.chips.overdue', { count: todos.counts.overdue })}
-            </Tag>
-          )}
-        </span>
+        <span className='flex-1 min-w-0' />
+        {tab === 'team' && (
+          <>
+            <div
+              ref={setTeamHeaderActions}
+              data-testid='workbench-team-header-actions'
+              className='shrink-0 flex items-center flex-nowrap'
+            />
+            <span
+              data-testid='workbench-team-header-divider'
+              className='shrink-0 w-1px h-16px bg-b-base'
+              aria-hidden='true'
+            />
+          </>
+        )}
+        {(todos.counts.defects > 0 || todos.counts.overdue > 0) && (
+          <span className='shrink-0 hidden min-[900px]:inline-flex items-center gap-6px'>
+            {todos.counts.defects > 0 && (
+              <Tag size='small' color='red' bordered={false}>
+                {t('team.workbench.chips.defects', { count: todos.counts.defects })}
+              </Tag>
+            )}
+            {todos.counts.overdue > 0 && (
+              <Tag size='small' color='orange' bordered={false}>
+                {t('team.workbench.chips.overdue', { count: todos.counts.overdue })}
+              </Tag>
+            )}
+          </span>
+        )}
         <NightDutyEntry team_id={team.id} onOpenTeam={() => setTab('team')} />
         <Tooltip content={t('team.workbench.settings.open')} mini>
           <Button
             size='small'
             type='text'
+            className='shrink-0'
             icon={<SettingTwo theme='outline' size='16' fill='currentColor' />}
             aria-label={t('team.workbench.settings.open')}
             data-testid='workbench-settings-btn'
@@ -166,7 +187,7 @@ const WorkbenchPage: React.FC<{ team: TTeam }> = ({ team }) => {
       <div className='flex-1 min-h-0 relative'>
         {teamMounted && (
           <div className={tab === 'team' ? 'h-full' : 'hidden'}>
-            <TeamPage team={team} focus={teamFocus} />
+            <TeamPage team={team} focus={teamFocus} headerActionsTarget={teamHeaderActions} />
           </div>
         )}
         {tab === 'overview' && (
