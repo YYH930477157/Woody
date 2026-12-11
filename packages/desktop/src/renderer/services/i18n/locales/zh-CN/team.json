@@ -779,6 +779,7 @@
       "addRequirements": "收录需求文件夹",
       "empty": "资料库还是空的。添加文档，或让文档专家把读过的文档收进来。",
       "noWorkspace": "这个团队没有项目文件夹，所以没有文档资料库。",
+      "loadFailed": "无法加载文档资料库。",
       "fileFilter": "Word、Excel、PDF",
       "searchPlaceholder": "试搜一个问题，比如：每天冻结哪些数据",
       "searchFailed": "检索失败",
@@ -843,6 +844,10 @@
         "test": "测试",
         "testOk": "可用，{{dims}} 维",
         "testFailed": "不可用：{{error}}",
+        "testErrors": {
+          "provider": "找不到该模型服务或未配置接口地址",
+          "format": "接口没有返回有效的向量数据"
+        },
         "saved": "向量模型已保存，正在计算向量",
         "cleared": "已不用向量模型，只按关键词检索",
         "clear": "不用向量模型"

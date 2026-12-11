@@ -631,8 +631,10 @@ async function toolDocLibrary(params) {
     if (value) request[key] = value;
   }
   for (const key of ['k', 'chunk', 'around']) {
-    const value = params ? Number(params[key]) : NaN;
-    if (params && params[key] !== undefined && params[key] !== null && Number.isInteger(value) && value >= 0) {
+    const raw = params ? params[key] : undefined;
+    if (typeof raw !== 'number' && !(typeof raw === 'string' && raw.trim() !== '')) continue;
+    const value = Number(raw);
+    if (Number.isInteger(value) && value >= 0) {
       request[key] = value;
     }
   }

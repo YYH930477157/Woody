@@ -108,8 +108,10 @@ export function pageBlocks(lines: PdfLine[], page: number, bodySize: number, dro
     blocks.push({ kind: 'para', text, page });
     para = [];
   };
-  for (const line of lines) {
-    if (drop.has(normalized(line.text))) continue;
+  for (let index = 0; index < lines.length; index++) {
+    const line = lines[index];
+    const isEdge = index < 2 || index >= lines.length - 2;
+    if (isEdge && drop.has(normalized(line.text))) continue;
     const gap = lastY === null ? 0 : lastY - line.y;
     lastY = line.y;
     let level = headingLevelOf(line.text, bodySize, line.height);
@@ -154,7 +156,10 @@ export function standInRenderingClasses(scope: Record<string, unknown> = globalT
 
 const loadPdfJs = (): Promise<PdfJs> => {
   standInRenderingClasses();
-  return (pdfjs ??= import('pdfjs-dist/legacy/build/pdf.mjs'));
+  return (pdfjs ??= import('pdfjs-dist/legacy/build/pdf.mjs').catch((error: unknown) => {
+    pdfjs = undefined;
+    throw error;
+  }));
 };
 
 /** pdf.js data folders (character maps for CJK fonts, standard fonts), with the trailing "/" pdf.js asks for. */

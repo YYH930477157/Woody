@@ -13,7 +13,7 @@
  * Writes go to a temporary file first, then replace the old one.
  */
 
-import { createHash } from 'crypto';
+import { createHash, randomUUID } from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import type { DocRecord } from '@/common/types/todo/docLibrary';
@@ -33,6 +33,11 @@ export const emptyLibrary = (): LibraryFile => ({ version: 1, model: null, dims:
 
 export const libraryRoot = (workspace: string): string => path.join(workspace, LIBRARY_DIR);
 
+const DOC_ID_RE = /^[0-9a-f]{16}$/;
+
+/** Whether a string is a doc id produced by {@link docId} (prevents path traversal). */
+export const isValidDocId = (id: string): boolean => DOC_ID_RE.test(id);
+
 /** A stable id for a source path: the same file always lands in the same entry. */
 export function docId(source: string): string {
   const key = path.resolve(source).replace(/\\/g, '/');
@@ -44,9 +49,14 @@ export function docId(source: string): string {
 
 async function writeAtomic(file: string, data: string | Uint8Array): Promise<void> {
   await fs.promises.mkdir(path.dirname(file), { recursive: true });
-  const temp = `${file}.${process.pid}.${Date.now()}.tmp`;
-  await fs.promises.writeFile(temp, data);
-  await fs.promises.rename(temp, file);
+  const temp = `${file}.${process.pid}.${randomUUID()}.tmp`;
+  try {
+    await fs.promises.writeFile(temp, data);
+    await fs.promises.rename(temp, file);
+  } catch (error) {
+    await fs.promises.rm(temp, { force: true }).catch((): undefined => undefined);
+    throw error;
+  }
 }
 
 const textFile = (root: string, id: string) => path.join(root, 'text', `${id}.md`);
@@ -85,6 +95,7 @@ export async function readChunks(root: string, id: string): Promise<Chunk[]> {
 
 /** The stored vectors of a document: as many whole vectors of `dims` as the file holds. */
 export async function readVectors(root: string, id: string, dims: number): Promise<Float32Array[]> {
+  if (!Number.isInteger(dims) || dims <= 0) return [];
   let buffer: Buffer;
   try {
     buffer = await fs.promises.readFile(vectorsFile(root, id));
@@ -96,13 +107,39 @@ export async function readVectors(root: string, id: string, dims: number): Promi
   return Array.from({ length: count }, (_, index) => copy.subarray(index * dims, (index + 1) * dims));
 }
 
-/** Appends vectors after the ones already stored. */
-export async function appendVectors(root: string, id: string, vectors: Float32Array[]): Promise<void> {
+/** Size in bytes of the stored vector file, or 0 when absent. */
+export async function vectorsByteLength(root: string, id: string): Promise<number> {
+  try {
+    return (await fs.promises.stat(vectorsFile(root, id))).size;
+  } catch {
+    return 0;
+  }
+}
+
+/**
+ * Appends vectors after the ones already stored. When `expectedOffsetBytes` is given, any tail
+ * left behind by a previously interrupted batch write past that offset is overwritten or truncated
+ * so passage indices stay aligned with their vectors.
+ */
+export async function appendVectors(
+  root: string,
+  id: string,
+  vectors: Float32Array[],
+  expectedOffsetBytes?: number
+): Promise<void> {
   const file = vectorsFile(root, id);
-  await fs.promises.mkdir(path.dirname(file), { recursive: true });
   const bytes = Buffer.concat(
     vectors.map((vector) => Buffer.from(vector.buffer, vector.byteOffset, vector.byteLength))
   );
+  if (expectedOffsetBytes === 0) {
+    await writeAtomic(file, bytes);
+    return;
+  }
+  await fs.promises.mkdir(path.dirname(file), { recursive: true });
+  if (expectedOffsetBytes !== undefined && expectedOffsetBytes > 0) {
+    const size = await vectorsByteLength(root, id);
+    if (size > expectedOffsetBytes) await fs.promises.truncate(file, expectedOffsetBytes);
+  }
   await fs.promises.appendFile(file, bytes);
 }
 

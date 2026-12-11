@@ -779,6 +779,7 @@
       "addRequirements": "Add the requirement folder",
       "empty": "The library is empty. Add documents, or let the documentation expert add what it reads.",
       "noWorkspace": "This team has no project folder, so it has no document library.",
+      "loadFailed": "Could not load the document library.",
       "fileFilter": "Word, Excel, PDF",
       "searchPlaceholder": "Try a question, e.g. which data is frozen every day",
       "searchFailed": "Search failed",
@@ -843,6 +844,10 @@
         "test": "Test",
         "testOk": "Works, {{dims}} dimensions",
         "testFailed": "Does not work: {{error}}",
+        "testErrors": {
+          "provider": "Provider not found or missing API URL",
+          "format": "The endpoint did not return a valid embedding vector"
+        },
         "saved": "Embedding model saved; vectors are being computed",
         "cleared": "Embedding model removed; searching by keywords only",
         "clear": "Use no model"

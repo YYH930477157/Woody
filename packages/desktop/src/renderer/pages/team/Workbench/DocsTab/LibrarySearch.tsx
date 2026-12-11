@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Input, Message, Tag } from '@arco-design/web-react';
 import { useTranslation } from 'react-i18next';
 import { ipcBridge } from '@/common';
@@ -17,21 +17,33 @@ export default function LibrarySearch({ team_id, disabled }: { team_id: string; 
   const { t } = useTranslation();
   const [result, setResult] = useState<DocSearchResult | null>(null);
   const [loading, setLoading] = useState(false);
+  const requestSeqRef = useRef(0);
+
+  useEffect(() => {
+    requestSeqRef.current += 1;
+    setResult(null);
+    setLoading(false);
+  }, [team_id]);
 
   const search = async (query: string) => {
     const text = query.trim();
+    const seq = ++requestSeqRef.current;
     if (!text) {
       setResult(null);
+      setLoading(false);
       return;
     }
     setLoading(true);
     try {
-      setResult(await ipcBridge.docLibrary.search.invoke({ team_id, query: text }));
+      const next = await ipcBridge.docLibrary.search.invoke({ team_id, query: text });
+      if (seq === requestSeqRef.current) setResult(next);
     } catch (error) {
-      console.error('[DocLibrary] search failed:', error);
-      Message.error(t('team.workbench.library.searchFailed'));
+      if (seq === requestSeqRef.current) {
+        console.error('[DocLibrary] search failed:', error);
+        Message.error(t('team.workbench.library.searchFailed'));
+      }
     } finally {
-      setLoading(false);
+      if (seq === requestSeqRef.current) setLoading(false);
     }
   };
 
@@ -45,7 +57,11 @@ export default function LibrarySearch({ team_id, disabled }: { team_id: string; 
         placeholder={t('team.workbench.library.searchPlaceholder')}
         data-testid='doc-library-search'
         onSearch={(value) => void search(value)}
-        onClear={() => setResult(null)}
+        onClear={() => {
+          requestSeqRef.current += 1;
+          setLoading(false);
+          setResult(null);
+        }}
       />
       {result && (
         <div className='flex flex-col gap-6px' data-testid='doc-library-hits'>

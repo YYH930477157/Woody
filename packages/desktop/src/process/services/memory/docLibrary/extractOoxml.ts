@@ -20,12 +20,14 @@ import type { Block, Extracted } from './blocks';
 
 export const FILE_MAX_BYTES = 200 * 1024 * 1024;
 const PART_MAX_BYTES = 120 * 1024 * 1024;
+const TOTAL_PARTS_MAX_BYTES = 200 * 1024 * 1024;
 const SHEET_ROWS_MAX = 50_000;
 const SHEET_COLUMNS_MAX = 60;
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const S_NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+const MC_NS = 'http://schemas.openxmlformats.org/markup-compatibility/2006';
 
 /** The parts of a zip package whose names match, as text. */
 export async function readZipParts(file: string, wanted: RegExp): Promise<Map<string, string>> {
@@ -38,28 +40,54 @@ export async function readZipParts(file: string, wanted: RegExp): Promise<Map<st
         reject(new Error('unreadable'));
         return;
       }
+      let settled = false;
+      const fail = (error: Error) => {
+        if (settled) return;
+        settled = true;
+        zip.close();
+        reject(error);
+      };
       const found = new Map<string, string>();
+      let totalBytes = 0;
       zip.on('entry', (entry: yauzl.Entry) => {
+        if (settled) return;
         if (!wanted.test(entry.fileName) || entry.uncompressedSize > PART_MAX_BYTES) {
           zip.readEntry();
           return;
         }
         zip.openReadStream(entry, (streamError, stream) => {
           if (streamError || !stream) {
-            reject(new Error('unreadable'));
+            fail(new Error('unreadable'));
             return;
           }
           const chunks: Buffer[] = [];
-          stream.on('data', (chunk: Buffer) => chunks.push(chunk));
-          stream.on('error', () => reject(new Error('unreadable')));
+          let partBytes = 0;
+          stream.on('data', (chunk: Buffer) => {
+            if (settled) return;
+            partBytes += chunk.length;
+            totalBytes += chunk.length;
+            if (partBytes > PART_MAX_BYTES || totalBytes > TOTAL_PARTS_MAX_BYTES) {
+              stream.destroy();
+              fail(new Error('tooLarge'));
+              return;
+            }
+            chunks.push(chunk);
+          });
+          stream.on('error', () => fail(new Error('unreadable')));
           stream.on('end', () => {
+            if (settled) return;
             found.set(entry.fileName, Buffer.concat(chunks).toString('utf8'));
             zip.readEntry();
           });
         });
       });
-      zip.on('end', () => resolve(found));
-      zip.on('error', () => reject(new Error('unreadable')));
+      zip.on('end', () => {
+        if (!settled) {
+          settled = true;
+          resolve(found);
+        }
+      });
+      zip.on('error', () => fail(new Error('unreadable')));
       zip.readEntry();
     });
   });
@@ -136,10 +164,12 @@ function readNumbering(xml: string | undefined): Map<string, { key: string; leve
     const levels: Level[] = [];
     for (const lvl of children(abstract, W_NS, 'lvl')) {
       const index = Number(wAttr(lvl, 'ilvl') ?? 0);
+      const rawStart = wAttr(wFirst(lvl, 'start'), 'val');
+      const parsedStart = rawStart !== null ? Number(rawStart) : NaN;
       levels[index] = {
         fmt: wAttr(wFirst(lvl, 'numFmt'), 'val') ?? 'decimal',
         text: wAttr(wFirst(lvl, 'lvlText'), 'val') ?? '',
-        start: Number(wAttr(wFirst(lvl, 'start'), 'val') ?? 1),
+        start: Number.isFinite(parsedStart) ? parsedStart : 1,
         style: wAttr(wFirst(lvl, 'pStyle'), 'val'),
       };
     }
@@ -175,11 +205,13 @@ export function formatCounter(value: number, fmt: string): string {
   switch (fmt) {
     case 'upperLetter':
     case 'lowerLetter': {
+      if (value < 1) return String(value);
       const letter = String.fromCharCode(65 + ((value - 1) % 26)).repeat(Math.floor((value - 1) / 26) + 1);
       return fmt === 'upperLetter' ? letter : letter.toLowerCase();
     }
     case 'upperRoman':
     case 'lowerRoman': {
+      if (value < 1) return String(value);
       let rest = value;
       let out = '';
       for (const [n, s] of ROMAN) {
@@ -194,13 +226,14 @@ export function formatCounter(value: number, fmt: string): string {
     case 'chineseCountingThousand':
     case 'taiwaneseCounting':
     case 'ideographDigital': {
+      if (value < 0) return String(value);
       if (value < 10) return CHINESE[value];
       if (value < 20) return `十${value % 10 ? CHINESE[value % 10] : ''}`;
       if (value < 100) return `${CHINESE[Math.floor(value / 10)]}十${value % 10 ? CHINESE[value % 10] : ''}`;
       return String(value);
     }
     case 'decimalZero':
-      return value < 10 ? `0${value}` : String(value);
+      return value >= 0 && value < 10 ? `0${value}` : String(value);
     default:
       return String(value);
   }
@@ -216,7 +249,7 @@ function numberer(nums: Map<string, { key: string; levels: Level[] }>) {
     if (level.fmt === 'bullet') return '-';
     if (level.fmt === 'none') return null;
     const values = counters.get(num.key) ?? [];
-    values[ilvl] = (values[ilvl] ?? (level.start || 1) - 1) + 1;
+    values[ilvl] = (values[ilvl] ?? level.start - 1) + 1;
     values.length = ilvl + 1;
     counters.set(num.key, values);
     const label = level.text.replace(/%(\d)/g, (_, n: string) => {
@@ -236,6 +269,8 @@ function textOf(node: Element): string {
       if (child.nodeType !== 1) continue;
       const el = child as Element;
       if (el.namespaceURI !== W_NS) {
+        // Word wraps text boxes in mc:AlternateContent with both Choice and Fallback copies; skip Fallback.
+        if (el.namespaceURI === MC_NS && el.localName === 'Fallback') continue;
         // Text boxes and drawings keep their text inside wps/v namespaces.
         walk(el);
         continue;
@@ -299,11 +334,11 @@ export function docxBlocks(documentXml: string, stylesXml?: string, numberingXml
   };
 
   const paragraph = (p: Element) => {
+    const text = textOf(p).trim();
+    if (!text) return;
     const pPr = wFirst(p, 'pPr');
     const style = wAttr(wFirst(pPr, 'pStyle'), 'val');
-    const text = textOf(p).trim();
     const label = numberOf(pPr, style);
-    if (!text) return;
     const level = headingLevel(pPr, style);
     const shown = label ? (label === '-' ? `- ${text}` : `${label} ${text}`) : text;
     if (level !== null && text.length <= 200) blocks.push({ kind: 'heading', level, text: shown });

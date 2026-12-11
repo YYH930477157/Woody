@@ -222,6 +222,39 @@ describe('keeping documents current', () => {
     expect([state.model, state.docs[0].embedded]).toEqual(['text-embedding-3-small', 3]);
   });
 
+  it('starts embedding on state() when a model is configured for an existing keyword-only library', async () => {
+    endpoint = null;
+    const first = service();
+    await first.add(workspace, [await writeDoc('规格书.docx', SPEC)], 'user');
+    await first.idle(workspace);
+    // Simulate reopening the workspace in a fresh service instance after choosing a model elsewhere.
+    endpoint = MODEL;
+    const reopened = service();
+    await reopened.state(workspace);
+    await reopened.idle(workspace);
+    const state = await reopened.state(workspace);
+    expect([state.model, state.docs[0].status, state.docs[0].embedded]).toEqual(['qwen3-embedding-8b', 'ready', 3]);
+  });
+
+  it('truncates orphan vector bytes left by an interrupted batch before resuming', async () => {
+    endpoint = null;
+    const initial = service();
+    await initial.add(workspace, [await writeDoc('规格书.docx', SPEC)], 'user');
+    const { root, docs: stored } = await initial.state(workspace);
+    const id = stored[0].id;
+    // Plant orphan bytes on disk as if an earlier batch wrote .f32 right before a crash.
+    const vecPath = path.join(root, 'vectors', `${id}.f32`);
+    await fs.promises.mkdir(path.dirname(vecPath), { recursive: true });
+    await fs.promises.writeFile(vecPath, Buffer.alloc(2 * 8 * 4, 0xff));
+
+    endpoint = MODEL;
+    const resumed = service();
+    await resumed.state(workspace);
+    await resumed.idle(workspace);
+    const stat = await fs.promises.stat(vecPath);
+    expect(stat.size).toBe(3 * 8 * 4);
+  });
+
   it('keeps the reason when the model cannot be reached, leaving the document waiting for vectors', async () => {
     const failing: typeof embedTexts = async () => {
       throw new Error('connect ECONNREFUSED');
@@ -323,5 +356,30 @@ describe('searching and reading', () => {
     await library.remove(workspace, stored[0].id);
     expect((await readLibrary(root)).docs).toEqual([]);
     expect(fs.existsSync(path.join(root, 'text', `${stored[0].id}.md`))).toBe(false);
+  });
+
+  it('rejects path-traversal doc ids in remove, reindex and textFilePath', async () => {
+    endpoint = null;
+    const library = service();
+    const escapeId = '../../outside';
+    await expect(library.remove(workspace, escapeId)).rejects.toThrow('docLibrary.notFound');
+    await expect(library.reindex(workspace, escapeId)).rejects.toThrow('docLibrary.notFound');
+    await expect(library.textFilePath(workspace, escapeId)).rejects.toThrow('docLibrary.notFound');
+  });
+
+  it('prefers exact and prefix chapter matches over earlier substring matches', async () => {
+    endpoint = null;
+    const library = service();
+    const docText = ['# 1 概述', '概述正文。', '## 1.2 背景', '背景正文。', '# 2 架构', '架构正文。'].join('\n');
+    await library.add(workspace, [await writeDoc('设计.docx', docText)], 'user');
+    const read = await library.read(workspace, { doc: '设计', section: '2' });
+    expect(read.chunks.map((chunk) => chunk.section.at(-1))).toEqual(['2 架构']);
+  });
+
+  it('does not report pending vectors when searching an empty library', async () => {
+    const library = service();
+    const result = await library.search(workspace, '冻结');
+    expect(result.hits).toEqual([]);
+    expect(result.reason).toBeUndefined();
   });
 });

@@ -165,9 +165,10 @@ export function addSummary(
 export default function LibraryPanel({ workbench }: { workbench: WorkbenchEntry }) {
   const { t } = useTranslation();
   const team_id = workbench.team.id;
-  const { state, loading, refresh } = useDocLibrary(team_id);
+  const { state, loading, failed, refresh } = useDocLibrary(team_id);
   const { model, refresh: refreshModel } = useDocLibraryModel();
   const [adding, setAdding] = useState(false);
+  const [retrying, setRetrying] = useState(false);
   const [choosing, setChoosing] = useState(false);
   const requirementsDir = workbench.settings.requirements_dir;
 
@@ -188,18 +189,48 @@ export default function LibraryPanel({ workbench }: { workbench: WorkbenchEntry 
     }
   };
   const pick = async (folder: boolean) => {
-    const picked = await ipcBridge.dialog.showOpen.invoke(
-      folder
-        ? { properties: ['openDirectory'] }
-        : {
-            properties: ['openFile', 'multiSelections'],
-            filters: [{ name: t('team.workbench.library.fileFilter'), extensions: ['docx', 'xlsx', 'pdf'] }],
-          }
-    );
-    await add(picked);
+    try {
+      const picked = await ipcBridge.dialog.showOpen.invoke(
+        folder
+          ? { properties: ['openDirectory'] }
+          : {
+              properties: ['openFile', 'multiSelections'],
+              filters: [{ name: t('team.workbench.library.fileFilter'), extensions: ['docx', 'xlsx', 'pdf'] }],
+            }
+      );
+      await add(picked);
+    } catch (error) {
+      console.error('[DocLibrary] opening picker failed:', error);
+      Message.error(t('team.workbench.library.actionFailed'));
+    }
+  };
+  const retry = async () => {
+    setRetrying(true);
+    try {
+      await ipcBridge.docLibrary.retry.invoke({ team_id });
+      await refresh();
+    } catch (error) {
+      console.error('[DocLibrary] retry failed:', error);
+      Message.error(t('team.workbench.library.actionFailed'));
+    } finally {
+      setRetrying(false);
+    }
   };
 
   if (loading && state === undefined) return <Spin className='block mx-auto my-16px' size={18} />;
+  if (failed && state === undefined) {
+    return (
+      <div
+        className='flex items-center gap-8px px-10px py-8px rd-8px bg-fill-1 text-12px text-danger'
+        data-testid='doc-library-load-failed'
+      >
+        <span className='flex-1 min-w-0'>{t('team.workbench.library.loadFailed')}</span>
+        <Button size='mini' onClick={() => void refresh()}>
+          {t('team.workbench.library.retry')}
+        </Button>
+      </div>
+    );
+  }
   if (state === null) {
     return (
       <div className='px-10px py-8px text-12px text-t-tertiary' data-testid='doc-library-no-workspace'>
@@ -249,15 +280,7 @@ export default function LibraryPanel({ workbench }: { workbench: WorkbenchEntry 
           <span className='flex-1 min-w-0 break-all'>
             {t('team.workbench.library.embedStopped', { error: state.embed_error })}
           </span>
-          <Button
-            size='mini'
-            onClick={() =>
-              void ipcBridge.docLibrary.model.save.invoke(model ?? null).then(
-                () => refresh(),
-                () => Message.error(t('team.workbench.library.actionFailed'))
-              )
-            }
-          >
+          <Button size='mini' loading={retrying} onClick={() => void retry()}>
             {t('team.workbench.library.retry')}
           </Button>
         </div>

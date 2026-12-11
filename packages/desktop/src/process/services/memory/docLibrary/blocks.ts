@@ -61,11 +61,15 @@ export function toMarkdown(title: string, blocks: Block[]): string {
       page = block.page;
       out.push(`<!-- page ${page} -->`);
     }
-    if (block.kind === 'heading') out.push(`${'#'.repeat(Math.min(block.level + 1, 6))} ${clean(block.text)}`);
-    else if (block.kind === 'para') {
+    if (block.kind === 'heading') {
+      out.push(`${'#'.repeat(Math.min(Math.max(1, block.level) + 1, 6))} ${clean(block.text)}`);
+    } else if (block.kind === 'para') {
       const text = clean(block.text);
       if (text) out.push(text);
-    } else out.push(tableLines(block.rows).join('\n'));
+    } else {
+      const table = tableLines(block.rows).join('\n');
+      if (table) out.push(table);
+    }
   }
   return `${out.join('\n\n')}\n`;
 }
@@ -117,7 +121,8 @@ export function chunkBlocks(blocks: Block[]): Chunk[] {
     emit(text, page);
     parts = carry ? [overlapOf(text)] : [];
     length = carry ? parts[0].length : 0;
-    if (!carry) page = undefined;
+    // Clear page even when carrying overlap so the next passage records the page of its own content.
+    page = undefined;
   };
   const addText = (text: string, at: number | undefined) => {
     for (const piece of splitLong(text)) {
@@ -163,7 +168,7 @@ export function chunkBlocks(blocks: Block[]): Chunk[] {
       batchLength = 0;
     };
     if (rows.length === 0) {
-      emit([intro, head].filter(Boolean).join('\n'), block.page);
+      emit([intro, head].filter(Boolean).join('\n'), intro ? (introPage ?? block.page) : block.page);
     }
     for (const row of rows) {
       if (batch.length >= TABLE_ROWS_MAX || (batch.length > 0 && batchLength + row.length > CHUNK_MAX)) emitRows();

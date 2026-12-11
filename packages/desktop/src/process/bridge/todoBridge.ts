@@ -34,7 +34,6 @@ import { setTodoAgentHandlers } from '@process/services/todo/agentRpc';
 import { describeDocSample } from '@process/services/todo/docSample';
 import { createDocStandardsStore, describeDocStandard } from '@process/services/todo/docStandards';
 import { answerDocLibraryTool, getDocLibrary, testEmbeddingModel } from '@process/services/memory/docLibrary';
-import { textPath } from '@process/services/memory/docLibrary/store';
 import { createPlaneService, PlaneApiError } from '@process/services/todo/plane';
 import { describePlaneItem, planeErrorText } from '@process/services/todo/plane/details';
 import { surveyFileName } from '@process/services/todo/plane/survey';
@@ -89,7 +88,9 @@ export function initTodoBridge(): void {
   });
   const planeItem = (id: string) => store.list().find((todo) => todo.id === id && todo.plane_ref);
   const docStandards = createDocStandardsStore(path.join(getTodoDir(), 'doc-standards'));
-  const library = getDocLibrary(path.join(getTodoDir(), 'doc-library.json'));
+  // Chromium's network stack: system certificates and proxy rules, which intranet embedding services need.
+  const embeddingFetch = (url: string, init: RequestInit) => net.fetch(url, init);
+  const library = getDocLibrary(path.join(getTodoDir(), 'doc-library.json'), embeddingFetch);
   /** The team's project folder, which holds its document library; null when it has none. */
   const teamWorkspace = async (team_id: string): Promise<string | null> => {
     const team = (await backendWorkbenchApi.teams()).find((entry) => entry.id === team_id);
@@ -150,12 +151,13 @@ export function initTodoBridge(): void {
   ipcBridge.docLibrary.reindex.provider(async ({ team_id, id }) =>
     library.service.reindex(await libraryWorkspace(team_id), id)
   );
+  ipcBridge.docLibrary.retry.provider(async ({ team_id }) => library.service.refresh(await libraryWorkspace(team_id)));
   ipcBridge.docLibrary.search.provider(async ({ team_id, query, k }) =>
     library.service.search(await libraryWorkspace(team_id), query, k)
   );
   ipcBridge.docLibrary.openText.provider(async ({ team_id, id }) => {
-    const { root } = await library.service.state(await libraryWorkspace(team_id));
-    const failure = await shell.openPath(textPath(root, id));
+    const file = await library.service.textFilePath(await libraryWorkspace(team_id), id);
+    const failure = await shell.openPath(file);
     if (failure) throw new Error(failure);
   });
   ipcBridge.docLibrary.model.get.provider(async () => library.config.get());
@@ -164,7 +166,9 @@ export function initTodoBridge(): void {
     library.service.modelChanged();
     return saved;
   });
-  ipcBridge.docLibrary.model.test.provider((choice) => testEmbeddingModel(choice));
+  ipcBridge.docLibrary.model.test.provider((choice) =>
+    testEmbeddingModel(choice, undefined, undefined, embeddingFetch)
+  );
   app.once('will-quit', () => library.service.dispose());
 
   ipcBridge.workbench.list.provider(async () => workbenches.list());

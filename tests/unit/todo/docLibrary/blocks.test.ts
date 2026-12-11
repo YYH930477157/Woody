@@ -79,6 +79,15 @@ describe('document passages', () => {
     const chunks = chunkBlocks([heading(1, '附录'), para('第一页的文字。', 3), para('第二页的文字。', 4)]);
     expect(chunks[0].page).toBe(3);
   });
+
+  it('updates the page number on later passages of a multi-page chapter', () => {
+    const longPara = '电表在每个结算日零点把当前正反向有功电量写入冻结区并保存历史记录。'.repeat(20);
+    const chunks = chunkBlocks([heading(1, '5 冻结'), para(longPara, 2), para(longPara, 5), para(longPara, 9)]);
+    expect(chunks.length).toBeGreaterThanOrEqual(3);
+    expect(chunks[0].page).toBe(2);
+    expect(chunks.some((chunk) => chunk.page === 5)).toBe(true);
+    expect(chunks.at(-1)?.page).toBe(9);
+  });
 });
 
 describe('full text and passage text', () => {

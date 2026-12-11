@@ -32,12 +32,14 @@ import {
   appendVectors,
   clearVectors,
   docId,
+  isValidDocId,
   libraryRoot,
   readChunks,
   readLibrary,
   readVectors,
   removeDocument,
   textPath,
+  vectorsByteLength,
   writeDocument,
   writeLibrary,
   type LibraryFile,
@@ -49,6 +51,8 @@ export const SEARCH_K_MAX = 20;
 const SOURCE_CHECK_MS = 30_000;
 /** After the model failed, polls do not call it again for this long; adding or retrying does. */
 const EMBED_RETRY_MS = 5 * 60_000;
+/** Query-time embedding degrades promptly to keyword search when the model hangs. */
+const SEARCH_EMBED_TIMEOUT_MS = 10_000;
 const CACHED_LIBRARIES = 3;
 const SKIPPED_FOLDERS = new Set(['node_modules', '.git', '.woody', '.svn', '__pycache__']);
 
@@ -91,11 +95,16 @@ const errorKey = (error: unknown): string => {
 
 /** Supported files under a folder, skipping hidden, tool and Office lock files. */
 async function collect(target: string, limit: number): Promise<{ files: string[]; skipped: number }> {
+  if (limit <= 0) return { files: [], skipped: 0 };
   const stat = await fs.promises.stat(target);
   if (stat.isFile()) return { files: [target], skipped: 0 };
   const files: string[] = [];
   let skipped = 0;
+  const visitedDirs = new Set<string>();
   const walk = async (dir: string) => {
+    const real = await fs.promises.realpath(dir).catch(() => path.resolve(dir));
+    if (visitedDirs.has(real)) return;
+    visitedDirs.add(real);
     let entries: fs.Dirent[];
     try {
       entries = await fs.promises.readdir(dir, { withFileTypes: true });
@@ -106,9 +115,17 @@ async function collect(target: string, limit: number): Promise<{ files: string[]
     for (const entry of entries) {
       if (files.length >= limit) return;
       const full = path.join(dir, entry.name);
-      if (entry.isDirectory()) {
+      let isDir = entry.isDirectory();
+      let isFile = entry.isFile();
+      if (entry.isSymbolicLink()) {
+        const linked = await fs.promises.stat(full).catch((): null => null);
+        if (!linked) continue;
+        isDir = linked.isDirectory();
+        isFile = linked.isFile();
+      }
+      if (isDir) {
         if (!entry.name.startsWith('.') && !SKIPPED_FOLDERS.has(entry.name)) await walk(full);
-      } else if (entry.isFile() && !entry.name.startsWith('~$')) {
+      } else if (isFile && !entry.name.startsWith('~$')) {
         if (kindOf(full)) files.push(full);
         else skipped++;
       }
@@ -119,6 +136,9 @@ async function collect(target: string, limit: number): Promise<{ files: string[]
 }
 
 type Cache = { key: string; index: PassageIndex; refs: { doc: DocRecord; chunk: Chunk }[] };
+
+const statusAfterRead = (embedding: EmbeddingEndpoint | null): DocRecord['status'] =>
+  embedding ? 'embedding' : 'ready';
 
 export function createDocLibraryService(deps: DocLibraryDeps) {
   const extract = deps.extract ?? defaultExtract;
@@ -161,9 +181,6 @@ export function createDocLibraryService(deps: DocLibraryDeps) {
     known.add(real);
     return real;
   };
-
-  const statusAfterRead = (embedding: EmbeddingEndpoint | null): DocRecord['status'] =>
-    embedding ? 'embedding' : 'ready';
 
   /** Reads one file into the library (inside the queue). */
   async function ingest(
@@ -329,7 +346,7 @@ export function createDocLibraryService(deps: DocLibraryDeps) {
       } else if (library.model !== endpoint.model) {
         // Vectors from another model cannot be compared with this one's.
         for (const doc of library.docs) {
-          if (doc.embedded > 0) await clearVectors(root, doc.id);
+          await clearVectors(root, doc.id);
           doc.embedded = 0;
           if (doc.status === 'ready' && doc.chunks > 0) doc.status = 'embedding';
         }
@@ -359,8 +376,25 @@ export function createDocLibraryService(deps: DocLibraryDeps) {
           entry.embedded < entry.chunks
       );
       if (!doc) return;
+      // If a stored vector file is shorter than library.json claims, restart from 0 so offsets stay aligned.
+      let startEmbedded = doc.embedded;
+      if (startEmbedded > 0) {
+        const expectedBytes = library.dims ? startEmbedded * library.dims * 4 : 0;
+        const actualBytes = await vectorsByteLength(root, doc.id);
+        if (!expectedBytes || actualBytes < expectedBytes) {
+          await serial(root, async () => {
+            const latest = await readLibrary(root);
+            const record = latest.docs.find((entry) => entry.id === doc.id);
+            if (!record || record.updated_at !== doc.updated_at) return;
+            await clearVectors(root, doc.id);
+            record.embedded = 0;
+            await writeLibrary(root, latest);
+          });
+          startEmbedded = 0;
+        }
+      }
       const chunks = await readChunks(root, doc.id);
-      const texts = chunks.slice(doc.embedded).map((chunk) => passageText(doc.title, chunk));
+      const texts = chunks.slice(startEmbedded).map((chunk) => passageText(doc.title, chunk));
       const signal = { cancelled: false };
       try {
         await embed(endpoint, texts, {
@@ -375,11 +409,22 @@ export function createDocLibraryService(deps: DocLibraryDeps) {
                 signal.cancelled = true;
                 return;
               }
-              await appendVectors(root, doc.id, vectors);
+              const dims = vectors[0]?.length ?? 0;
+              if (!dims || vectors.some((vector) => vector.length !== dims)) {
+                throw new EmbeddingError('the embedding service returned inconsistent vector dimensions', 'format');
+              }
+              if (latest.dims !== null && latest.dims !== dims) {
+                throw new EmbeddingError(
+                  `vector dimensions changed from ${latest.dims} to ${dims} for ${endpoint.model}`,
+                  'format'
+                );
+              }
+              const offsetBytes = record.embedded * dims * 4;
+              await appendVectors(root, doc.id, vectors, offsetBytes);
               embedErrors.delete(root);
               record.embedded = Math.min(record.chunks, record.embedded + vectors.length);
               if (record.embedded >= record.chunks && record.status === 'embedding') record.status = 'ready';
-              latest.dims = vectors[0]?.length ?? latest.dims;
+              latest.dims = dims;
               await writeLibrary(root, latest);
             }),
         });
@@ -392,7 +437,7 @@ export function createDocLibraryService(deps: DocLibraryDeps) {
       library = await readLibrary(root);
       const after = library.docs.find((entry) => entry.id === doc.id);
       // Nothing moved (the model returned too few vectors): stop rather than loop.
-      if (after && after.updated_at === doc.updated_at && after.embedded === doc.embedded && !signal.cancelled) {
+      if (after && after.updated_at === doc.updated_at && after.embedded === startEmbedded && !signal.cancelled) {
         return;
       }
     }
@@ -402,7 +447,17 @@ export function createDocLibraryService(deps: DocLibraryDeps) {
     const root = await rootOf(workspace);
     await checkSources(root);
     const library = await readLibrary(root);
-    if (library.docs.some((doc) => doc.status === 'embedding')) kick(root);
+    const endpoint = await deps.embedding().catch((): null => null);
+    const needsEmbedding =
+      library.docs.some((doc) => doc.status === 'embedding') ||
+      (endpoint !== null &&
+        library.docs.some(
+          (doc) =>
+            doc.chunks > 0 &&
+            (doc.status === 'ready' || doc.status === 'missing') &&
+            (library.model !== endpoint.model || doc.embedded < doc.chunks)
+        ));
+    if (needsEmbedding) kick(root);
     return {
       root,
       docs: [...library.docs].toSorted((a, b) => a.title.localeCompare(b.title)),
@@ -418,10 +473,18 @@ export function createDocLibraryService(deps: DocLibraryDeps) {
     const result = await serial(root, async () => {
       const out: DocAddResult = { added: [], unchanged: [], failed: [], skipped: 0 };
       const files: string[] = [];
+      const seenIds = new Set<string>();
       for (const target of targets) {
+        if (files.length >= FOLDER_FILES_MAX) break;
         try {
           const found = await collect(path.resolve(target), FOLDER_FILES_MAX - files.length);
-          files.push(...found.files);
+          for (const file of found.files) {
+            const id = docId(file);
+            if (!seenIds.has(id)) {
+              seenIds.add(id);
+              files.push(file);
+            }
+          }
           out.skipped += found.skipped;
         } catch {
           out.failed.push({ source: path.resolve(target), error: 'missing' });
@@ -444,16 +507,20 @@ export function createDocLibraryService(deps: DocLibraryDeps) {
   }
 
   async function remove(workspace: string, id: string): Promise<void> {
+    if (!isValidDocId(id)) throw new Error('docLibrary.notFound');
     const root = await rootOf(workspace);
     await serial(root, async () => {
       const library = await readLibrary(root);
+      const before = library.docs.length;
       library.docs = library.docs.filter((doc) => doc.id !== id);
+      if (library.docs.length === before) return;
       await removeDocument(root, id);
       await writeLibrary(root, library);
     });
   }
 
   async function reindex(workspace: string, id: string): Promise<void> {
+    if (!isValidDocId(id)) throw new Error('docLibrary.notFound');
     const root = await rootOf(workspace);
     await serial(root, async () => {
       const library = await readLibrary(root);
@@ -464,6 +531,15 @@ export function createDocLibraryService(deps: DocLibraryDeps) {
       await writeLibrary(root, library);
     });
     kick(root, true);
+  }
+
+  /** Validated path to a stored document's Markdown text, without triggering source checks. */
+  async function textFilePath(workspace: string, id: string): Promise<string> {
+    if (!isValidDocId(id)) throw new Error('docLibrary.notFound');
+    const root = await rootOf(workspace);
+    const library = await readLibrary(root);
+    if (!library.docs.some((entry) => entry.id === id)) throw new Error('docLibrary.notFound');
+    return textPath(root, id);
   }
 
   /** The searchable passages of a library, rebuilt when a document or the vectors change. */
@@ -509,15 +585,23 @@ export function createDocLibraryService(deps: DocLibraryDeps) {
     if (!endpoint) {
       reason = 'noModel';
       note = 'no embedding model is chosen, so only keywords were matched';
+    } else if (index.passages.length === 0) {
+      // Empty library: nothing to embed or search with vectors.
     } else if (library.model !== endpoint.model || !hasVectors) {
       reason = 'pending';
       note = 'the passage vectors are still being computed, so only keywords were matched';
       kick(root);
     } else {
       try {
-        const [vector] = await embed(endpoint, [query], { kind: 'query' });
-        rankings.push(vectorRank(index, vector));
-        mode = 'hybrid';
+        const [vector] = await embed(endpoint, [query], {
+          kind: 'query',
+          delays: [],
+          timeoutMs: SEARCH_EMBED_TIMEOUT_MS,
+        });
+        if (vector?.length) {
+          rankings.push(vectorRank(index, vector));
+          mode = 'hybrid';
+        }
         const lacking = library.docs.filter((doc) => doc.chunks > 0 && doc.embedded < doc.chunks);
         if (lacking.length > 0) {
           reason = 'partial';
@@ -571,13 +655,25 @@ export function createDocLibraryService(deps: DocLibraryDeps) {
       picked = chunks.filter((chunk) => Math.abs(chunk.n - request.chunk!) <= around);
     } else if (request.section?.trim()) {
       const wanted = request.section.trim().toLowerCase();
-      const matches = (name: string) => {
-        const lower = name.toLowerCase();
-        return lower === wanted || lower.startsWith(`${wanted} `) || lower.startsWith(wanted) || lower.includes(wanted);
-      };
-      const hit = outline.find((entry) => entry.section.some(matches));
-      if (hit) {
-        const depth = hit.section.findIndex(matches) + 1;
+      // Prefer exact chapter matches over prefix matches over substring matches.
+      const tiers = [
+        (name: string) => name.toLowerCase() === wanted,
+        (name: string) => name.toLowerCase().startsWith(`${wanted} `),
+        (name: string) => name.toLowerCase().startsWith(wanted),
+        (name: string) => name.toLowerCase().includes(wanted),
+      ];
+      let hit: ReadResult['outline'][number] | undefined;
+      let matchedTier: ((name: string) => boolean) | undefined;
+      for (const tier of tiers) {
+        const found = outline.find((entry) => entry.section.some(tier));
+        if (found) {
+          hit = found;
+          matchedTier = tier;
+          break;
+        }
+      }
+      if (hit && matchedTier) {
+        const depth = hit.section.findIndex(matchedTier) + 1;
         const prefix = hit.section.slice(0, depth).join('\u0000');
         picked = chunks.filter((chunk) => chunk.section.slice(0, depth).join('\u0000') === prefix);
       }
@@ -601,6 +697,7 @@ export function createDocLibraryService(deps: DocLibraryDeps) {
     add,
     remove,
     reindex,
+    textFilePath,
     search,
     read,
     /** Re-checks sources and restarts the vector job, e.g. after the model changed. */

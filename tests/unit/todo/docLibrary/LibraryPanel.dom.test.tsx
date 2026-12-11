@@ -15,6 +15,7 @@ import type { WorkbenchEntry } from '@/renderer/pages/todo/workbench/useWorkbenc
 const mocks = vi.hoisted(() => ({
   state: vi.fn(),
   add: vi.fn(),
+  retry: vi.fn(),
   search: vi.fn(),
   modelGet: vi.fn(),
   modelSave: vi.fn(),
@@ -45,6 +46,7 @@ vi.mock('@/common', () => ({
       add: { invoke: mocks.add },
       remove: { invoke: vi.fn() },
       reindex: { invoke: vi.fn() },
+      retry: { invoke: mocks.retry },
       search: { invoke: mocks.search },
       openText: { invoke: vi.fn() },
       model: { get: { invoke: mocks.modelGet }, save: { invoke: mocks.modelSave }, test: { invoke: mocks.modelTest } },
@@ -188,17 +190,61 @@ describe('the document library panel', () => {
     expect(await screen.findByTestId('doc-library-no-workspace')).toBeInTheDocument();
   });
 
-  it('shows why vectors stopped and retries with the chosen model', async () => {
+  it('shows why vectors stopped and retries only this library', async () => {
     const model = { provider_id: 'p1', model: 'qwen3-embedding-8b' };
     mocks.modelGet.mockResolvedValue(model);
     mocks.state.mockResolvedValue(
       library([doc({ status: 'embedding', embedded: 0 })], { embed_error: 'ECONNREFUSED' })
     );
-    mocks.modelSave.mockResolvedValue(model);
+    mocks.retry.mockResolvedValue(undefined);
     renderPanel();
     const notice = await screen.findByTestId('doc-library-embed-error');
     fireEvent.click(within(notice).getByRole('button'));
-    await waitFor(() => expect(mocks.modelSave).toHaveBeenCalledWith(model));
+    await waitFor(() => expect(mocks.retry).toHaveBeenCalledWith({ team_id: 'team-1' }));
+    expect(mocks.modelSave).not.toHaveBeenCalled();
+  });
+
+  it('shows a load error instead of an empty state when state fails', async () => {
+    mocks.modelGet.mockResolvedValue(null);
+    mocks.state.mockRejectedValue(new Error('disk error'));
+    renderPanel();
+    expect(await screen.findByTestId('doc-library-load-failed')).toBeInTheDocument();
+  });
+
+  it('clears search results when switching to another team', async () => {
+    mocks.modelGet.mockResolvedValue(null);
+    mocks.state.mockResolvedValue(library([doc({})]));
+    mocks.search.mockResolvedValue({
+      hits: [
+        {
+          doc_id: 'd1',
+          title: '规格书',
+          source: 'D:\\需求\\规格书.docx',
+          chunk: 0,
+          section: ['5 冻结'],
+          text: '零点冻结',
+          score: 0.03,
+        },
+      ],
+      mode: 'keyword',
+    });
+    const { rerender } = renderPanel();
+    const field = await screen.findByTestId('doc-library-search');
+    const box = field.tagName === 'INPUT' ? field : field.querySelector('input')!;
+    fireEvent.change(box, { target: { value: '冻结' } });
+    fireEvent.keyDown(box, { key: 'Enter', keyCode: 13 });
+    expect(await screen.findByTestId('doc-library-hit')).toBeInTheDocument();
+
+    const otherWorkbench: WorkbenchEntry = {
+      ...workbench,
+      team: { ...workbench.team, id: 'team-2' },
+    };
+    rerender(
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+        <LibraryPanel workbench={otherWorkbench} />
+      </SWRConfig>
+    );
+    await waitFor(() => expect(screen.queryByTestId('doc-library-hit')).not.toBeInTheDocument());
   });
 });
 
@@ -250,5 +296,14 @@ describe('choosing the embedding model', () => {
     fireEvent.click(screen.getByTestId('doc-library-model-test'));
     expect(await screen.findByTestId('doc-library-model-result')).toHaveTextContent('auth: refused');
     expect(screen.getByTestId('doc-library-model-save')).toBeDisabled();
+  });
+
+  it('localizes known error codes returned by testEmbeddingModel', async () => {
+    mocks.modelTest.mockResolvedValue({ ok: false, error: 'provider' });
+    await openModal();
+    fireEvent.click(screen.getByTestId('doc-library-model-test'));
+    expect(await screen.findByTestId('doc-library-model-result')).toHaveTextContent(
+      'team.workbench.library.model.testErrors.provider'
+    );
   });
 });

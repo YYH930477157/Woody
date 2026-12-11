@@ -137,6 +137,40 @@ describe('embedding requests', () => {
     expect(fetchImpl).toHaveBeenCalledTimes(4);
   });
 
+  it('honors the retry count from delays and fails fast on 422', async () => {
+    const serverDown = vi.fn(async () => new Response('down', { status: 503 }));
+    await expect(embedTexts(endpoint, ['a'], { kind: 'query', fetchImpl: serverDown, delays: [] })).rejects.toThrow();
+    expect(serverDown).toHaveBeenCalledTimes(1);
+
+    const invalid = vi.fn(async () => new Response('bad model', { status: 422 }));
+    await expect(
+      embedTexts(endpoint, ['a'], { kind: 'passage', fetchImpl: invalid, delays: [0, 0] })
+    ).rejects.toMatchObject({
+      reason: 'model',
+    });
+    expect(invalid).toHaveBeenCalledTimes(1);
+  });
+
+  it('omits authorization header when api_key is blank and skips onBatch when cancelled mid-request', async () => {
+    const headers: Record<string, string>[] = [];
+    const signal = { cancelled: false };
+    const onBatch = vi.fn();
+    const fetchImpl = vi.fn(async (_url: string, init: RequestInit) => {
+      headers.push(init.headers as Record<string, string>);
+      signal.cancelled = true;
+      return reply(JSON.parse(String(init.body)).input);
+    });
+    const out = await embedTexts({ ...endpoint, api_key: '   ' }, ['a'], {
+      kind: 'passage',
+      fetchImpl,
+      signal,
+      onBatch,
+    });
+    expect(headers[0].authorization).toBeUndefined();
+    expect(out).toEqual([]);
+    expect(onBatch).not.toHaveBeenCalled();
+  });
+
   it('builds the endpoint address and the OpenCode session header', () => {
     expect(embeddingsUrl('https://llm.example/v1/')).toBe('https://llm.example/v1/embeddings');
     expect(embeddingsUrl('https://llm.example/v1/embeddings')).toBe('https://llm.example/v1/embeddings');

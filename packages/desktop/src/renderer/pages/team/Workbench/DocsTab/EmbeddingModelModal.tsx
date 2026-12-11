@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Message, Modal, Select } from '@arco-design/web-react';
 import { useTranslation } from 'react-i18next';
 import { ipcBridge } from '@/common';
@@ -32,12 +32,15 @@ export default function EmbeddingModelModal({
   const [model, setModel] = useState<string | undefined>(current?.model);
   const [test, setTest] = useState<DocLibraryModelTest | null>(null);
   const [busy, setBusy] = useState<'test' | 'save' | null>(null);
+  const testSeqRef = useRef(0);
 
   useEffect(() => {
+    testSeqRef.current += 1;
     if (!visible) return;
     setProviderId(current?.provider_id);
     setModel(current?.model);
     setTest(null);
+    setBusy(null);
   }, [visible, current?.provider_id, current?.model]);
 
   const provider = providers.find((entry) => entry.id === providerId);
@@ -46,14 +49,24 @@ export default function EmbeddingModelModal({
 
   const runTest = async () => {
     if (!choice) return;
+    const seq = ++testSeqRef.current;
     setBusy('test');
     try {
-      setTest(await ipcBridge.docLibrary.model.test.invoke(choice));
+      const outcome = await ipcBridge.docLibrary.model.test.invoke(choice);
+      if (seq === testSeqRef.current) setTest(outcome);
     } catch (error) {
-      setTest({ ok: false, error: error instanceof Error ? error.message : String(error) });
+      if (seq === testSeqRef.current) {
+        setTest({ ok: false, error: error instanceof Error ? error.message : String(error) });
+      }
     } finally {
-      setBusy(null);
+      if (seq === testSeqRef.current) setBusy(null);
     }
+  };
+
+  const formatTestError = (error: string): string => {
+    if (error === 'provider') return t('team.workbench.library.model.testErrors.provider');
+    if (error === 'format') return t('team.workbench.library.model.testErrors.format');
+    return error;
   };
 
   const save = async (next: DocLibraryEmbedding | null) => {
@@ -111,9 +124,11 @@ export default function EmbeddingModelModal({
           <span className='text-12px text-t-tertiary'>{t('team.workbench.library.model.provider')}</span>
           <Select
             value={providerId}
+            disabled={busy !== null}
             placeholder={t('team.workbench.library.model.providerPlaceholder')}
             data-testid='doc-library-model-provider'
             onChange={(value: string) => {
+              testSeqRef.current += 1;
               setProviderId(value);
               const next = providers.find((entry) => entry.id === value);
               setModel(next?.models.find(isEmbeddingModelName));
@@ -128,10 +143,11 @@ export default function EmbeddingModelModal({
             value={model}
             showSearch
             allowCreate
-            disabled={!providerId}
+            disabled={!providerId || busy !== null}
             placeholder={t('team.workbench.library.model.modelPlaceholder')}
             data-testid='doc-library-model-name'
             onChange={(value: string) => {
+              testSeqRef.current += 1;
               setModel(value);
               setTest(null);
             }}
@@ -158,7 +174,7 @@ export default function EmbeddingModelModal({
             >
               {'dims' in test
                 ? t('team.workbench.library.model.testOk', { dims: test.dims })
-                : t('team.workbench.library.model.testFailed', { error: test.error })}
+                : t('team.workbench.library.model.testFailed', { error: formatTestError(test.error) })}
             </span>
           )}
         </div>

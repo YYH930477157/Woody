@@ -16,7 +16,7 @@ import path from 'path';
 import { httpRequest } from '@/common/adapter/httpBridge';
 import type { IProvider } from '@/common/config/storage';
 import type { DocLibraryEmbedding, DocLibraryModelTest } from '@/common/types/todo/docLibrary';
-import { embedTexts, EmbeddingError, type EmbeddingEndpoint } from './embedder';
+import { embedTexts, EmbeddingError, type EmbeddingEndpoint, type FetchLike } from './embedder';
 import { createDocLibraryService, type DocLibraryService } from './service';
 import { addText, ADD_OUTLINES_MAX, listText, readText, searchText } from './toolText';
 import type { ReadResult } from './service';
@@ -77,16 +77,24 @@ export async function resolveEndpoint(
 const backendProviders = async (): Promise<IProvider[]> =>
   (await httpRequest<IProvider[]>('GET', '/api/providers')) ?? [];
 
+const TEST_TIMEOUT_MS = 15_000;
+
 /** Embeds a probe text with a model before it is chosen. */
 export async function testEmbeddingModel(
   choice: DocLibraryEmbedding,
   providers: () => Promise<IProvider[]> = backendProviders,
-  embed: typeof embedTexts = embedTexts
+  embed: typeof embedTexts = embedTexts,
+  fetchImpl?: FetchLike
 ): Promise<DocLibraryModelTest> {
   try {
     const endpoint = await resolveEndpoint(choice, providers);
     if (!endpoint) return { ok: false, error: 'provider' };
-    const [vector] = await embed(endpoint, ['文档资料库连接测试'], { kind: 'passage', delays: [500] });
+    const [vector] = await embed(endpoint, ['文档资料库连接测试'], {
+      kind: 'passage',
+      delays: [500],
+      timeoutMs: TEST_TIMEOUT_MS,
+      ...(fetchImpl ? { fetchImpl } : {}),
+    });
     return vector?.length ? { ok: true, dims: vector.length } : { ok: false, error: 'format' };
   } catch (error) {
     return { ok: false, error: error instanceof EmbeddingError ? `${error.reason}: ${error.message}` : String(error) };
@@ -150,11 +158,16 @@ export async function answerDocLibraryTool(
 let app: { service: DocLibraryService; config: ReturnType<typeof createEmbeddingConfig> } | undefined;
 
 /** The app's library service and model choice, made on first use. */
-export function getDocLibrary(configFile: string) {
+export function getDocLibrary(configFile: string, fetchImpl?: FetchLike) {
   if (!app) {
     const config = createEmbeddingConfig(configFile);
     const service = createDocLibraryService({
       embedding: () => resolveEndpoint(config.get(), backendProviders),
+      ...(fetchImpl
+        ? {
+            embed: (endpoint, texts, options) => embedTexts(endpoint, texts, { fetchImpl, ...options }),
+          }
+        : {}),
     });
     app = { service, config };
   }

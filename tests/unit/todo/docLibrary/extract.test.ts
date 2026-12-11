@@ -21,7 +21,13 @@ import {
 } from 'docx';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Block } from '@process/services/memory/docLibrary/blocks';
-import { columnIndex, extractDocx, extractXlsx, formatCounter } from '@process/services/memory/docLibrary/extractOoxml';
+import {
+  columnIndex,
+  docxBlocks,
+  extractDocx,
+  extractXlsx,
+  formatCounter,
+} from '@process/services/memory/docLibrary/extractOoxml';
 import {
   extractPdf,
   headingLevelOf,
@@ -138,6 +144,51 @@ describe('Word documents', () => {
     expect(formatCounter(28, 'lowerLetter')).toBe('bb');
     expect(formatCounter(23, 'chineseCounting')).toBe('二十三');
     expect(formatCounter(7, 'decimalZero')).toBe('07');
+    expect(formatCounter(0, 'upperLetter')).toBe('0');
+  });
+
+  it('skips mc:Fallback duplicates in text boxes and ignores blank numbered paragraphs', () => {
+    const numbering = `
+      <w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+        <w:abstractNum w:abstractNumId="0">
+          <w:lvl w:ilvl="0">
+            <w:start w:val="0"/>
+            <w:numFmt w:val="decimal"/>
+            <w:lvlText w:val="%1"/>
+          </w:lvl>
+        </w:abstractNum>
+        <w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>
+      </w:numbering>`;
+    const doc = `
+      <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+                  xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+                  xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">
+        <w:body>
+          <w:p>
+            <w:pPr><w:outlineLvl w:val="0"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr>
+            <w:r><w:t>前言</w:t></w:r>
+          </w:p>
+          <w:p>
+            <w:pPr><w:outlineLvl w:val="0"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr>
+          </w:p>
+          <w:p>
+            <w:pPr><w:outlineLvl w:val="0"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr>
+            <w:r><w:t>范围</w:t></w:r>
+          </w:p>
+          <w:p>
+            <mc:AlternateContent>
+              <mc:Choice Requires="wps"><wps:txbx><w:txbxContent><w:p><w:r><w:t>框内说明</w:t></w:r></w:p></w:txbxContent></wps:txbx></mc:Choice>
+              <mc:Fallback><w:p><w:r><w:t>框内说明</w:t></w:r></w:p></mc:Fallback>
+            </mc:AlternateContent>
+          </w:p>
+        </w:body>
+      </w:document>`;
+    const blocks = docxBlocks(doc, undefined, numbering);
+    expect(blocks).toEqual([
+      { kind: 'heading', level: 1, text: '0 前言' },
+      { kind: 'heading', level: 1, text: '1 范围' },
+      { kind: 'para', text: '框内说明' },
+    ]);
   });
 });
 
@@ -274,5 +325,21 @@ describe('PDF text', () => {
     const edges = repeatedEdges([page(1), page(2), page(3), page(4)]);
     expect(edges.has('Specv#page#')).toBe(true);
     expect(edges.has('uniquex')).toBe(false);
+  });
+
+  it('drops repeated page numbers at page edges without removing numeric body lines', () => {
+    const lines = [
+      { text: 'Header 1', y: 760, height: 8, columns: false },
+      { text: 'Intro line', y: 720, height: 10, columns: false },
+      { text: '2026', y: 600, height: 10, columns: false },
+      { text: 'Trailing line', y: 140, height: 10, columns: false },
+      { text: '12', y: 40, height: 8, columns: false },
+    ];
+    const blocks = pageBlocks(lines, 12, 10, new Set(['Header#', '#']));
+    expect(blocks.map((block) => (block.kind === 'para' ? block.text : ''))).toEqual([
+      'Intro line',
+      '2026',
+      'Trailing line',
+    ]);
   });
 });

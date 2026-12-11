@@ -518,12 +518,18 @@ describe('bundled Todo MCP email ownership', () => {
       const tools = (await request('tools/list')).result.tools!.map((tool) => tool.name);
       expect(tools).toContain('doc_library');
 
-      expect(await callTool('doc_library', { op: 'search', query: ' 冻结 ', k: 4, chunk: -1, around: 'x' })).toBe(
+      expect(await callTool('doc_library', { op: 'search', query: ' 冻结 ', k: 4, chunk: '', around: false })).toBe(
+        'Document library search: 冻结'
+      );
+      expect(await callTool('doc_library', { op: 'read', doc: 'd1', chunk: -1, around: 'x' })).toBe(
         'Document library search: 冻结'
       );
       const bad = await request('tools/call', { name: 'doc_library', arguments: { op: 'drop' } });
       expect(bad.result.isError).toBe(true);
-      expect(seen).toEqual([{ action: 'doc_library', op: 'search', query: '冻结', k: 4, workspace }]);
+      expect(seen).toEqual([
+        { action: 'doc_library', op: 'search', query: '冻结', k: 4, workspace },
+        { action: 'doc_library', op: 'read', doc: 'd1', workspace },
+      ]);
     } finally {
       await new Promise<void>((resolve) => woody.close(() => resolve()));
     }

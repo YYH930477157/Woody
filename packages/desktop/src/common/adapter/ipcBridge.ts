@@ -1899,6 +1899,8 @@ export const docLibrary = {
   remove: replyProvider<void, { team_id: string; id: string }>('doc-library.remove'),
   /** Reads a document again from its source. */
   reindex: replyProvider<void, { team_id: string; id: string }>('doc-library.reindex'),
+  /** Re-checks sources and restarts vector computation for this team's library only. */
+  retry: replyProvider<void, { team_id: string }>('doc-library.retry'),
   search: replyProvider<DocSearchResult, { team_id: string; query: string; k?: number }>('doc-library.search'),
   /** Opens the stored full text of a document. */
   openText: replyProvider<void, { team_id: string; id: string }>('doc-library.open-text'),
