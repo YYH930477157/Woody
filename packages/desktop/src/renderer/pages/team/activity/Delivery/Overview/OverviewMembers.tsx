@@ -215,7 +215,7 @@ const OverviewMembers: React.FC<Props> = ({
                 </div>
               </div>
 
-              <div className='flex justify-end'>
+              <div className={classNames('flex justify-end', styles.memberAction)}>
                 <Button size='mini' type='outline' onClick={() => onOpenMember(slotId)}>
                   {t('team.overview.members.open')}
                 </Button>

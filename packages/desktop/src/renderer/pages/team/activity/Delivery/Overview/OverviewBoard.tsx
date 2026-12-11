@@ -98,7 +98,7 @@ export const OverviewInbox: React.FC<InboxProps> = ({ entries, titleOf, nameOf, 
   if (entries.length === 0) {
     return (
       <section
-        className='h-34px px-12px rd-6px bg-1 border border-solid border-[var(--border-base)] flex items-center gap-8px text-12px'
+        className='shrink-0 h-34px px-12px rd-6px bg-1 border border-solid border-[var(--border-base)] flex items-center gap-8px text-12px'
         data-testid='overview-inbox'
       >
         <CheckOne theme='filled' size='14' fill='var(--success)' className='shrink-0' />
@@ -108,7 +108,8 @@ export const OverviewInbox: React.FC<InboxProps> = ({ entries, titleOf, nameOf, 
     );
   }
   return (
-    <section className={classNames('rd-6px overflow-hidden', styles.inboxBanner)} data-testid='overview-inbox'>
+    // shrink-0: inside the scrolling pane an overflow-hidden flex item would otherwise collapse to its border.
+    <section className={classNames('shrink-0 rd-6px overflow-hidden', styles.inboxBanner)} data-testid='overview-inbox'>
       <div className='px-12px py-6px flex items-center gap-8px text-12px'>
         <span className='font-600 text-warning'>{t('team.overview.inbox.title')}</span>
         <span className='font-600 text-warning tabular-nums'>

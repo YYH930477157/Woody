@@ -66,8 +66,15 @@
     row-gap: 8px;
   }
 
+  /* Name, doing and the action share row 1; the timeline takes all of row 2. */
   .memberTimeline {
+    grid-row: 2;
     grid-column: 1 / -1;
+  }
+
+  .memberAction {
+    grid-row: 1;
+    grid-column: 3;
   }
 
   .mobileScale {
