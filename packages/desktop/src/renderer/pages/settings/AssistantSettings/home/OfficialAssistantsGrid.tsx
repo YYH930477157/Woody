@@ -9,7 +9,7 @@ import { type AssistantEnabledFilter, filterByEnabled } from '../assistantUtils'
 import AssistantAvatar from '../AssistantAvatar';
 import RuntimeBadge from './RuntimeBadge';
 import { Button, Dropdown, Menu, Switch } from '@arco-design/web-react';
-import { AllApplication, Down, MoreOne } from '@icon-park/react';
+import { AllApplication, Down, MoreOne } from '@renderer/components/icons';
 import React, { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 

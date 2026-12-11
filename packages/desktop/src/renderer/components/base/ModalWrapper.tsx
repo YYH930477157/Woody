@@ -1,6 +1,6 @@
 import type { ModalProps } from '@arco-design/web-react';
 import { Modal } from '@arco-design/web-react';
-import { Close } from '@icon-park/react';
+import { Close } from '@renderer/components/icons';
 import React from 'react';
 
 interface ModalWrapperProps extends Omit<ModalProps, 'title'> {

@@ -15,7 +15,7 @@ import {
 import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { Button, Dropdown, Menu, Modal, Tooltip, Typography } from '@arco-design/web-react';
-import { CornerDownRight, Delete, Drag, Edit, MoreOne, SendOne, SortTwo } from '@icon-park/react';
+import { CornerDownRight, Delete, Drag, Edit, MoreOne, SendOne, SortTwo } from '@renderer/components/icons';
 import React, { useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 

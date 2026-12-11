@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Alert, Button, DatePicker, Empty, Input, Tag } from '@arco-design/web-react';
 import type { GitOperationOutcome } from '@/common/types/sourceControl/operationTypes';
-import { Refresh } from '@icon-park/react';
+import { Refresh } from '@renderer/components/icons';
 import { useTranslation } from 'react-i18next';
 import { gitWorkbench } from '@/common/adapter/ipcBridge';
 import type { GitWorkbenchScope } from '@/common/types/sourceControl/workbenchTypes';

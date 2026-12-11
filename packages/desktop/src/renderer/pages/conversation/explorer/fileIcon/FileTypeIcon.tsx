@@ -14,10 +14,11 @@ import catppuccinMacchiato from './catppuccinMacchiato.json';
 
 // Register both bundled catppuccin flavors once, so <Icon> resolves names
 // offline without hitting the Iconify API. Intentional, isolated deviation from
-// the @icon-park-only icon convention (see AGENTS.md): the file tree uses the
-// catppuccin file-icon theme for a softer, uniform look. The two flavors share
-// identical icon names — only the palette (and thus the prefix) differs, picked
-// by the active theme so neutral icons don't wash out on a light background.
+// the `@renderer/components/icons` (lucide-react) icon convention (see AGENTS.md):
+// the file tree uses the catppuccin file-icon theme for a softer, uniform look.
+// The two flavors share identical icon names — only the palette (and thus the
+// prefix) differs, picked by the active theme so neutral icons don't wash out on
+// a light background.
 addCollection(catppuccinLatte as IconifyJSON);
 addCollection(catppuccinMacchiato as IconifyJSON);
 

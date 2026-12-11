@@ -6,7 +6,7 @@
 
 import React, { useState } from 'react';
 import { Button, Empty, Input, Radio, Spin, Tag, Tooltip } from '@arco-design/web-react';
-import { Calendar, Filter, FolderClose, Mail, Plus, Search } from '@icon-park/react';
+import { Calendar, Filter, FolderClose, Mail, Plus, Search } from '@renderer/components/icons';
 import classNames from 'classnames';
 import { useTranslation } from 'react-i18next';
 import type { ITodoItem, TodoStatusInfo } from '@/common/types/todo/todoTypes';

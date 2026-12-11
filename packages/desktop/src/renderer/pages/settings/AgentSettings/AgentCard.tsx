@@ -6,7 +6,7 @@
 
 import React from 'react';
 import { Avatar, Button, Switch, Tag, Tooltip, Typography } from '@arco-design/web-react';
-import { Delete, EditTwo, Robot } from '@icon-park/react';
+import { Delete, EditTwo, Robot } from '@renderer/components/icons';
 import { useTranslation } from 'react-i18next';
 import type { Assistant } from '@/common/types/agent/assistantTypes';
 import { resolveAgentAvatar, useAgentLogos } from '@/renderer/utils/model/agentLogo';

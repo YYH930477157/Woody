@@ -7,7 +7,7 @@
 import { ipcBridge } from '@/common';
 import { notifyManualRestartRequired } from '@/renderer/utils/appRestart';
 import { Alert, Button, Collapse, Message, Switch, Tooltip } from '@arco-design/web-react';
-import { Copy, Down, Link } from '@icon-park/react';
+import { Copy, Down, Link } from '@renderer/components/icons';
 import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import useSWR, { mutate } from 'swr';

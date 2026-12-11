@@ -11,7 +11,7 @@ import {
   Tag,
   Tooltip,
 } from '@arco-design/web-react';
-import { Clear, Download, Plug, Power, Robot, SettingTwo, Terminal, Usb } from '@icon-park/react';
+import { Clear, Download, Plug, Power, Robot, SettingTwo, Terminal, Usb } from '@renderer/components/icons';
 import { useTranslation } from 'react-i18next';
 import { TERMINAL_BAUD_RATES, TERMINAL_NEWLINE_MODES, type TerminalNewlineMode } from '@/common/terminal/stream';
 import type { TerminalConnection } from '@/common/types/terminal';

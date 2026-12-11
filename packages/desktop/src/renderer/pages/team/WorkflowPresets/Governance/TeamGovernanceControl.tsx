@@ -6,7 +6,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { Badge, Button, InputNumber, Message, Modal, Switch, Tag, Tooltip } from '@arco-design/web-react';
-import { Shield } from '@icon-park/react';
+import { Shield } from '@renderer/components/icons';
 import { useTranslation } from 'react-i18next';
 import type { TeamGuardrails, TeamMemberWritePolicy } from '@/common/types/team/governance';
 import type { ITeamSlotWork, TeamAssistant } from '@/common/types/team/teamTypes';

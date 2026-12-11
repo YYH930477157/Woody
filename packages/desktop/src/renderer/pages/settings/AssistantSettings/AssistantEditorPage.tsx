@@ -1,6 +1,6 @@
 import type { AssistantEditorViewModel, AssistantListItem } from './types';
 import { Button } from '@arco-design/web-react';
-import { ArrowLeft } from '@icon-park/react';
+import { ArrowLeft } from '@renderer/components/icons';
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import AssistantEditorSections from './AssistantEditorSections';

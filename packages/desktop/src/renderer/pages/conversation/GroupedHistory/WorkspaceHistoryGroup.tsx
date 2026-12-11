@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { Button, Dropdown, Menu, Message, Tooltip } from '@arco-design/web-react';
-import { FolderClose, MoreOne, Plus } from '@icon-park/react';
+import { FolderClose, MoreOne, Plus } from '@renderer/components/icons';
 import classNames from 'classnames';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';

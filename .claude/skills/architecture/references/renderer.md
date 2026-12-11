@@ -28,7 +28,7 @@ packages/desktop/src/renderer/
 ## UI Library & Icon Standards
 
 - **Components**: `@arco-design/web-react` — use Arco components first
-- **Icons**: `@icon-park/react` — all icons from this library
+- **Icons**: `lucide-react` through `@renderer/components/icons` — add new icons by mapping them there; do not import `lucide-react` directly in features
 - **No raw HTML** for interactive elements (`<button>`, `<input>`, `<select>`, etc.) — use Arco equivalents
 - **Layout tags** (`<div>`, `<span>`, `<section>`, etc.) may be used freely
 

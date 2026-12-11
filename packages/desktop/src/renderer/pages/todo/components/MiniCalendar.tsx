@@ -6,7 +6,7 @@
 
 import React, { useMemo, useState } from 'react';
 import { Button, Tooltip } from '@arco-design/web-react';
-import { Left, Right } from '@icon-park/react';
+import { Left, Right } from '@renderer/components/icons';
 import classNames from 'classnames';
 import dayjs from 'dayjs';
 import { useTranslation } from 'react-i18next';

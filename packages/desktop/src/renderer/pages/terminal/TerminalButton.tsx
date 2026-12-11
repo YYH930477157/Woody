@@ -1,6 +1,6 @@
 import React, { Suspense, useState } from 'react';
 import { Button, Drawer, Spin } from '@arco-design/web-react';
-import { Terminal } from '@icon-park/react';
+import { Terminal } from '@renderer/components/icons';
 import { useTranslation } from 'react-i18next';
 
 const TerminalPanel = React.lazy(() => import('./TerminalPanel'));

@@ -6,7 +6,7 @@
 
 import React, { useState } from 'react';
 import { Alert, Badge, Button, Divider, Drawer, Message, Popconfirm, Spin, Tooltip } from '@arco-design/web-react';
-import { Moon } from '@icon-park/react';
+import { Moon } from '@renderer/components/icons';
 import { useTranslation } from 'react-i18next';
 import { ipcBridge } from '@/common';
 import NightReport from './NightReport';

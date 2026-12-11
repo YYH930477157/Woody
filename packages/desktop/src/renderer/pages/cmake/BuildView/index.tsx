@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Button, Select, Tag } from '@arco-design/web-react';
-import { Config, Pause, Play, TestTube, Tool } from '@icon-park/react';
+import { Config, Pause, Play, TestTube, Tool } from '@renderer/components/icons';
 import classNames from 'classnames';
 import { useTranslation } from 'react-i18next';
 import type { CmakeAction, CmakeJob } from '@/common/types/cmake';

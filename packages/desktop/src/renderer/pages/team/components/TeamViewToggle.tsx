@@ -6,7 +6,7 @@
 
 import React from 'react';
 import { Button, Tooltip } from '@arco-design/web-react';
-import { Dashboard, Square, ViewGridList } from '@icon-park/react';
+import { Dashboard, Square, ViewGridList } from '@renderer/components/icons';
 import { useTranslation } from 'react-i18next';
 import type { TeamViewMode } from '../hooks/useTeamViewMode';
 

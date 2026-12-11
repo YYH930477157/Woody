@@ -6,7 +6,7 @@
 
 import React, { useMemo, useState } from 'react';
 import { Button, Drawer, Empty, Tag } from '@arco-design/web-react';
-import { Plus } from '@icon-park/react';
+import { Plus } from '@renderer/components/icons';
 import { useTranslation } from 'react-i18next';
 import type { EmailSkipReason, TodoSkippedEmail } from '@/common/types/todo/todoTypes';
 import { formatFullDate } from '../todoModel';

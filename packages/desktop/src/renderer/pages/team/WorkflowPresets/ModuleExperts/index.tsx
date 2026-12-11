@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Alert, Button, Checkbox, Input, Tag } from '@arco-design/web-react';
-import { Delete, Edit, Plus } from '@icon-park/react';
+import { Delete, Edit, Plus } from '@renderer/components/icons';
 import { useTranslation } from 'react-i18next';
 import type { ModuleCardState } from '@/common/types/codebaseMemory/types';
 import { parseExpertPaths } from '@/common/types/team/moduleExperts';

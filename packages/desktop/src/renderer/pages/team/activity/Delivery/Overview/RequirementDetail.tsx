@@ -6,7 +6,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { Button, Empty, Input, Message, Modal, Tag } from '@arco-design/web-react';
-import { Close } from '@icon-park/react';
+import { Close } from '@renderer/components/icons';
 import classNames from 'classnames';
 import { useTranslation } from 'react-i18next';
 import { ipcBridge } from '@/common';

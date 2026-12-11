@@ -1,6 +1,6 @@
 import React, { Suspense, useCallback, useState } from 'react';
 import { Button, Drawer, Spin } from '@arco-design/web-react';
-import { Tool } from '@icon-park/react';
+import { Tool } from '@renderer/components/icons';
 import { useTranslation } from 'react-i18next';
 import { useOptionalPreviewContext } from '@/renderer/pages/conversation/Preview/context/PreviewContext';
 import { useLocalFilePreview } from '@/renderer/pages/conversation/Preview/hooks/useLocalFilePreview';

@@ -29,7 +29,7 @@ import {
   PreviewOpen,
   SettingTwo,
   Write,
-} from '@icon-park/react';
+} from '@renderer/components/icons';
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatDateTime } from '@/renderer/services/i18n/format';

@@ -9,7 +9,7 @@ import { type AssistantEnabledFilter, filterByEnabled, groupMyAssistants } from 
 import MyAssistantCard from './MyAssistantCard';
 import { useTalkToButler } from '@/renderer/hooks/assistant/useTalkToButler';
 import { Dropdown, Menu, Button } from '@arco-design/web-react';
-import { AllApplication, Down } from '@icon-park/react';
+import { AllApplication, Down } from '@renderer/components/icons';
 import React, { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 

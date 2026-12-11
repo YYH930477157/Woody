@@ -1,6 +1,6 @@
 import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Button, Tooltip } from '@arco-design/web-react';
-import { Attention, CloseOne, Copy, Down, FileCode, Right } from '@icon-park/react';
+import { Attention, CloseOne, Copy, Down, FileCode, Right } from '@renderer/components/icons';
 import classNames from 'classnames';
 import { useTranslation } from 'react-i18next';
 import type { CmakeJob } from '@/common/types/cmake';

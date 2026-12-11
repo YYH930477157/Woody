@@ -6,7 +6,7 @@
 
 import React from 'react';
 import { Button, Popconfirm } from '@arco-design/web-react';
-import { Undo } from '@icon-park/react';
+import { Undo } from '@renderer/components/icons';
 import { useTranslation } from 'react-i18next';
 import type { ITeamMailboxMessage } from '@/common/types/team/teamTypes';
 import { useTeamPendingMail } from './PendingMailContext';

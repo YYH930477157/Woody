@@ -12,7 +12,7 @@ import { useDiffPreviewHandlers } from '@/renderer/hooks/file/useDiffPreviewHand
 import { parseDiff } from '@/renderer/utils/file/diffUtils';
 import { downloadFileFromPath } from '@/renderer/utils/file/download';
 import { Button, Card, Message, Tag, Tooltip } from '@arco-design/web-react';
-import { Download } from '@icon-park/react';
+import { Download } from '@renderer/components/icons';
 import { createTwoFilesPatch } from 'diff';
 import React, { useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';

@@ -1,6 +1,6 @@
 import React from 'react';
 import { Button } from '@arco-design/web-react';
-import { Copy, FolderOpen, Refresh } from '@icon-park/react';
+import { Copy, FolderOpen, Refresh } from '@renderer/components/icons';
 import { useTranslation } from 'react-i18next';
 import type { CmakeProject } from '@/common/types/cmake';
 import styles from '../CmakePanel.module.css';

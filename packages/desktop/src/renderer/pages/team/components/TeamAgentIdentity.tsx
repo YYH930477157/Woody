@@ -4,7 +4,7 @@ import { resolveAgentAvatar, useAgentLogos } from '@renderer/utils/model/agentLo
 import ThemedLogo from '@/renderer/components/agent/ThemedLogo';
 import { usePresetAssistantInfo } from '@renderer/hooks/agent/usePresetAssistantInfo';
 import { getConversationOrNull } from '@/renderer/pages/conversation/utils/conversationCache';
-import { Robot } from '@icon-park/react';
+import { Robot } from '@renderer/components/icons';
 
 type Props = {
   assistant_name: string;

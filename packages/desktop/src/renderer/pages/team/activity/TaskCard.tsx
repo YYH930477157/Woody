@@ -6,7 +6,7 @@
 
 import React, { useRef, useState } from 'react';
 import { Popover, Tag, Tooltip } from '@arco-design/web-react';
-import { Down, ListView, Lock, Up } from '@icon-park/react';
+import { Down, ListView, Lock, Up } from '@renderer/components/icons';
 import { useTranslation } from 'react-i18next';
 import type { ITeamTaskItem } from '@/common/types/team/teamTypes';
 import { ACTIVITY_USER_IDENTITY } from './activityTypes';

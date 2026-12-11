@@ -6,7 +6,7 @@
 
 import React, { useState } from 'react';
 import { Button, Message } from '@arco-design/web-react';
-import { Time } from '@icon-park/react';
+import { Time } from '@renderer/components/icons';
 import { useTranslation } from 'react-i18next';
 import { advanceLeadOnboarding } from './leadOnboarding';
 import { useLeadOnboardingSnapshot } from './useLeadOnboarding';

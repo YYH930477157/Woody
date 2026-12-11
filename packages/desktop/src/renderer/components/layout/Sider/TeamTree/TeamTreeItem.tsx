@@ -6,7 +6,7 @@
 
 import React, { useMemo, useState } from 'react';
 import { Button, Dropdown, Menu, Spin } from '@arco-design/web-react';
-import { EditOne, FolderClose, MoreOne, Pushpin, Right } from '@icon-park/react';
+import { EditOne, FolderClose, MoreOne, Pushpin, Right } from '@renderer/components/icons';
 import classNames from 'classnames';
 import { useTranslation } from 'react-i18next';
 import type { ITeamSlotWork, TTeam } from '@/common/types/team/teamTypes';

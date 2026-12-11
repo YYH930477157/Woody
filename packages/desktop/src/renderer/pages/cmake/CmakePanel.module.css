@@ -8,7 +8,7 @@
   color: var(--color-text-1);
   background: var(--bg-base);
 }
-/* icon-park icons are not Arco icons, so Arco leaves no gap between them and the label. */
+/* App icons (`span.i-icon` from `@renderer/components/icons`) are not Arco icons, so Arco leaves no gap between them and the label. */
 .panel :global(.arco-btn > .i-icon + span),
 .panel :global(.arco-btn > span + .i-icon) {
   margin-left: 6px;

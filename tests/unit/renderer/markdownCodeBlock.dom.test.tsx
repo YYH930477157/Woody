@@ -16,7 +16,7 @@ vi.mock('@arco-design/web-react', () => ({
   },
 }));
 
-vi.mock('@icon-park/react', () => ({
+vi.mock('@renderer/components/icons', () => ({
   Copy: () => <span data-testid='copy-icon' />,
   Down: () => <span data-testid='down-icon' />,
   Up: () => <span data-testid='up-icon' />,

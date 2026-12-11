@@ -1,6 +1,6 @@
 import React from 'react';
 import { Button, Checkbox, Form, Input, InputNumber } from '@arco-design/web-react';
-import { Check, Save } from '@icon-park/react';
+import { Check, Save } from '@renderer/components/icons';
 import { useTranslation } from 'react-i18next';
 import { deepEqual } from '@/common/utils/deepEqual';
 import { ReadinessTag, TOOL_LABELS, ToolStatusIcon, toolReadiness, toolRows } from '../BuildView/CmakeTools';

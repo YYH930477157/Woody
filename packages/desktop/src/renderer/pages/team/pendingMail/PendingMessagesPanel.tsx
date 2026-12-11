@@ -6,7 +6,7 @@
 
 import React, { useState } from 'react';
 import { Button, Tag } from '@arco-design/web-react';
-import { Down, Mail, Up } from '@icon-park/react';
+import { Down, Mail, Up } from '@renderer/components/icons';
 import { useTranslation } from 'react-i18next';
 import { useTeamPendingMail } from './PendingMailContext';
 import WithdrawMessageButton from './WithdrawMessageButton';

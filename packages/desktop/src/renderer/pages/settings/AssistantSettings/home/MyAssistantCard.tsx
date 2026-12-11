@@ -8,7 +8,7 @@ import type { AssistantListItem } from '../types';
 import AssistantAvatar from '../AssistantAvatar';
 import RuntimeBadge from './RuntimeBadge';
 import { Button, Dropdown, Menu, Switch, Tooltip } from '@arco-design/web-react';
-import { Attention, MoreOne } from '@icon-park/react';
+import { Attention, MoreOne } from '@renderer/components/icons';
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 

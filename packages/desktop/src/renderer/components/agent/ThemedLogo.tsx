@@ -19,7 +19,7 @@
  * `currentColor`) and cached per URL — no manual logo lists to maintain.
  */
 
-import { LinkCloud } from '@icon-park/react';
+import { LinkCloud } from '@renderer/components/icons';
 import React, { useEffect, useState } from 'react';
 
 /**

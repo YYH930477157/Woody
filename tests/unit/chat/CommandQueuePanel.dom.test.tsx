@@ -54,7 +54,7 @@ vi.mock('@arco-design/web-react', () => {
   return { Button, Dropdown, Menu, Modal, Tooltip, Typography };
 });
 
-vi.mock('@icon-park/react', () => ({
+vi.mock('@renderer/components/icons', () => ({
   CornerDownRight: () => <span data-testid='corner-down-right-icon' />,
   Delete: () => <span data-testid='delete-icon' />,
   Drag: () => <span data-testid='drag-icon' />,

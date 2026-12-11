@@ -6,7 +6,7 @@
 
 import React from 'react';
 import { Button, Checkbox, Popconfirm, Tooltip } from '@arco-design/web-react';
-import { Delete, Edit, FolderClose, Hourglass, ListCheckbox, Mail, Peoples, PlayOne } from '@icon-park/react';
+import { Delete, Edit, FolderClose, Hourglass, ListCheckbox, Mail, Peoples, PlayOne } from '@renderer/components/icons';
 import classNames from 'classnames';
 import { useTranslation } from 'react-i18next';
 import type { ITodoItem } from '@/common/types/todo/todoTypes';

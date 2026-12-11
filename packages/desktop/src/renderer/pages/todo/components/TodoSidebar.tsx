@@ -6,7 +6,16 @@
 
 import React from 'react';
 import { Button } from '@arco-design/web-react';
-import { CalendarThirty, CheckOne, Fire, FolderClose, Hourglass, Inbox, Mosaic, Plus } from '@icon-park/react';
+import {
+  CalendarThirty,
+  CheckOne,
+  Fire,
+  FolderClose,
+  Hourglass,
+  Inbox,
+  Mosaic,
+  Plus,
+} from '@renderer/components/icons';
 import classNames from 'classnames';
 import { useTranslation } from 'react-i18next';
 import type { DayLoad } from '../heatmapModel';

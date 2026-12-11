@@ -1,6 +1,6 @@
 import React from 'react';
 import { Button } from '@arco-design/web-react';
-import { CloseSmall, Crown } from '@icon-park/react';
+import { CloseSmall, Crown } from '@renderer/components/icons';
 import { useTranslation } from 'react-i18next';
 import { AssistantOptionLabel, type TeamAssistantOption } from '../assistantSelectUtils';
 

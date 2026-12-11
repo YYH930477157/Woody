@@ -14,7 +14,7 @@ import { useLayoutContext } from '@/renderer/hooks/context/LayoutContext';
 import { useSendBoxFooter } from '@/renderer/components/chat/SendBox/useFooterLayout';
 import { AgentLogoIcon } from './AgentBadge';
 import { Dropdown, Menu, Message, Tooltip } from '@arco-design/web-react';
-import { Down } from '@icon-park/react';
+import { Down } from '@renderer/components/icons';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import RuntimeSelectorPill from './RuntimeSelectorPill';

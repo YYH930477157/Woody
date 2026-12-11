@@ -6,7 +6,7 @@
 
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { Drag } from '@icon-park/react';
+import { Drag } from '@renderer/components/icons';
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 

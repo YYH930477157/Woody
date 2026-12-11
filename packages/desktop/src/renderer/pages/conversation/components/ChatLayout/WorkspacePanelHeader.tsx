@@ -1,5 +1,5 @@
 import { WORKSPACE_HEADER_HEIGHT } from '@/renderer/pages/conversation/utils/layoutCalc';
-import { ExpandLeft, ExpandRight } from '@icon-park/react';
+import { ExpandLeft, ExpandRight } from '@renderer/components/icons';
 import React from 'react';
 import WorkspaceOpenButton from './WorkspaceOpenButton';
 

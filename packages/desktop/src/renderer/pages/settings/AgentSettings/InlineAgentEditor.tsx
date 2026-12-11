@@ -12,7 +12,7 @@ import { useAssistantList } from '@/renderer/hooks/assistant';
 import { resolveAvatarImageSrc } from '@/renderer/pages/settings/AssistantSettings/assistantUtils';
 import { resolveAssistantAvatar } from '@/renderer/utils/model/assistantAvatar';
 import { Alert, Avatar, Button, Collapse, Input, Message, Typography } from '@arco-design/web-react';
-import { CheckOne, CloseOne } from '@icon-park/react';
+import { CheckOne, CloseOne } from '@renderer/components/icons';
 import EmojiPicker from '@/renderer/components/chat/EmojiPicker';
 import CodeMirror from '@uiw/react-codemirror';
 import { json } from '@codemirror/lang-json';

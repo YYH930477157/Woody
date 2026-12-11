@@ -5,7 +5,7 @@
  */
 
 import React from 'react';
-import { Mail } from '@icon-park/react';
+import { Mail } from '@renderer/components/icons';
 import { useTranslation } from 'react-i18next';
 import { useTeammateDigest } from './TeammateDigestContext';
 

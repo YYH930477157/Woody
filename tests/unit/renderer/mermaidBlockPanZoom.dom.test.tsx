@@ -50,7 +50,7 @@ const makeIcon = vi.hoisted(
     }) => <span data-icon={name} data-testid={testId} title={title} onClick={onClick} />
 );
 
-vi.mock('@icon-park/react', () => ({
+vi.mock('@renderer/components/icons', () => ({
   Copy: makeIcon('copy'),
   PreviewOpen: makeIcon('preview-open'),
   ZoomIn: makeIcon('zoom-in'),

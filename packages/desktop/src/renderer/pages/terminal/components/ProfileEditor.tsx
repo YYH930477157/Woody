@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Button, Checkbox, Form, Input, Modal, Radio, Select, Tooltip } from '@arco-design/web-react';
-import { Refresh, Terminal, Usb } from '@icon-park/react';
+import { Refresh, Terminal, Usb } from '@renderer/components/icons';
 import { useTranslation } from 'react-i18next';
 import { ipcBridge } from '@/common';
 import { TERMINAL_BAUD_RATES } from '@/common/terminal/stream';

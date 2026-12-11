@@ -6,7 +6,7 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import { Button, Collapse, Input, Spin } from '@arco-design/web-react';
-import { Delete, Edit, Plus } from '@icon-park/react';
+import { Delete, Edit, Plus } from '@renderer/components/icons';
 import classNames from 'classnames';
 import { useTranslation } from 'react-i18next';
 import { gitWorkbench } from '@/common/adapter/ipcBridge';

@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Button, Message, Modal } from '@arco-design/web-react';
-import { RightBranchOne } from '@icon-park/react';
+import { RightBranchOne } from '@renderer/components/icons';
 import { useTranslation } from 'react-i18next';
 import { gitWorkbench } from '@/common/adapter/ipcBridge';
 import type { GitOperationOutcome, TeamWorktreeInfo } from '@/common/types/sourceControl/operationTypes';

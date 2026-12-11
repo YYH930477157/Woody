@@ -16,7 +16,7 @@ import ModalHOC from '@/renderer/utils/ui/ModalHOC';
 import AionModal from '@/renderer/components/base/AionModal';
 import { formatNumber } from '@/renderer/services/i18n/format';
 import { InputNumber, Select } from '@arco-design/web-react';
-import { PreviewOpen } from '@icon-park/react';
+import { PreviewOpen } from '@renderer/components/icons';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import useModeModeList from '@renderer/hooks/agent/useModeModeList';

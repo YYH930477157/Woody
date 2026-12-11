@@ -6,7 +6,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Button, Input, Modal, Popconfirm, Spin, Switch, Tag } from '@arco-design/web-react';
-import { DeleteFour, DocSearch, Edit, Plus, Refresh } from '@icon-park/react';
+import { DeleteFour, DocSearch, Edit, Plus, Refresh } from '@renderer/components/icons';
 import { useTranslation } from 'react-i18next';
 import { plane } from '@/common/adapter/ipcBridge';
 import type { PlaneConfigView, PlaneConnectionView, PlaneTestResult } from '@/common/types/todo/planeTypes';

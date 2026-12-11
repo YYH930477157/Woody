@@ -6,7 +6,7 @@
 
 import React, { useState } from 'react';
 import { Button, Radio, Tag, Tooltip } from '@arco-design/web-react';
-import { CheckOne, RightBar } from '@icon-park/react';
+import { CheckOne, RightBar } from '@renderer/components/icons';
 import classNames from 'classnames';
 import { useTranslation } from 'react-i18next';
 import type { ITeamUserQuestion } from '@/common/types/team/teamTypes';

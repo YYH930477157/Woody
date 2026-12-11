@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Button, Input, Modal, Popconfirm, Spin, Switch, Tag, Tooltip } from '@arco-design/web-react';
-import { DeleteFour, Edit, Refresh, Search, Star, Upload } from '@icon-park/react';
+import { DeleteFour, Edit, Refresh, Search, Star, Upload } from '@renderer/components/icons';
 import { useTranslation } from 'react-i18next';
 import { websitePasswords } from '@/common/adapter/ipcBridge';
 import type { WebsiteAccount, WebsitePasswordStatus } from '@/common/types/websitePasswords';

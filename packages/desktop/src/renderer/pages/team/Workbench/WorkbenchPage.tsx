@@ -6,7 +6,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Badge, Button, Tabs, Tag, Tooltip } from '@arco-design/web-react';
-import { SettingTwo, Workbench } from '@icon-park/react';
+import { SettingTwo, Workbench } from '@renderer/components/icons';
 import classNames from 'classnames';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useSearchParams } from 'react-router-dom';

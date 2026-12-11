@@ -6,7 +6,7 @@
 
 import React, { useState } from 'react';
 import { Button, Message, Tag } from '@arco-design/web-react';
-import { Edit, Lock, Pause, Shield } from '@icon-park/react';
+import { Edit, Lock, Pause, Shield } from '@renderer/components/icons';
 import { useTranslation } from 'react-i18next';
 import {
   canGrantViolation,

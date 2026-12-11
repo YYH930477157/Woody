@@ -8,7 +8,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { Button, Empty, Message, Spin, Tag } from '@arco-design/web-react';
-import { ArrowRight, Calendar, Check, Mail, Refresh } from '@icon-park/react';
+import { ArrowRight, Calendar, Check, Mail, Refresh } from '@renderer/components/icons';
 import dayjs from 'dayjs';
 import { ipcBridge } from '@/common';
 import type { TodoScanSession, TodoStatusInfo } from '@/common/types/todo/todoTypes';

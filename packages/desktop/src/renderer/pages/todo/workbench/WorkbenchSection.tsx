@@ -6,7 +6,7 @@
 
 import React from 'react';
 import { Button, Popconfirm } from '@arco-design/web-react';
-import { Right, Workbench } from '@icon-park/react';
+import { Right, Workbench } from '@renderer/components/icons';
 import { useTranslation } from 'react-i18next';
 import type { ITodoItem } from '@/common/types/todo/todoTypes';
 import { formatFullDate } from '../todoModel';

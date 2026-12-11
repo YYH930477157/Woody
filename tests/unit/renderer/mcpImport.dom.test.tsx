@@ -59,7 +59,7 @@ vi.mock('@/renderer/components/base/AionSteps', () => {
   return { default: Steps };
 });
 
-vi.mock('@icon-park/react', () => ({
+vi.mock('@renderer/components/icons', () => ({
   Check: () => <span>check</span>,
 }));
 

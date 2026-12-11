@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Button, Modal, Select, Tabs } from '@arco-design/web-react';
-import { BranchTwo } from '@icon-park/react';
+import { BranchTwo } from '@renderer/components/icons';
 import { useTranslation } from 'react-i18next';
 import { isElectronDesktop } from '@renderer/utils/platform';
 import { gitWorkbench } from '@/common/adapter/ipcBridge';

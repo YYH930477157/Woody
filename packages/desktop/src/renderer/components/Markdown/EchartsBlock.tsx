@@ -11,7 +11,7 @@ import { vs, vs2015 } from 'react-syntax-highlighter/dist/esm/styles/hljs';
 import * as echarts from 'echarts';
 
 import { Message } from '@arco-design/web-react';
-import { Copy, PreviewOpen } from '@icon-park/react';
+import { Copy, PreviewOpen } from '@renderer/components/icons';
 import { usePreviewContext } from '@/renderer/pages/conversation/Preview';
 import { copyText } from '@/renderer/utils/ui/clipboard';
 import { parseEChartsOption } from './echartsUtils';

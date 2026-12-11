@@ -6,7 +6,7 @@
 
 import React from 'react';
 import { Button, Tooltip } from '@arco-design/web-react';
-import { Refresh } from '@icon-park/react';
+import { Refresh } from '@renderer/components/icons';
 import { useTranslation } from 'react-i18next';
 import type { PlaneConnectionView } from '@/common/types/todo/planeTypes';
 

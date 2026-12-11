@@ -5,7 +5,7 @@
  */
 
 import { Tooltip } from '@arco-design/web-react';
-import { BookOpen, Lightning, Timer } from '@icon-park/react';
+import { BookOpen, Lightning, Timer } from '@renderer/components/icons';
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 

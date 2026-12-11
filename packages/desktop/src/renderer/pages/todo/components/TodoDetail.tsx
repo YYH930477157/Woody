@@ -6,7 +6,7 @@
 
 import React, { useState } from 'react';
 import { Button, Checkbox, Input, Popconfirm, Radio, Tag, Tooltip } from '@arco-design/web-react';
-import { Close, Delete, Edit, Hourglass, Mail, Notes, PeopleMinus, Plus, Quote } from '@icon-park/react';
+import { Close, Delete, Edit, Hourglass, Mail, Notes, PeopleMinus, Plus, Quote } from '@renderer/components/icons';
 import classNames from 'classnames';
 import { useTranslation } from 'react-i18next';
 import type { ITodoItem, ITodoSubtask } from '@/common/types/todo/todoTypes';

@@ -10,7 +10,7 @@ import type { SidebarItem } from '@/common/types/sidebar';
 import { useAgentLogos } from '@/renderer/utils/model/agentLogo';
 import { emitter } from '@/renderer/utils/emitter';
 import { Button, Checkbox, Empty, Message, Modal, Spin } from '@arco-design/web-react';
-import { DeleteOne, FolderClose, ListCheckbox, MessageOne, Peoples, Robot } from '@icon-park/react';
+import { DeleteOne, FolderClose, ListCheckbox, MessageOne, Peoples, Robot } from '@renderer/components/icons';
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import useSWR from 'swr';

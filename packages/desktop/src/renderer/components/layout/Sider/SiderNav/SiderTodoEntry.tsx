@@ -6,7 +6,7 @@
 
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import { Calendar } from '@icon-park/react';
+import { Calendar } from '@renderer/components/icons';
 import type { SiderTooltipProps } from '@renderer/utils/ui/siderTooltip';
 import SiderNavRow from './SiderNavRow';
 

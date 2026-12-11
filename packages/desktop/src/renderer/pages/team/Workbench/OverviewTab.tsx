@@ -6,7 +6,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { Button, Empty, Spin, Tag } from '@arco-design/web-react';
-import { Peoples } from '@icon-park/react';
+import { Peoples } from '@renderer/components/icons';
 import { useTranslation } from 'react-i18next';
 import { ipcBridge } from '@/common';
 import type { TeammateStatus } from '@/common/types/team/teamTypes';

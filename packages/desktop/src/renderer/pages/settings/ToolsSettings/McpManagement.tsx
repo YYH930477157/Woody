@@ -1,5 +1,5 @@
 import { Button, Collapse, Dropdown, Menu, Modal } from '@arco-design/web-react';
-import { Down, Plus } from '@icon-park/react';
+import { Down, Plus } from '@renderer/components/icons';
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { BUILTIN_IMAGE_GEN_ID, BUILTIN_IMAGE_GEN_NAME, type IMcpServer } from '@/common/config/storage';

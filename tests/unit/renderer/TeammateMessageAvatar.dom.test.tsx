@@ -27,7 +27,7 @@ vi.mock('@/renderer/pages/conversation/utils/conversationCache', () => ({
   getConversationOrNull: (...args: unknown[]) => getConversationOrNullMock(...args),
 }));
 
-vi.mock('@icon-park/react', () => ({
+vi.mock('@renderer/components/icons', () => ({
   Robot: ({ size, className }: { size?: number; className?: string }) => (
     <span data-testid='robot-fallback' className={className} data-size={size} />
   ),

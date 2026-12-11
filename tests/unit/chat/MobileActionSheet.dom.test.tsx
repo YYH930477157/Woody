@@ -16,7 +16,7 @@ vi.mock('react-i18next', () => ({
   }),
 }));
 
-vi.mock('@icon-park/react', () => ({
+vi.mock('@renderer/components/icons', () => ({
   Left: () => <span aria-hidden='true'>‹</span>,
   Right: () => <span aria-hidden='true'>›</span>,
 }));

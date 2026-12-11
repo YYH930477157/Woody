@@ -2,7 +2,7 @@ import type { BuiltinAutoSkill, SkillInfo } from '../types';
 import type { IMcpServer } from '@/common/config/storage';
 import { DROPDOWN_SEARCH_THRESHOLD } from '@/renderer/components/agent/runtimeSelectorOptions';
 import { Button, Select, Tooltip } from '@arco-design/web-react';
-import { Brain, Lightning, LinkCloud, Shield, Toolkit } from '@icon-park/react';
+import { Brain, Lightning, LinkCloud, Shield, Toolkit } from '@renderer/components/icons';
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';

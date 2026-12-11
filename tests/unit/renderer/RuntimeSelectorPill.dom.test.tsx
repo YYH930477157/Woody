@@ -13,7 +13,7 @@ vi.mock('@/renderer/components/agent/MarqueePillLabel', () => ({
   default: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
 }));
 
-vi.mock('@icon-park/react', () => ({
+vi.mock('@renderer/components/icons', () => ({
   Loading: ({ className }: { className?: string }) => <span aria-hidden='true' className={className} />,
 }));
 

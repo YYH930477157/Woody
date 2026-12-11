@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { Button, Input, InputNumber, Popover, Radio, Select, Switch, Tooltip } from '@arco-design/web-react';
-import { Close, Keyboard, Lightning, SendOne, SettingTwo } from '@icon-park/react';
+import { Close, Keyboard, Lightning, SendOne, SettingTwo } from '@renderer/components/icons';
 import classNames from 'classnames';
 import { useTranslation } from 'react-i18next';
 import type { TerminalWait } from '@/common/types/terminal';

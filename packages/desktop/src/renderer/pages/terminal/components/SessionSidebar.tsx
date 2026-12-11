@@ -1,6 +1,6 @@
 import React from 'react';
 import { Button, Dropdown, Menu, Popconfirm, Tooltip } from '@arco-design/web-react';
-import { Close, Delete, Edit, Plus, Power, Robot, Terminal, Usb } from '@icon-park/react';
+import { Close, Delete, Edit, Plus, Power, Robot, Terminal, Usb } from '@renderer/components/icons';
 import classNames from 'classnames';
 import { useTranslation } from 'react-i18next';
 import type { TerminalConnection, TerminalProfile } from '@/common/types/terminal';

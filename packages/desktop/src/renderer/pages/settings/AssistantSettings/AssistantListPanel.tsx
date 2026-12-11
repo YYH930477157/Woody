@@ -12,7 +12,7 @@ import { DndContext, PointerSensor, closestCenter, useSensor, useSensors } from 
 import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { Button, Dropdown, Menu, Switch, Tag, Tooltip } from '@arco-design/web-react';
-import { Attention, Drag, MoreOne } from '@icon-park/react';
+import { Attention, Drag, MoreOne } from '@renderer/components/icons';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 

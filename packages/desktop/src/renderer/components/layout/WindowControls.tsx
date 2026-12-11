@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Minus, CloseSmall } from '@icon-park/react';
+import { Minus, CloseSmall } from '@renderer/components/icons';
 import { ipcBridge } from '@/common';
 
 const WindowMaximizeIcon: React.FC<{ size?: number }> = ({ size = 14 }) => (

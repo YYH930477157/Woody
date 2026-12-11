@@ -9,7 +9,7 @@ import { useTranslation } from 'react-i18next';
 import { Form, Input, Select, Message, TimePicker, Radio, Button, Switch } from '@arco-design/web-react';
 import AionModal from '@renderer/components/base/AionModal';
 import ThemedLogo from '@/renderer/components/agent/ThemedLogo';
-import { Down, Robot } from '@icon-park/react';
+import { Down, Robot } from '@renderer/components/icons';
 import { ipcBridge } from '@/common';
 import { resolveLocaleKey } from '@/common/utils';
 import type { ICreateCronJobParams, ICronJob, ICronJobUpdateParams } from '@/common/adapter/ipcBridge';

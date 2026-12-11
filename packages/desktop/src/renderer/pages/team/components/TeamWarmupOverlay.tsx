@@ -5,7 +5,7 @@
  */
 
 import React from 'react';
-import { Refresh } from '@icon-park/react';
+import { Refresh } from '@renderer/components/icons';
 import { useTranslation } from 'react-i18next';
 import type { TeamAssistant } from '@/common/types/team/teamTypes';
 import type { TeamWarmupMemberState, TeamWarmupPhase } from '../hooks/useTeamWarmup';

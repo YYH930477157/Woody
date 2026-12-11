@@ -12,7 +12,7 @@ import { getConversationOrNull } from '@/renderer/pages/conversation/utils/conve
 import { resolveConversationBackend } from '@/renderer/pages/conversation/utils/conversationAssistantIdentity';
 import { resolveAgentAvatar, useAgentLogos } from '@renderer/utils/model/agentLogo';
 import { usePresetAssistantInfo } from '@renderer/hooks/agent/usePresetAssistantInfo';
-import { Robot } from '@icon-park/react';
+import { Robot } from '@renderer/components/icons';
 
 type Props = {
   conversation_id: string;

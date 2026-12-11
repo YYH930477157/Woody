@@ -1,6 +1,6 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Button, Message, Tooltip } from '@arco-design/web-react';
-import { Copy, Down, Redo, Robot } from '@icon-park/react';
+import { Copy, Down, Redo, Robot } from '@renderer/components/icons';
 import classNames from 'classnames';
 import { useTranslation } from 'react-i18next';
 import { formatHexdump } from '@/common/terminal/stream';

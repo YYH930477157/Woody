@@ -276,7 +276,7 @@ vi.mock('@arco-design/web-react', () => ({
     </button>
   ),
 }));
-vi.mock('@icon-park/react', () => ({
+vi.mock('@renderer/components/icons', () => ({
   Brain: () => null,
   MagicHat: () => null,
   Shield: () => null,

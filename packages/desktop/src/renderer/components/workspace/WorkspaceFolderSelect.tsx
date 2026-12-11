@@ -5,7 +5,7 @@
  */
 
 import { ipcBridge } from '@/common';
-import { Check, Close, Down, FolderClose, FolderOpen } from '@icon-park/react';
+import { Check, Close, Down, FolderClose, FolderOpen } from '@renderer/components/icons';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { DEFAULT_RECENT_WS_KEY, addRecentWorkspace, getRecentWorkspaces } from './recentWorkspaces';
 

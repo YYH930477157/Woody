@@ -7,7 +7,7 @@
 import AionModal from '@renderer/components/base/AionModal';
 import { openExternalUrl } from '@/renderer/utils/platform';
 import { Button } from '@arco-design/web-react';
-import { Down } from '@icon-park/react';
+import { Down } from '@renderer/components/icons';
 import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 

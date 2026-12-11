@@ -9,7 +9,7 @@ import { ipcBridge } from '@/common';
 import type { ICronJob } from '@/common/adapter/ipcBridge';
 import { useLayoutContext } from '@/renderer/hooks/context/LayoutContext';
 import { Button, Tooltip } from '@arco-design/web-react';
-import { AlarmClock } from '@icon-park/react';
+import { AlarmClock } from '@renderer/components/icons';
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';

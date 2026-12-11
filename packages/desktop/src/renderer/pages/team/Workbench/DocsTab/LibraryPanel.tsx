@@ -6,7 +6,7 @@
 
 import React, { useState } from 'react';
 import { Button, Message, Popconfirm, Spin, Tag, Tooltip } from '@arco-design/web-react';
-import { DeleteOne, FileText, FolderOpen, Refresh } from '@icon-park/react';
+import { DeleteOne, FileText, FolderOpen, Refresh } from '@renderer/components/icons';
 import { useTranslation } from 'react-i18next';
 import { ipcBridge } from '@/common';
 import type { DocAddResult, DocRecord } from '@/common/types/todo/docLibrary';

@@ -23,7 +23,7 @@ vi.mock('@arco-design/web-react', async (importOriginal) => {
   };
 });
 
-vi.mock('@icon-park/react', async () => {
+vi.mock('@renderer/components/icons', async () => {
   const ReactModule = await vi.importActual<typeof import('react')>('react');
   const icon = (name: string) =>
     function MockIcon(props: Record<string, unknown>) {

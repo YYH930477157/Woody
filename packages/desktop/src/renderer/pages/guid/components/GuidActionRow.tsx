@@ -33,7 +33,7 @@ import {
   Plus,
   Shield,
   UploadOne,
-} from '@icon-park/react';
+} from '@renderer/components/icons';
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import styles from '../index.module.css';

@@ -49,18 +49,18 @@ const SidebarIcon: React.FC<{ size?: number; strokeWidth?: number }> = ({ size =
   <svg
     width={size}
     height={size}
-    viewBox='0 0 48 48'
+    viewBox='0 0 24 24'
     fill='none'
     stroke='currentColor'
-    strokeWidth={strokeWidth}
+    strokeWidth={strokeWidth / 2}
     strokeLinecap='round'
     strokeLinejoin='round'
     aria-hidden='true'
     focusable='false'
     style={{ display: 'inline-block', verticalAlign: 'middle' }}
   >
-    <rect x='6' y='10' width='36' height='28' rx='5' />
-    <line x1='18' y1='10' x2='18' y2='38' />
+    <rect x='3' y='3' width='18' height='18' rx='2' />
+    <line x1='9' y1='3' x2='9' y2='21' />
   </svg>
 );
 

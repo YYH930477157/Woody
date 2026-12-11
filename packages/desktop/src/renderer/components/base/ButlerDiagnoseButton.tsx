@@ -5,7 +5,7 @@
  */
 
 import { useTalkToButler } from '@/renderer/hooks/assistant/useTalkToButler';
-import { Robot } from '@icon-park/react';
+import { Robot } from '@renderer/components/icons';
 import classNames from 'classnames';
 import React, { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -55,9 +55,9 @@ const ButlerDiagnoseButton: React.FC<ButlerDiagnoseButtonProps> = ({ errorText, 
         className
       )}
     >
-      {/* No pt offset: @icon-park's Robot glyph is vertically centered in its
-          viewBox (unlike Comment in FeedbackButton), so items-center alone
-          lines it up with the text baseline. */}
+      {/* No pt offset: the Robot icon (`lucide-react` Bot via `@renderer/components/icons`)
+          is vertically centered in its viewBox (unlike Comment in FeedbackButton), so
+          items-center alone lines it up with the text baseline. */}
       <Robot theme='outline' size='14' fill='currentColor' className='flex-shrink-0' />
       <span>{t('settings.talkToButler.solveWithButler')}</span>
     </button>

@@ -29,7 +29,7 @@ vi.mock('@/renderer/components/agent/MarqueePillLabel', () => ({
 
 const menuContext = React.createContext<((key: string) => void) | null>(null);
 
-vi.mock('@icon-park/react', () => ({
+vi.mock('@renderer/components/icons', () => ({
   Down: () => <span aria-hidden='true'>v</span>,
   Loading: ({ className }: { className?: string }) => <span aria-hidden='true' className={className} />,
   Robot: ({ className }: { className?: string }) => <span aria-hidden='true' className={className} />,

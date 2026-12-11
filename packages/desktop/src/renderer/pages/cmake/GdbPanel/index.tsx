@@ -13,7 +13,7 @@ import {
   Refresh,
   Save,
   Square,
-} from '@icon-park/react';
+} from '@renderer/components/icons';
 import classNames from 'classnames';
 import { useTranslation } from 'react-i18next';
 import type { CmakeConfiguration } from '@/common/types/cmake';

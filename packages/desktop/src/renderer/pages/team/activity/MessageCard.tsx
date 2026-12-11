@@ -6,7 +6,7 @@
 
 import React, { useRef, useState } from 'react';
 import { Tag, Tooltip } from '@arco-design/web-react';
-import { Announcement, Down, Mail, Paperclip, Up } from '@icon-park/react';
+import { Announcement, Down, Mail, Paperclip, Up } from '@renderer/components/icons';
 import { useTranslation } from 'react-i18next';
 import type { ITeamMailboxMessage } from '@/common/types/team/teamTypes';
 import { ACTIVITY_USER_IDENTITY, isBroadcastMessage, isSystemMessageType } from './activityTypes';

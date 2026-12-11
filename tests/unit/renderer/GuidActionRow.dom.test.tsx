@@ -56,7 +56,7 @@ vi.mock('@/renderer/utils/platform', () => ({
   isElectronDesktop: () => environment.isDesktop,
 }));
 
-vi.mock('@icon-park/react', () => {
+vi.mock('@renderer/components/icons', () => {
   const Icon = () => <span aria-hidden='true' />;
   return {
     ArrowUp: Icon,

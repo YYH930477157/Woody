@@ -25,7 +25,7 @@ import {
   Robot,
   System,
   Toolkit,
-} from '@icon-park/react';
+} from '@renderer/components/icons';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useExtI18n } from '@/renderer/hooks/system/useExtI18n';

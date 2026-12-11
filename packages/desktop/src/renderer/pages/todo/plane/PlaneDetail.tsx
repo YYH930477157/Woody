@@ -6,7 +6,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { Button, Input, Select, Tooltip } from '@arco-design/web-react';
-import { Bug, CheckCorrect, LinkOut, Send } from '@icon-park/react';
+import { Bug, CheckCorrect, LinkOut, Send } from '@renderer/components/icons';
 import classNames from 'classnames';
 import { useTranslation } from 'react-i18next';
 import type { PlaneStateGroup, PlaneStateOption, TodoPlaneRef } from '@/common/types/todo/planeTypes';

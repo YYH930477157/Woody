@@ -6,7 +6,7 @@
 
 import React from 'react';
 import { Button } from '@arco-design/web-react';
-import { Help } from '@icon-park/react';
+import { Help } from '@renderer/components/icons';
 import { useTranslation } from 'react-i18next';
 import { useTeamQuestionContext } from './TeamQuestionContext';
 

@@ -9,7 +9,7 @@ import type { Assistant } from '@/common/types/agent/assistantTypes';
 import { resolveLocaleKey } from '@/common/utils';
 import AssistantAvatar from '@/renderer/pages/settings/AssistantSettings/AssistantAvatar';
 import type { ManagedAgent } from '@/renderer/utils/model/agentTypes';
-import { Right } from '@icon-park/react';
+import { Right } from '@renderer/components/icons';
 import { Tooltip, Typography } from '@arco-design/web-react';
 import React from 'react';
 import { useTranslation } from 'react-i18next';

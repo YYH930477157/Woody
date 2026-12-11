@@ -6,7 +6,7 @@
 
 import React, { useState } from 'react';
 import { Button, Tag, Tooltip } from '@arco-design/web-react';
-import { CheckOne, Down, Help, ListView, Lock, Refresh, Shield, Up } from '@icon-park/react';
+import { CheckOne, Down, Help, ListView, Lock, Refresh, Shield, Up } from '@renderer/components/icons';
 import { useTranslation } from 'react-i18next';
 import type { ModuleCardState } from '@/common/types/codebaseMemory/types';
 import { canGrantViolation } from '@/common/types/team/governance';

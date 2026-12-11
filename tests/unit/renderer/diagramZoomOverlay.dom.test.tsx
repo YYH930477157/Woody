@@ -14,7 +14,7 @@ vi.mock('react-i18next', () => ({
 
 const makeIcon = vi.hoisted(() => (name: string) => () => <span data-icon={name} />);
 
-vi.mock('@icon-park/react', () => ({
+vi.mock('@renderer/components/icons', () => ({
   Close: makeIcon('close'),
   ZoomIn: makeIcon('zoom-in'),
   ZoomOut: makeIcon('zoom-out'),

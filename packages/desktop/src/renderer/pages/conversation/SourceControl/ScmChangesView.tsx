@@ -18,7 +18,7 @@
  * indent under their folder.
  */
 
-import { Down, Minus, Plus, Right, Undo } from '@icon-park/react';
+import { Down, Minus, Plus, Right, Undo } from '@renderer/components/icons';
 import { Button, Spin } from '@arco-design/web-react';
 import React, { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';

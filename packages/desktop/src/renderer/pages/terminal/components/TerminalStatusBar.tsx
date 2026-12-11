@@ -1,6 +1,6 @@
 import React from 'react';
 import { Tooltip } from '@arco-design/web-react';
-import { Download, Time, Upload } from '@icon-park/react';
+import { Download, Time, Upload } from '@renderer/components/icons';
 import classNames from 'classnames';
 import { useTranslation } from 'react-i18next';
 import type { TerminalConnection } from '@/common/types/terminal';

@@ -18,15 +18,37 @@ body,
 }
 
 /*
- * icon-park 图标修正：其外层 `span.i-icon` 默认为 inline，SVG 按文字基线排布、
- * 底部留基线间隙，导致图标视觉整体偏上（尤其在 flex 容器里与文字/其它元素并排时）。
- * 统一改为居中的 inline-flex，让图标真正垂直居中，不再上飘。全局一处修，治本。
+ * Shared icon wrapper styles (`@renderer/components/icons` renders `span.i-icon`).
+ * Uses centered inline-flex + middle vertical-align so icons sit vertically centered
+ * in buttons, menus, tabs, and inline text without baseline drift.
  */
 .i-icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  color: inherit;
+  font-style: normal;
+  line-height: 0;
+  text-align: center;
+  text-transform: none;
   vertical-align: middle;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.i-icon-spin svg {
+  animation: i-icon-spin 1s infinite linear;
+}
+
+.i-icon-rtl {
+  transform: scaleX(-1);
+}
+
+@keyframes i-icon-spin {
+  100% {
+    transform: rotate(360deg);
+  }
 }
 
 .loading {

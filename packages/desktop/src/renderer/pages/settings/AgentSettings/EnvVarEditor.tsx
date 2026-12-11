@@ -6,7 +6,7 @@
 
 import React, { useCallback, useState } from 'react';
 import { Button, Input } from '@arco-design/web-react';
-import { Plus, Delete, PreviewOpen, PreviewClose } from '@icon-park/react';
+import { Plus, Delete, PreviewOpen, PreviewClose } from '@renderer/components/icons';
 import { useTranslation } from 'react-i18next';
 import { uuid } from '@/common/utils';
 

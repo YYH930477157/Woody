@@ -6,7 +6,7 @@
 
 import { useTalkToButler } from '@/renderer/hooks/assistant/useTalkToButler';
 import { Button, Dropdown, Menu } from '@arco-design/web-react';
-import { Down } from '@icon-park/react';
+import { Down } from '@renderer/components/icons';
 import classNames from 'classnames';
 import React, { useCallback } from 'react';
 

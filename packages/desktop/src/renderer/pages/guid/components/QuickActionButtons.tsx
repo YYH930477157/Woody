@@ -5,7 +5,7 @@
  */
 
 import { webui } from '@/common/adapter/ipcBridge';
-import { Earth } from '@icon-park/react';
+import { Earth } from '@renderer/components/icons';
 import React, { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';

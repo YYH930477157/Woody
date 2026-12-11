@@ -5,7 +5,7 @@
  */
 
 import { Button, Select, Tooltip } from '@arco-design/web-react';
-import { Plus, SendOne, TreeList, Undo, ViewList } from '@icon-park/react';
+import { Plus, SendOne, TreeList, Undo, ViewList } from '@renderer/components/icons';
 import React, { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { GitBranch } from '@/common/types/sourceControl/gitWorkflowTypes';

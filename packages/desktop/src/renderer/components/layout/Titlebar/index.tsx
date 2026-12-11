@@ -1,6 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import classNames from 'classnames';
-import { ArrowCircleLeft, ArrowLeft, ArrowRight, ExpandLeft, ExpandRight, Peoples, Search } from '@icon-park/react';
+import {
+  ArrowCircleLeft,
+  ArrowLeft,
+  ArrowRight,
+  ExpandLeft,
+  ExpandRight,
+  Peoples,
+  Search,
+} from '@renderer/components/icons';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router-dom';
 
@@ -25,74 +33,47 @@ interface TitlebarProps {
 }
 
 // Bug-report icon: a speech bubble with a centred "?" mark, reading as "report an
-// issue". Drawn on a 48-unit viewBox with icon-park-like padding and taking the same
-// `strokeWidth` as the neighbouring @icon-park icons / SidebarIcon, so its line weight
-// and footprint match the rest of the titlebar toolbar exactly. (@icon-park doesn't
-// ship this exact shape, so it's rendered inline.)
-//
-// The raw artwork fills less of the viewBox than @icon-park's glyphs do, so at the
-// same `size` it reads optically smaller. Scale the artwork up about the centre to
-// match their footprint, and divide the stroke by the same factor so the rendered
-// line weight stays identical to the neighbouring icons.
-const FEEDBACK_ICON_SCALE = 1.12;
-// The bubble's tail drops to y≈41 (body is y6~38), pulling the optical centre below
-// the viewBox midline, so the icon reads slightly low next to the vertically
-// symmetric @icon-park neighbours. Nudge the whole glyph up a couple of viewBox
-// units to bring its visual centre back onto the shared baseline.
-const FEEDBACK_ICON_RISE = 2;
+// issue". Drawn in Lucide's 24-unit viewBox style and taking the same 48-unit
+// `strokeWidth` scale as `@renderer/components/icons` (`strokeWidth / 2`), so its
+// line weight and footprint match the rest of the titlebar toolbar.
 const FeedbackIcon: React.FC<{ size?: number; strokeWidth?: number }> = ({ size = 18, strokeWidth = 4 }) => (
   <svg
     width={size}
     height={size}
-    viewBox='0 0 48 48'
+    viewBox='0 0 24 24'
     fill='none'
     stroke='currentColor'
-    strokeWidth={strokeWidth / FEEDBACK_ICON_SCALE}
+    strokeWidth={strokeWidth / 2}
     strokeLinecap='round'
     strokeLinejoin='round'
     aria-hidden='true'
     focusable='false'
   >
-    <g
-      transform={`translate(0 -${FEEDBACK_ICON_RISE}) translate(24 24) scale(${FEEDBACK_ICON_SCALE}) translate(-24 -24)`}
-    >
-      {/* Speech bubble with a tail dropping to the bottom-left. Sized to nearly fill
-          the viewBox so it reads at the same scale as the neighbouring icons. */}
-      <path d='M24 6C34 6 42 13 42 22C42 31 34 38 24 38C21.7 38 19.5 37.7 17.5 37.2L7 41L10 32C7.5 29 6 25.3 6 22C6 13 14 6 24 6Z' />
-      {/* Question mark hook + stem, centred at x=24 inside the bubble cavity. */}
-      <path d='M18.5 17.5C18.5 14 21 12 24 12C27 12 29.5 14 29.5 17C29.5 20.5 26.5 21.5 25 23.5C24 24.8 24 25.5 24 27' />
-      {/* Dot below the stem, drawn as a zero-length round-capped segment. */}
-      <path d='M24 31.5L24 31.55' />
-    </g>
+    <path d='M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719' />
+    <path d='M9 9.5a3 2.5 0 0 1 6 0c0 2-2 2-3 3.5' />
+    <path d='M12 17h.01' />
   </svg>
 );
 
-// Claude-desktop-style sidebar toggle icon: a rounded rectangle with a vertical divider
-// near the left edge, indicating a collapsible side panel. Rendered as inline SVG since
-// @icon-park doesn't ship this exact shape.
-//
-// Uses a 48-unit viewBox to match @icon-park's stroke scale, so passing the same
-// `strokeWidth` value here and to @icon-park icons produces visually identical lines.
-//
-// The rect spans y=10..38 (height 28), slightly taller than @icon-park's
-// ArrowLeft/ArrowRight (which span y=12..36) so the sidebar icon reads a
-// touch larger. The rect remains centered at y=24, matching the arrows'
-// centerline so all three icons stay on the same visual baseline.
+// Sidebar toggle icon: a rounded rectangle with a vertical divider near the left edge,
+// indicating a collapsible side panel. Drawn in Lucide's 24-unit viewBox style (matching
+// Lucide's PanelLeft / PanelRight proportions) and taking the same 48-unit `strokeWidth`
+// scale as `@renderer/components/icons` (`strokeWidth / 2`).
 const SidebarIcon: React.FC<{ size?: number; strokeWidth?: number }> = ({ size = 18, strokeWidth = 4 }) => (
   <svg
     width={size}
     height={size}
-    viewBox='0 0 48 48'
+    viewBox='0 0 24 24'
     fill='none'
     stroke='currentColor'
-    strokeWidth={strokeWidth}
+    strokeWidth={strokeWidth / 2}
     strokeLinecap='round'
     strokeLinejoin='round'
     aria-hidden='true'
     focusable='false'
   >
-    <rect x='6' y='10' width='36' height='28' rx='5' />
-    <line x1='18' y1='10' x2='18' y2='38' />
+    <rect x='3' y='3' width='18' height='18' rx='2' />
+    <line x1='9' y1='3' x2='9' y2='21' />
   </svg>
 );
 

@@ -14,7 +14,7 @@ import waveSkinDark from 'wavedrom/skins/dark.js';
 import waveSkinDefault from 'wavedrom/skins/default.js';
 
 import { Message } from '@arco-design/web-react';
-import { Copy, PreviewOpen, Refresh, ZoomIn, ZoomOut } from '@icon-park/react';
+import { Copy, PreviewOpen, Refresh, ZoomIn, ZoomOut } from '@renderer/components/icons';
 import { usePreviewContext } from '@/renderer/pages/conversation/Preview';
 import { copyText } from '@/renderer/utils/ui/clipboard';
 import DiagramZoomOverlay from './DiagramZoomOverlay';

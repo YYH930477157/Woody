@@ -1,6 +1,6 @@
 import React from 'react';
 import { Button, Collapse, Form, Input, Select } from '@arco-design/web-react';
-import { Save } from '@icon-park/react';
+import { Save } from '@renderer/components/icons';
 import { useTranslation } from 'react-i18next';
 import type { CmakeConfiguration, CmakeProject, CmakeReadOptions } from '@/common/types/cmake';
 import { diagnosticText } from './ConfigurationActions';

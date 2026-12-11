@@ -85,7 +85,7 @@ vi.mock('@/renderer/utils/model/agentLogo', () => ({
   }) => selectedLabel || selected_value || fallbackLabel,
 }));
 
-vi.mock('@icon-park/react', () => ({
+vi.mock('@renderer/components/icons', () => ({
   Brain: () => <span aria-hidden='true'>brain</span>,
   Down: () => <span aria-hidden='true'>v</span>,
   Right: () => <span aria-hidden='true'>›</span>,

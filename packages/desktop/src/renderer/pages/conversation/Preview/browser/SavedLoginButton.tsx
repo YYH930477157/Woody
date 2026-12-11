@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Button, Message, Tooltip } from '@arco-design/web-react';
-import { Key } from '@icon-park/react';
+import { Key } from '@renderer/components/icons';
 import { useTranslation } from 'react-i18next';
 import { websitePasswords } from '@/common/adapter/ipcBridge';
 import type { SavedLoginPageStatus } from '@/common/types/websitePasswords';

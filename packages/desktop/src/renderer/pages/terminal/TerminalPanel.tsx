@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Button } from '@arco-design/web-react';
-import { Robot, Terminal, Usb } from '@icon-park/react';
+import { Robot, Terminal, Usb } from '@renderer/components/icons';
 import { useTranslation } from 'react-i18next';
 import { ipcBridge } from '@/common';
 import { applyNewlineMode } from '@/common/terminal/stream';

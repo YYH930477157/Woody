@@ -12,7 +12,7 @@ import { useConversationRuntimeView } from '@/renderer/pages/conversation/runtim
 import { getConversationOrNull } from '@/renderer/pages/conversation/utils/conversationCache';
 import { iconColors } from '@/renderer/styles/colors';
 import { Button, Message, Popconfirm, Tooltip } from '@arco-design/web-react';
-import { Refresh } from '@icon-park/react';
+import { Refresh } from '@renderer/components/icons';
 import React, { useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 

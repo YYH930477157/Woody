@@ -24,7 +24,7 @@ import {
   Pushpin,
   Robot,
   Timer,
-} from '@icon-park/react';
+} from '@renderer/components/icons';
 import ForkBranchIcon from '@renderer/components/base/ForkBranchIcon';
 import classNames from 'classnames';
 import React from 'react';

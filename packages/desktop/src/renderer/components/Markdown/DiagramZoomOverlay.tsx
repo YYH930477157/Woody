@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { Close, Refresh, ZoomIn, ZoomOut } from '@icon-park/react';
+import { Close, Refresh, ZoomIn, ZoomOut } from '@renderer/components/icons';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';

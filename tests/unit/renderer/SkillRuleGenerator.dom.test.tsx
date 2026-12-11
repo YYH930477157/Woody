@@ -70,7 +70,7 @@ vi.mock('@arco-design/web-react', () => {
   };
 });
 
-vi.mock('@icon-park/react', () => ({
+vi.mock('@renderer/components/icons', () => ({
   FolderOpen: () => <span />,
   Lightning: () => <span />,
   Magic: () => <span />,

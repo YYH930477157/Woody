@@ -6,7 +6,7 @@
 
 import React from 'react';
 import { Link, Tag } from '@arco-design/web-react';
-import { SettingTwo, Shield } from '@icon-park/react';
+import { SettingTwo, Shield } from '@renderer/components/icons';
 import { useTranslation } from 'react-i18next';
 import type { TeamGuardrails } from '@/common/types/team/governance';
 

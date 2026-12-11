@@ -67,7 +67,7 @@ vi.mock('@/renderer/styles/colors', () => ({
   iconColors: { secondary: 'secondary' },
 }));
 
-vi.mock('@icon-park/react', () => ({
+vi.mock('@renderer/components/icons', () => ({
   Refresh: () => <span aria-hidden='true'>refresh</span>,
 }));
 

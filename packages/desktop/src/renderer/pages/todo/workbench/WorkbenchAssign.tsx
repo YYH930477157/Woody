@@ -6,7 +6,7 @@
 
 import React, { useState } from 'react';
 import { Button, Message, Select } from '@arco-design/web-react';
-import { Workbench } from '@icon-park/react';
+import { Workbench } from '@renderer/components/icons';
 import { useTranslation } from 'react-i18next';
 import type { ITodoItem } from '@/common/types/todo/todoTypes';
 import { assignKindOf, assignToWorkbench, planeProjectOf, WorkbenchFullError } from './assignWorkbench';

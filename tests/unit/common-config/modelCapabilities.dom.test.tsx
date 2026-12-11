@@ -70,7 +70,7 @@ vi.mock('@/renderer/components/base/AionModal', () => ({
     ) : null,
 }));
 
-vi.mock('@icon-park/react', () => ({
+vi.mock('@renderer/components/icons', () => ({
   DeleteFour: () => <span>delete</span>,
   Heartbeat: () => <span>health</span>,
   Info: () => <span>info</span>,

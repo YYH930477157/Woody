@@ -22,7 +22,7 @@
  */
 
 import { Button, Checkbox } from '@arco-design/web-react';
-import { Minus, Plus, Undo } from '@icon-park/react';
+import { Minus, Plus, Undo } from '@renderer/components/icons';
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 

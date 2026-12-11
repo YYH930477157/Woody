@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Alert, Button, Empty, Modal, Radio, Select, Spin, Switch, Tooltip } from '@arco-design/web-react';
-import { Refresh, Tool } from '@icon-park/react';
+import { Refresh, Tool } from '@renderer/components/icons';
 import { useTranslation } from 'react-i18next';
 import type { CmakeConfiguration } from '@/common/types/cmake';
 import { deepEqual } from '@/common/utils/deepEqual';

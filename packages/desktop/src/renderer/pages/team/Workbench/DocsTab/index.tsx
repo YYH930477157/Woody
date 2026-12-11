@@ -6,7 +6,7 @@
 
 import React, { useState } from 'react';
 import { Button, Empty, Message, Spin, Tag, Tooltip } from '@arco-design/web-react';
-import { FolderOpen, Refresh } from '@icon-park/react';
+import { FolderOpen, Refresh } from '@renderer/components/icons';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { useSWRConfig } from 'swr';

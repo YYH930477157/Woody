@@ -20,7 +20,7 @@
  * height is persisted by the caller via `onResize`.
  */
 
-import { Down, Right } from '@icon-park/react';
+import { Down, Right } from '@renderer/components/icons';
 import React from 'react';
 
 export type ScmSectionProps = {

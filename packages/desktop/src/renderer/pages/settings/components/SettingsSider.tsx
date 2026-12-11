@@ -20,7 +20,7 @@ import {
   Speed,
   System,
   Toolkit,
-} from '@icon-park/react';
+} from '@renderer/components/icons';
 import classNames from 'classnames';
 import React, { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';

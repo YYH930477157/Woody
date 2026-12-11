@@ -13,7 +13,7 @@ import ThemedLogo, {
   ProviderLogo,
 } from '@/renderer/components/agent/ThemedLogo';
 
-vi.mock('@icon-park/react', () => ({
+vi.mock('@renderer/components/icons', () => ({
   LinkCloud: ({ className }: { className?: string }) => (
     <span data-testid='link-cloud-fallback' className={className} />
   ),

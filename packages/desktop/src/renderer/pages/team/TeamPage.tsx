@@ -1,5 +1,5 @@
 import { Button, Dropdown, Menu, Message, Modal, Spin, Tooltip } from '@arco-design/web-react';
-import { AddUser, FullScreen, MoreOne, OffScreen, Peoples } from '@icon-park/react';
+import { AddUser, FullScreen, MoreOne, OffScreen, Peoples } from '@renderer/components/icons';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import useSWR, { useSWRConfig } from 'swr';

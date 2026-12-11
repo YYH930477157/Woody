@@ -37,7 +37,7 @@ vi.mock('@/renderer/utils/ui/clipboard', () => ({
 
 const makeIcon = vi.hoisted(() => (name: string) => () => <span data-icon={name} />);
 
-vi.mock('@icon-park/react', () => ({
+vi.mock('@renderer/components/icons', () => ({
   Copy: makeIcon('copy'),
   PreviewOpen: makeIcon('preview-open'),
   ZoomIn: makeIcon('zoom-in'),

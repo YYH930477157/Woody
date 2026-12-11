@@ -1,5 +1,5 @@
 import { Button, Dropdown, Menu, Tooltip } from '@arco-design/web-react';
-import { Switch } from '@icon-park/react';
+import { Switch } from '@renderer/components/icons';
 import React, { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TeamAssistant } from '@/common/types/team/teamTypes';

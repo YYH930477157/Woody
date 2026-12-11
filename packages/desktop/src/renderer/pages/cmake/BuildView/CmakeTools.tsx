@@ -1,6 +1,6 @@
 import React from 'react';
 import { Button, Tag, Tooltip } from '@arco-design/web-react';
-import { Check, CheckOne, CloseOne, Help } from '@icon-park/react';
+import { Check, CheckOne, CloseOne, Help } from '@renderer/components/icons';
 import classNames from 'classnames';
 import { useTranslation } from 'react-i18next';
 import type { CmakeToolCheck, CmakeTools as Tools } from '@/common/types/cmake';

@@ -22,7 +22,7 @@
  */
 
 import { Button, Input, Select } from '@arco-design/web-react';
-import { Plus, Search } from '@icon-park/react';
+import { Plus, Search } from '@renderer/components/icons';
 import React, { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 

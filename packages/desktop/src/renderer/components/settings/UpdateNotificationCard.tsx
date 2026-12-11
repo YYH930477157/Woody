@@ -7,7 +7,7 @@
 import MarkdownView from '@/renderer/components/Markdown';
 import { useFeedback } from '@/renderer/hooks/context/FeedbackContext';
 import { Button, Modal, Progress } from '@arco-design/web-react';
-import { CheckOne, Close, Download, Minus } from '@icon-park/react';
+import { CheckOne, Close, Download, Minus } from '@renderer/components/icons';
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';

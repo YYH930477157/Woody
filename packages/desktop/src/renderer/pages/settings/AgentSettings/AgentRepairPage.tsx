@@ -6,7 +6,7 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { Button, Message, Typography } from '@arco-design/web-react';
-import { ArrowLeft, Connection } from '@icon-park/react';
+import { ArrowLeft, Connection } from '@renderer/components/icons';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useParams } from 'react-router-dom';
 import { ipcBridge } from '@/common';

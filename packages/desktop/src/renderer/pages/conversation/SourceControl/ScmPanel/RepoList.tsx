@@ -5,7 +5,7 @@
  */
 
 import { Tooltip } from '@arco-design/web-react';
-import { BranchTwo, FolderCode, FolderCodeOne, RightBranchOne } from '@icon-park/react';
+import { BranchTwo, FolderCode, FolderCodeOne, RightBranchOne } from '@renderer/components/icons';
 import React, { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { type ScmRepository } from '../scmModel';

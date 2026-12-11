@@ -1,5 +1,5 @@
 import React from 'react';
-import { Robot } from '@icon-park/react';
+import { Robot } from '@renderer/components/icons';
 import { resolveAssistantAvatar } from '@renderer/utils/model/assistantAvatar';
 import ThemedLogo from '@/renderer/components/agent/ThemedLogo';
 import { resolveAssistantName } from '@renderer/utils/model/assistantDisplay';

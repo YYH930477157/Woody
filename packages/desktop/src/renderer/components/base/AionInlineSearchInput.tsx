@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { Search } from '@icon-park/react';
+import { Search } from '@renderer/components/icons';
 import classNames from 'classnames';
 import type { CSSProperties, InputHTMLAttributes, Ref } from 'react';
 import React, { forwardRef } from 'react';

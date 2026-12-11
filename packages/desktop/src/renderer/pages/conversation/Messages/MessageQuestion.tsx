@@ -7,7 +7,7 @@
 import { conversation } from '@/common/adapter/ipcBridge';
 import type { IAskQuestion, IMessageAsk } from '@/common/chat/chatLib';
 import { Button, Card, Checkbox, Input, Radio } from '@arco-design/web-react';
-import { CheckOne } from '@icon-park/react';
+import { CheckOne } from '@renderer/components/icons';
 import React, { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 // The permission panel's stylesheet supplies the shared card chrome; own.* adds
