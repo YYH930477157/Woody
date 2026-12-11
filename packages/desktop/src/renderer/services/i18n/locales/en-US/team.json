@@ -458,7 +458,12 @@
     "board": {
       "title": "Requirements",
       "hint": "Open a card for the confirmation, the steps and the changes",
-      "empty": "No requirements yet. Give the team one below."
+      "empty": "No requirements yet. Give the team one below.",
+      "all": "All",
+      "stageEmpty": "No requirements in this stage",
+      "viewList": "List",
+      "viewBoard": "Board",
+      "toggleDetail": "Toggle details panel"
     },
     "card": {
       "waiting": "Needs you",
@@ -472,6 +477,7 @@
     "members": {
       "title": "Members",
       "window": "Last 30 minutes",
+      "now": "Now",
       "open": "Open chat"
     },
     "memberState": {
@@ -498,6 +504,9 @@
     },
     "detail": {
       "empty": "Pick a requirement to see its details",
+      "owners": "Owners",
+      "close": "Close details",
+      "readyToReview": "Ready for review",
       "rounds": "Confirmation",
       "round": "Round {{n}} · {{time}}",
       "continueRound": "Continue corrections · {{time}}",

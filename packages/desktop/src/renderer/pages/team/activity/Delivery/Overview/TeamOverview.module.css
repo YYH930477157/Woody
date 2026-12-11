@@ -1,0 +1,77 @@
+/* Flat minimalist Team Overview styles: 1px hairlines, subtle frosted sticky chrome, zero shadows. */
+.frostedInspectorBar {
+  background-color: color-mix(in srgb, var(--bg-1) 88%, transparent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+.inboxBanner {
+  background-color: var(--color-warning-light-1);
+  border: 1px solid color-mix(in srgb, var(--warning) 26%, var(--border-base));
+}
+
+.inboxDivider {
+  border-top: 1px solid color-mix(in srgb, var(--warning) 20%, var(--border-base));
+}
+
+.concernsBox {
+  background-color: var(--color-warning-light-1);
+  border: 1px solid color-mix(in srgb, var(--warning) 26%, var(--border-base));
+}
+
+.timelineGrid {
+  background-image: linear-gradient(
+    to right,
+    transparent calc(33.333% - 0.5px),
+    var(--border-base) calc(33.333% - 0.5px),
+    var(--border-base) calc(33.333% + 0.5px),
+    transparent calc(33.333% + 0.5px),
+    transparent calc(66.667% - 0.5px),
+    var(--border-base) calc(66.667% - 0.5px),
+    var(--border-base) calc(66.667% + 0.5px),
+    transparent calc(66.667% + 0.5px)
+  );
+}
+
+.membersContainer {
+  container-type: inline-size;
+}
+
+.membersRuler {
+  display: grid;
+  grid-template-columns: 164px minmax(140px, 1fr) minmax(170px, 1.35fr) 76px;
+  align-items: center;
+  gap: 12px;
+}
+
+.memberRow {
+  display: grid;
+  grid-template-columns: 164px minmax(140px, 1fr) minmax(170px, 1.35fr) 76px;
+  align-items: center;
+  gap: 12px;
+}
+
+.mobileScale {
+  display: none;
+}
+
+/* When the left pane narrows (e.g. inspector open on 1280px), stack the timeline onto row 2 cleanly. */
+@container (max-width: 680px) {
+  .membersRuler {
+    display: none;
+  }
+
+  .memberRow {
+    grid-template-columns: minmax(140px, auto) minmax(0, 1fr) auto;
+    row-gap: 8px;
+  }
+
+  .memberTimeline {
+    grid-column: 1 / -1;
+  }
+
+  .mobileScale {
+    display: flex;
+    justify-content: space-between;
+  }
+}

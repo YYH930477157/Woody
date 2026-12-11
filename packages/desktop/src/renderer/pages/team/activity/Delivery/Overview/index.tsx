@@ -33,7 +33,7 @@ type Props = {
   onOpenMember: (slotId: string) => void;
 };
 
-/** "Give the team a requirement": a message to the lead, who confirms its understanding first. */
+/** "Give the team a requirement": flat docked bar to the lead, who confirms understanding first. */
 const RequestComposer: React.FC<{ teamId: string }> = ({ teamId }) => {
   const { t } = useTranslation();
   const [text, setText] = useState('');
@@ -56,7 +56,7 @@ const RequestComposer: React.FC<{ teamId: string }> = ({ teamId }) => {
     <div className='flex items-end gap-8px' data-testid='overview-composer'>
       <Input.TextArea
         className='flex-1'
-        autoSize={{ minRows: 2, maxRows: 6 }}
+        autoSize={{ minRows: 1, maxRows: 5 }}
         value={text}
         onChange={setText}
         placeholder={t('team.overview.composer.placeholder')}
@@ -67,7 +67,7 @@ const RequestComposer: React.FC<{ teamId: string }> = ({ teamId }) => {
           }
         }}
       />
-      <Button type='primary' loading={sending} disabled={!text.trim()} onClick={() => void send()}>
+      <Button type='primary' size='small' loading={sending} disabled={!text.trim()} onClick={() => void send()}>
         {t('team.overview.composer.send')}
       </Button>
     </div>
@@ -75,8 +75,8 @@ const RequestComposer: React.FC<{ teamId: string }> = ({ teamId }) => {
 };
 
 /**
- * The team overview: what waits for the user, the requirements by stage from confirmation to
- * acceptance, what each member does, and one requirement in detail.
+ * The team overview: flat split-view with waiting actions, grouped requirement pipeline,
+ * member 30-minute timelines, and a collapsible sticky-chrome requirement inspector.
  */
 const TeamOverview: React.FC<Props> = ({ team, projectId, slotWorkBySlot, reworkLimit, onOpenMember }) => {
   const { assistants, colorOf } = useTeamTabs();
@@ -114,8 +114,17 @@ const TeamOverview: React.FC<Props> = ({ team, projectId, slotWorkBySlot, rework
   const inbox = useMemo(() => buildInbox(cards, questions), [cards, questions]);
 
   const [selectedKey, setSelectedKey] = useState<string>();
+  const [inspectorOpen, setInspectorOpen] = useState(true);
+  useEffect(() => {
+    setSelectedKey(undefined);
+  }, [team.id]);
   const selected =
     cards.find((card) => card.item.key === selectedKey) ?? cards.find((card) => card.waiting) ?? cards[0];
+
+  const selectRequirement = useCallback((key: string) => {
+    setSelectedKey(key);
+    setInspectorOpen(true);
+  }, []);
 
   // Every render reads the clock, so anything that just arrived is inside the window; the timer
   // re-renders a quiet overview so the activity bars keep moving.
@@ -143,7 +152,7 @@ const TeamOverview: React.FC<Props> = ({ team, projectId, slotWorkBySlot, rework
 
   return (
     <div
-      className={isMobile ? 'flex h-full min-w-0 flex-col overflow-auto' : 'flex h-full min-w-0'}
+      className={isMobile ? 'flex h-full min-w-0 flex-col overflow-auto bg-base' : 'flex h-full min-w-0 bg-base'}
       data-testid='team-overview'
     >
       <div className={isMobile ? 'flex min-w-0 flex-col' : 'flex min-w-0 flex-1 flex-col'}>
@@ -152,7 +161,7 @@ const TeamOverview: React.FC<Props> = ({ team, projectId, slotWorkBySlot, rework
             entries={inbox}
             titleOf={titleOf}
             nameOf={nameOf}
-            onSelect={setSelectedKey}
+            onSelect={selectRequirement}
             onOpenQuestion={questionContext?.reopen}
           />
           {loading ? (
@@ -161,11 +170,15 @@ const TeamOverview: React.FC<Props> = ({ team, projectId, slotWorkBySlot, rework
             </div>
           ) : (
             <OverviewColumns
+              key={team.id}
               cards={cards}
               selectedKey={selected?.item.key}
               reworkLimit={reworkLimit}
               nameOf={nameOf}
-              onSelect={setSelectedKey}
+              colorOf={colorOf}
+              onSelect={selectRequirement}
+              inspectorOpen={!isMobile && inspectorOpen}
+              onToggleInspector={isMobile ? undefined : () => setInspectorOpen((open) => !open)}
             />
           )}
           <OverviewMembers
@@ -180,26 +193,31 @@ const TeamOverview: React.FC<Props> = ({ team, projectId, slotWorkBySlot, rework
             onOpenMember={onOpenMember}
           />
         </div>
-        <div className='shrink-0 b-t-1 b-t-solid b-t-b-base p-12px'>
-          <RequestComposer teamId={team.id} />
+        <div className='shrink-0 border-t border-solid border-[var(--border-base)] bg-1 px-16px py-10px'>
+          <RequestComposer key={team.id} teamId={team.id} />
         </div>
       </div>
-      <aside
-        className={
-          isMobile ? 'shrink-0 b-t-1 b-t-solid b-t-b-base' : 'w-380px shrink-0 overflow-auto b-l-1 b-l-solid b-l-b-base'
-        }
-      >
-        <RequirementDetail
-          teamId={team.id}
-          card={selected}
-          nameOf={nameOf}
-          isVerifier={isVerifier}
-          hasVerifier={verifierSlots.size > 0}
-          gitScope={gitScope}
-          onOpenMember={onOpenMember}
-          onOpenQuestion={questionContext?.reopen}
-        />
-      </aside>
+      {(isMobile || inspectorOpen) && (
+        <aside
+          className={
+            isMobile
+              ? 'shrink-0 border-t border-solid border-[var(--border-base)] bg-1'
+              : 'w-368px shrink-0 min-h-0 overflow-hidden border-l border-solid border-[var(--border-base)] bg-1'
+          }
+        >
+          <RequirementDetail
+            teamId={team.id}
+            card={selected}
+            nameOf={nameOf}
+            isVerifier={isVerifier}
+            hasVerifier={verifierSlots.size > 0}
+            gitScope={gitScope}
+            onOpenMember={onOpenMember}
+            onOpenQuestion={questionContext?.reopen}
+            onClose={isMobile ? undefined : () => setInspectorOpen(false)}
+          />
+        </aside>
+      )}
     </div>
   );
 };

@@ -362,4 +362,59 @@ describe('TeamOverview', () => {
     await userEvent.click(within(composer).getByRole('button', { name: 'team.overview.composer.send' }));
     expect(mocks.sendMessage).toHaveBeenCalledWith({ team_id: 'team-1', input: 'Add a low battery alarm' });
   });
+
+  it('filters by stage, switches between list and board views, and collapses the detail panel', async () => {
+    localStorage.clear();
+    renderOverview();
+    await waitFor(() => expect(screen.getAllByTestId('overview-card')).toHaveLength(2));
+
+    // Filter to an empty stage shows the stage empty state.
+    const stageBar = screen.getByTestId('overview-stage-bar');
+    await userEvent.click(within(stageBar).getByText('team.overview.stage.evaluate'));
+    expect(screen.getByText('team.overview.board.stageEmpty')).toBeTruthy();
+
+    // Clear filter by clicking "All", then switch to board view.
+    await userEvent.click(within(stageBar).getByText('team.overview.board.all'));
+    expect(screen.getAllByTestId('overview-card')).toHaveLength(2);
+    await userEvent.click(
+      within(screen.getByTestId('overview-view-switch')).getByText('team.overview.board.viewBoard')
+    );
+    expect(localStorage.getItem('team.overview.boardView')).toBe('board');
+    expect(screen.getAllByTestId('overview-card')).toHaveLength(2);
+
+    // Collapse the right inspector, then click a card to reopen it.
+    await userEvent.click(screen.getByTestId('overview-toggle-detail'));
+    expect(screen.queryByTestId('overview-detail')).toBeNull();
+    const r2 = screen.getAllByTestId('overview-card').find((card) => card.getAttribute('data-requirement') === 'R2')!;
+    await userEvent.click(r2);
+    expect(screen.getByTestId('overview-detail').getAttribute('data-requirement')).toBe('R2');
+    localStorage.clear();
+  });
+
+  it('clears an unsent revision draft when switching to another requirement', async () => {
+    renderOverview();
+    await waitFor(() => expect(screen.getAllByTestId('overview-card')).toHaveLength(2));
+
+    // Open R1 (accept stage) and start typing a changes-requested draft.
+    const r1 = screen.getAllByTestId('overview-card').find((card) => card.getAttribute('data-requirement') === 'R1')!;
+    await userEvent.click(r1);
+    const review = await screen.findByTestId('overview-review');
+    await userEvent.click(within(review).getByRole('button', { name: 'team.overview.review.changes' }));
+    const draft = within(review).getByPlaceholderText('team.overview.review.changesPlaceholder');
+    await userEvent.type(draft, 'Fix edge case on R1');
+    expect((draft as HTMLTextAreaElement).value).toBe('Fix edge case on R1');
+
+    // Switch to R2 and back to R1: the unsent draft and form state must be reset.
+    const r2 = screen.getAllByTestId('overview-card').find((card) => card.getAttribute('data-requirement') === 'R2')!;
+    await userEvent.click(r2);
+    expect(screen.getByTestId('overview-detail').getAttribute('data-requirement')).toBe('R2');
+
+    await userEvent.click(r1);
+    const reviewAgain = await screen.findByTestId('overview-review');
+    expect(within(reviewAgain).queryByPlaceholderText('team.overview.review.changesPlaceholder')).toBeNull();
+    await userEvent.click(within(reviewAgain).getByRole('button', { name: 'team.overview.review.changes' }));
+    expect(
+      (within(reviewAgain).getByPlaceholderText('team.overview.review.changesPlaceholder') as HTMLTextAreaElement).value
+    ).toBe('');
+  });
 });

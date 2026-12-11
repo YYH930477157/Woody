@@ -458,7 +458,12 @@
     "board": {
       "title": "需求",
       "hint": "点卡片看确认记录、步骤和改动",
-      "empty": "还没有需求，在下面给团队提一个。"
+      "empty": "还没有需求，在下面给团队提一个。",
+      "all": "全部",
+      "stageEmpty": "该阶段暂无需求",
+      "viewList": "分组列表",
+      "viewBoard": "看板",
+      "toggleDetail": "展开/收起右侧详情"
     },
     "card": {
       "waiting": "等你",
@@ -472,6 +477,7 @@
     "members": {
       "title": "成员",
       "window": "最近 30 分钟",
+      "now": "现在",
       "open": "打开对话"
     },
     "memberState": {
@@ -498,6 +504,9 @@
     },
     "detail": {
       "empty": "选一个需求查看详情",
+      "owners": "负责人",
+      "close": "收起详情",
+      "readyToReview": "待你验收",
       "rounds": "确认记录",
       "round": "第 {{n}} 轮 · {{time}}",
       "continueRound": "继续修改 · {{time}}",
