@@ -194,7 +194,7 @@ export const createInitStyle = (
     padding: 2px 6px;
     font-size: 0.8em;
     line-height: 1.2;
-    font-family: var(--font-mono, ui-monospace, SFMono-Regular, Consolas, monospace);
+    font-family: var(--font-mono);
     font-weight: 500;
     color: var(--text-primary);
     background-color: var(--bg-2);
