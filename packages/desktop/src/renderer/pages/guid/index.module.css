@@ -38,8 +38,8 @@
 }
 
 :global([data-theme='dark']) .guidInputInner {
-  background: #262626;
-  border-color: #3a3a3a;
+  background: var(--dialog-fill-0);
+  border-color: var(--border-base);
 }
 
 .actionRow {
@@ -317,7 +317,7 @@
 }
 
 .lightPlaceholder::placeholder {
-  color: #b4b5bc;
+  color: var(--color-text-3);
   opacity: 1;
 }
 
@@ -506,7 +506,7 @@
 
 /* 浅色占位符 */
 .lightPlaceholder :global(textarea::placeholder) {
-  color: #b4b5bc !important;
+  color: var(--color-text-3) !important;
   opacity: 1 !important;
 }
 
@@ -566,7 +566,7 @@
 }
 
 :global([data-theme='dark']) .assistantCard {
-  background: #262626;
+  background: var(--bg-2);
 }
 
 :global([data-theme='dark']) .assistantCard:hover {
