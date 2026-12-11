@@ -18,7 +18,18 @@
     "deleteSuccess": "工作台已删除",
     "archive": "归档",
     "archiveSuccess": "已归档工作台",
-    "archiveFailed": "归档工作台失败"
+    "archiveFailed": "归档工作台失败",
+    "needsYouCount": "等你 {{count}}",
+    "expandMembers": "展开成员",
+    "collapseMembers": "收起成员",
+    "moreActions": "更多操作",
+    "memberState": {
+      "working": "工作中",
+      "workingElapsed": "工作中 {{minutes}} 分钟",
+      "needsYou": "等你",
+      "paused": "暂停",
+      "blocked": "受阻"
+    }
   },
   "newAgent": "新助手",
   "noMessages": "暂无消息。",

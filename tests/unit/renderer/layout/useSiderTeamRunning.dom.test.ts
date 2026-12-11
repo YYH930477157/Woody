@@ -4,12 +4,14 @@ import type {
   ITeamRunEvent,
   ITeamRunStateResponse,
   ITeamSlotWork,
+  ITeamSlotWorkChangedEvent,
   TeamRunStatus,
   TTeam,
 } from '@/common/types/team/teamTypes';
-import { useSiderTeamRunning } from '@/renderer/components/layout/Sider/useSiderTeamRunning';
+import { useSiderTeamRunning, useSiderTeamRunState } from '@/renderer/components/layout/Sider/useSiderTeamRunning';
 
 type TeamRunHandler = (event: ITeamRunEvent) => void;
+type SlotWorkChangedHandler = (event: ITeamSlotWorkChangedEvent) => void;
 type ReconnectedHandler = (event: { timestamp: number }) => void;
 
 const bridgeMocks = vi.hoisted(() => {
@@ -34,6 +36,7 @@ const bridgeMocks = vi.hoisted(() => {
       runCompleted: makeOn('runCompleted'),
       runCancelled: makeOn('runCancelled'),
       runFailed: makeOn('runFailed'),
+      slotWorkChanged: makeOn('slotWorkChanged'),
       reconnected: makeOn('reconnected'),
     },
   };
@@ -49,6 +52,7 @@ vi.mock('@/common', () => ({
       runCompleted: { on: bridgeMocks.on.runCompleted },
       runCancelled: { on: bridgeMocks.on.runCancelled },
       runFailed: { on: bridgeMocks.on.runFailed },
+      slotWorkChanged: { on: bridgeMocks.on.slotWorkChanged },
     },
     realtime: { reconnected: { on: bridgeMocks.on.reconnected } },
   },
@@ -118,6 +122,12 @@ const idleRunEvent = (overrides: Partial<ITeamRunEvent> = {}): ITeamRunEvent =>
 const emitRun = (channel: keyof typeof bridgeMocks.on, event: ITeamRunEvent) => {
   act(() => {
     (bridgeMocks.handlers[channel] as TeamRunHandler)(event);
+  });
+};
+
+const emitSlotWorkChanged = (event: ITeamSlotWorkChangedEvent) => {
+  act(() => {
+    (bridgeMocks.handlers.slotWorkChanged as SlotWorkChangedHandler)(event);
   });
 };
 
@@ -430,7 +440,7 @@ describe('useSiderTeamRunning', () => {
 
   it('unsubscribes from every lifecycle source on unmount', async () => {
     const { unmount } = renderHook(() => useSiderTeamRunning([team('team-1')]));
-    await waitFor(() => expect(Object.keys(bridgeMocks.unsubscribes)).toHaveLength(7));
+    await waitFor(() => expect(Object.keys(bridgeMocks.unsubscribes)).toHaveLength(8));
 
     unmount();
 
@@ -544,6 +554,129 @@ describe('useSiderTeamRunning', () => {
       const { result } = renderHook(() => useSiderTeamRunning([team('team-1')]));
 
       await waitFor(() => expect(result.current('team-1')).toBe(true));
+    });
+  });
+
+  describe('useSiderTeamRunState per-member slot work', () => {
+    it('hydrates per-member slot work from initial snapshot and counts missing slots as idle', async () => {
+      bridgeMocks.getRunState.mockResolvedValue({
+        session_generation: null,
+        active_run: runEvent({ status: 'running' }),
+        slot_work: [
+          idleSlot({ slot_id: 'slot-1', state: 'running', active_turn_started_at_ms: 100_000 }),
+          idleSlot({ slot_id: 'slot-2', state: 'paused' }),
+        ],
+      });
+
+      const { result } = renderHook(() => useSiderTeamRunState([team('team-1')]));
+
+      await waitFor(() => expect(result.current.getSlotWork('team-1', 'slot-1')?.state).toBe('running'));
+      expect(result.current.getSlotWork('team-1', 'slot-1')?.active_turn_started_at_ms).toBe(100_000);
+      expect(result.current.getSlotWork('team-1', 'slot-2')?.state).toBe('paused');
+      expect(result.current.getSlotWork('team-1', 'slot-missing')).toBeUndefined();
+    });
+
+    it('falls back to active_run.slot_work when snapshot.slot_work is empty', async () => {
+      bridgeMocks.getRunState.mockResolvedValue({
+        ...emptyRunState(),
+        active_run: runEvent({
+          slot_work: [idleSlot({ slot_id: 'slot-1', state: 'starting', active_turn_started_at_ms: 250_000 })],
+        }),
+      });
+
+      const { result } = renderHook(() => useSiderTeamRunState([team('team-1')]));
+
+      await waitFor(() => expect(result.current.getSlotWork('team-1', 'slot-1')?.state).toBe('starting'));
+      expect(result.current.getSlotWork('team-1', 'slot-1')?.active_turn_started_at_ms).toBe(250_000);
+    });
+
+    it('updates per-member slot work from live run events and slotWorkChanged through one subscription', async () => {
+      const { result } = renderHook(() => useSiderTeamRunState([team('team-1')]));
+      await flushInitialReconcile();
+
+      emitRun(
+        'runStarted',
+        runEvent({
+          slot_work: [idleSlot({ slot_id: 'slot-1', state: 'running', active_turn_started_at_ms: 300_000 })],
+        })
+      );
+      expect(result.current.isTeamRunning('team-1')).toBe(true);
+      expect(result.current.getSlotWork('team-1', 'slot-1')?.state).toBe('running');
+
+      emitSlotWorkChanged({
+        team_id: 'team-1',
+        slot_work: idleSlot({ slot_id: 'slot-2', state: 'blocked', blocked_reason: 'runtime_failed' }),
+      });
+      expect(result.current.getSlotWork('team-1', 'slot-2')?.state).toBe('blocked');
+      expect(bridgeMocks.on.runStarted).toHaveBeenCalledTimes(1);
+    });
+
+    it('clears active slot states on terminal run completion while preserving paused and blocked slots', async () => {
+      const { result } = renderHook(() => useSiderTeamRunState([team('team-1')]));
+      await flushInitialReconcile();
+
+      emitRun(
+        'runStarted',
+        runEvent({
+          team_run_id: 'run-1',
+          slot_work: [
+            idleSlot({ slot_id: 'slot-1', state: 'running', team_run_id: 'run-1' }),
+            idleSlot({ slot_id: 'slot-2', state: 'paused', team_run_id: 'run-1' }),
+            idleSlot({ slot_id: 'slot-3', state: 'blocked', team_run_id: 'run-1' }),
+          ],
+        })
+      );
+
+      emitRun('runCompleted', runEvent({ team_run_id: 'run-1', status: 'completed', slot_work: [] }));
+
+      expect(result.current.isTeamRunning('team-1')).toBe(false);
+      expect(result.current.getSlotWork('team-1', 'slot-1')).toBeUndefined();
+      expect(result.current.getSlotWork('team-1', 'slot-2')?.state).toBe('paused');
+      expect(result.current.getSlotWork('team-1', 'slot-3')?.state).toBe('blocked');
+    });
+
+    it('clears stale slot work on reconnect snapshot and prunes removed teams', async () => {
+      const { result, rerender } = renderHook(({ teams }: { teams: TTeam[] }) => useSiderTeamRunState(teams), {
+        initialProps: { teams: [team('team-1')] },
+      });
+      await flushInitialReconcile();
+
+      emitRun('runStarted', runEvent({ slot_work: [idleSlot({ slot_id: 'slot-1', state: 'running' })] }));
+      expect(result.current.getSlotWork('team-1', 'slot-1')?.state).toBe('running');
+
+      bridgeMocks.getRunState.mockResolvedValueOnce(emptyRunState());
+      emitReconnect();
+      await waitFor(() => expect(result.current.getSlotWork('team-1', 'slot-1')).toBeUndefined());
+
+      emitSlotWorkChanged({
+        team_id: 'team-1',
+        slot_work: idleSlot({ slot_id: 'slot-2', state: 'paused' }),
+      });
+      expect(result.current.getTeamSlotWork('team-1').size).toBe(1);
+
+      rerender({ teams: [] });
+      expect(result.current.getTeamSlotWork('team-1').size).toBe(0);
+    });
+
+    it('preserves live slot work when reconnect snapshot fails and ignores unknown team events', async () => {
+      const { result } = renderHook(() => useSiderTeamRunState([team('team-1')]));
+      await flushInitialReconcile();
+
+      emitSlotWorkChanged({
+        team_id: 'team-1',
+        slot_work: idleSlot({ slot_id: 'slot-1', state: 'paused' }),
+      });
+      emitSlotWorkChanged({
+        team_id: 'team-unknown',
+        slot_work: idleSlot({ slot_id: 'slot-9', state: 'blocked' }),
+      });
+
+      bridgeMocks.getRunState.mockRejectedValueOnce(new Error('network down'));
+      emitReconnect();
+      await waitFor(() => expect(bridgeMocks.getRunState).toHaveBeenCalledTimes(2));
+
+      expect(result.current.getSlotWork('team-1', 'slot-1')?.state).toBe('paused');
+      expect(result.current.getSlotWork('team-unknown', 'slot-9')).toBeUndefined();
     });
   });
 });

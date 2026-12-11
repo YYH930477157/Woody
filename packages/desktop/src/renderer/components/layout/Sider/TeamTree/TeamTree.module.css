@@ -1,0 +1,7 @@
+.needsYouPill {
+  background-color: color-mix(in srgb, var(--warning) 12%, transparent);
+}
+
+.runningSpinner :global(.arco-spin-icon) {
+  color: var(--primary);
+}

@@ -12,17 +12,19 @@ import classNames from 'classnames';
 import type { SiderTooltipProps } from '@renderer/utils/ui/siderTooltip';
 import styles from '../Sider.module.css';
 
-interface SiderToolbarProps {
+type SiderToolbarProps = {
   isMobile: boolean;
+  isActive?: boolean;
   isBatchMode: boolean;
   collapsed: boolean;
   siderTooltipProps: SiderTooltipProps;
   onNewChat: () => void;
   onToggleBatchMode: () => void;
-}
+};
 
 const SiderToolbar: React.FC<SiderToolbarProps> = ({
-  isMobile,
+  isMobile: _isMobile,
+  isActive = false,
   isBatchMode,
   collapsed,
   siderTooltipProps,
@@ -30,17 +32,30 @@ const SiderToolbar: React.FC<SiderToolbarProps> = ({
   onToggleBatchMode,
 }) => {
   const { t } = useTranslation();
+  const newChatLabel = t('conversation.welcome.newConversation');
+  const batchLabel = isBatchMode ? t('conversation.history.batchModeExit') : t('conversation.history.batchManage');
 
   if (collapsed) {
     return (
-      <div className='shrink-0 flex flex-col items-center gap-2px w-full'>
-        <Tooltip {...siderTooltipProps} content={t('conversation.welcome.newConversation')} position='right'>
+      <div className='shrink-0 flex flex-col items-center gap-4px w-full'>
+        <Tooltip {...siderTooltipProps} content={newChatLabel} position='right'>
           <div
+            role='button'
+            tabIndex={0}
+            aria-label={newChatLabel}
+            aria-current={isActive ? 'page' : undefined}
             className={classNames(
-              'w-full h-34px flex items-center justify-center cursor-pointer transition-colors text-t-primary rd-8px hover:bg-fill-3 active:bg-fill-4',
+              'w-full h-32px flex items-center justify-center cursor-pointer transition-colors rd-6px',
+              isActive ? 'bg-active text-t-primary font-500' : 'text-t-secondary hover:bg-fill-2',
               styles.newChatTrigger
             )}
             onClick={onNewChat}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault();
+                onNewChat();
+              }
+            }}
           >
             <Plus
               theme='outline'
@@ -56,47 +71,68 @@ const SiderToolbar: React.FC<SiderToolbarProps> = ({
   }
 
   return (
-    <div className='shrink-0 flex items-center gap-8px'>
-      <Tooltip {...siderTooltipProps} content={t('conversation.welcome.newConversation')} position='right'>
+    <div className='shrink-0 flex items-center gap-4px'>
+      <Tooltip {...siderTooltipProps} content={newChatLabel} position='right'>
         <div
+          role='button'
+          tabIndex={0}
+          aria-label={newChatLabel}
+          aria-current={isActive ? 'page' : undefined}
           className={classNames(
             styles.newChatTrigger,
-            'h-34px flex-1 flex items-center justify-start gap-8px ps-10px pe-8px rd-0.5rem cursor-pointer group transition-all bg-transparent text-t-primary hover:bg-fill-3 active:bg-fill-4',
-            isMobile && 'sider-action-btn-mobile'
+            'h-32px flex-1 min-w-0 flex items-center justify-start gap-8px px-8px rd-6px cursor-pointer group transition-colors select-none',
+            isActive ? 'bg-active text-t-primary font-500' : 'text-t-secondary hover:bg-fill-2'
           )}
           onClick={onNewChat}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' || event.key === ' ') {
+              event.preventDefault();
+              onNewChat();
+            }
+          }}
         >
-          <span className='size-22px rd-6px bg-aou-2 border border-solid border-[var(--color-border-2)] group-hover:bg-fill-3 group-hover:border-transparent flex items-center justify-center shrink-0 transition-colors'>
+          <span
+            className={classNames(
+              'size-16px flex items-center justify-center shrink-0',
+              isActive ? 'text-t-primary' : 'text-t-secondary'
+            )}
+          >
             <Plus
               theme='outline'
-              size='14'
+              size='16'
               fill='currentColor'
               className={classNames('block leading-none', styles.newChatIcon)}
               style={{ lineHeight: 0 }}
             />
           </span>
-          <span className='collapsed-hidden text-t-primary text-14px font-[500] leading-24px'>
-            {t('conversation.welcome.newConversation')}
-          </span>
+          <span className='collapsed-hidden text-13px leading-none truncate'>{newChatLabel}</span>
         </div>
       </Tooltip>
-      <Tooltip
-        {...siderTooltipProps}
-        content={isBatchMode ? t('conversation.history.batchModeExit') : t('conversation.history.batchManage')}
-        position='right'
-      >
+      <Tooltip {...siderTooltipProps} content={batchLabel} position='right'>
         <div
+          role='button'
+          tabIndex={0}
+          aria-label={batchLabel}
+          aria-pressed={isBatchMode}
           className={classNames(
-            'size-26px rd-6px flex items-center justify-center cursor-pointer shrink-0 transition-colors border border-solid border-transparent text-t-secondary hover:text-t-primary',
-            isMobile && 'sider-action-icon-btn-mobile',
-            {
-              'hover:bg-fill-3': !isBatchMode,
-              'bg-[rgba(var(--primary-6),0.12)] border-[rgba(var(--primary-6),0.24)] !text-primary': isBatchMode,
-            }
+            'size-32px rd-6px flex items-center justify-center cursor-pointer shrink-0 transition-colors',
+            isBatchMode ? 'bg-active text-t-primary' : 'text-t-secondary hover:bg-fill-2 hover:text-t-primary'
           )}
           onClick={onToggleBatchMode}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' || event.key === ' ') {
+              event.preventDefault();
+              onToggleBatchMode();
+            }
+          }}
         >
-          <ListCheckbox theme='outline' size='14' className='block leading-none shrink-0' style={{ lineHeight: 0 }} />
+          <ListCheckbox
+            theme='outline'
+            size='16'
+            fill='currentColor'
+            className='block leading-none shrink-0'
+            style={{ lineHeight: 0 }}
+          />
         </div>
       </Tooltip>
     </div>
