@@ -67,18 +67,82 @@
      it, so the code-region weight follows the selection for free. */
   --font-mono-weight: var(--code-font-weight, inherit);
   --code-font-size: 13px;
-  --aion-overlay-bg: #ffffff;
-  --aion-overlay-text: #1d2129;
-  --aion-overlay-border: #e5e6eb;
-  --aion-overlay-shadow: 0 8px 24px rgba(15, 23, 42, 0.12);
+  --aion-overlay-bg: var(--bg-base);
+  --aion-overlay-text: var(--text-primary);
+  --aion-overlay-border: var(--border-base);
+  --aion-overlay-shadow: var(--shadow-popup);
 }
 
 html[data-theme='dark'],
 body[arco-theme='dark'] {
-  --aion-overlay-bg: #0e0e0e;
-  --aion-overlay-text: #f2f3f5;
-  --aion-overlay-border: #333333;
-  --aion-overlay-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  --aion-overlay-bg: var(--bg-2);
+  --aion-overlay-text: var(--text-primary);
+  --aion-overlay-border: var(--border-base);
+  --aion-overlay-shadow: var(--shadow-popup);
+}
+
+/* Align Arco's neutral scale and corner radii with Woody's zinc ramp. */
+body {
+  --gray-1: 247, 247, 248;
+  --gray-2: 240, 240, 242;
+  --gray-3: 228, 228, 231;
+  --gray-4: 212, 212, 216;
+  --gray-5: 169, 169, 177;
+  --gray-6: 134, 134, 143;
+  --gray-7: 106, 106, 115;
+  --gray-8: 82, 82, 91;
+  --gray-9: 39, 39, 42;
+  --gray-10: 24, 24, 27;
+
+  /* Keep Arco primary text aligned with --text-primary (including user theme overrides). */
+  --color-text-1: var(--text-primary, #18181b);
+
+  /* Light tokens defined directly in arco.css rather than from --gray-N. */
+  --color-menu-dark-bg: #202024;
+  --color-mask-bg: rgba(24, 24, 27, 0.6);
+
+  /* Corner radius scale */
+  --border-radius-small: 4px;
+  --border-radius-medium: 6px;
+  --border-radius-large: 8px;
+}
+
+body[arco-theme='dark'] {
+  --gray-1: 24, 24, 27;
+  --gray-2: 42, 42, 47;
+  --gray-3: 58, 58, 64;
+  --gray-4: 74, 74, 82;
+  --gray-5: 102, 102, 112;
+  --gray-6: 130, 130, 140;
+  --gray-7: 161, 161, 170;
+  --gray-8: 188, 188, 196;
+  --gray-9: 212, 212, 216;
+  --gray-10: 244, 244, 245;
+
+  --color-bg-1: #18181b;
+  --color-bg-2: #202024;
+  --color-bg-3: #26262a;
+  --color-bg-4: #2c2c31;
+  --color-bg-5: #323238;
+  --color-bg-white: #f4f4f5;
+
+  --color-border: #2a2a2f;
+  --color-border-1: #2a2a2f;
+  --color-border-2: #3a3a40;
+  --color-border-3: #4a4a52;
+  --color-border-4: #82828c;
+
+  /* Keep Arco primary text aligned with --text-primary in dark mode too. */
+  --color-text-1: var(--text-primary, #ececef);
+  --color-text-2: #a8a8b3;
+  --color-text-3: #82828c;
+  --color-text-4: #5c5c66;
+
+  --color-tooltip-bg: #323238;
+  --color-spin-layer-bg: rgba(24, 24, 27, 0.6);
+  --color-menu-dark-bg: #202024;
+  --color-menu-light-bg: #202024;
+  --color-mask-bg: rgba(24, 24, 27, 0.6);
 }
 
 /* Arco's arco.css puts 'Inter' first in font-family, which causes very thin
@@ -125,7 +189,7 @@ html body .arco-popover-content,
 html body .arco-popconfirm-content {
   background: var(--aion-overlay-bg) !important;
   color: var(--aion-overlay-text) !important;
-  border: 1px solid var(--aion-overlay-border) !important;
+  border: none !important;
   box-shadow: var(--aion-overlay-shadow) !important;
 }
 
@@ -137,8 +201,17 @@ body[arco-theme='dark'] .arco-popover-content,
 body[arco-theme='dark'] .arco-popconfirm-content {
   background: var(--aion-overlay-bg) !important;
   color: var(--aion-overlay-text) !important;
-  border: 1px solid var(--aion-overlay-border) !important;
+  border: none !important;
   box-shadow: var(--aion-overlay-shadow) !important;
+}
+
+html body .arco-popover-content,
+html body .arco-popconfirm-content {
+  border-radius: 8px;
+}
+
+html body .arco-tooltip-content {
+  border-radius: 6px;
 }
 
 html body .arco-tooltip-content-inner,
@@ -154,6 +227,21 @@ html body .arco-popover-arrow.arco-trigger-arrow,
 html body .arco-popconfirm-arrow.arco-trigger-arrow {
   background: var(--aion-overlay-bg) !important;
   border: 1px solid var(--aion-overlay-border) !important;
+}
+
+/* Floating popups: single 1px hairline ring via --shadow-popup (no duplicate border) and 8px radius */
+.arco-dropdown-menu,
+.arco-select-popup,
+.arco-tree-select-popup,
+.arco-cascader-popup,
+.arco-autocomplete-popup .arco-select-popup,
+.arco-picker-container:not(.arco-picker-panel-only),
+.arco-picker-range-container:not(.arco-picker-range-panel-only),
+.arco-timepicker-container,
+.arco-notification {
+  border: none;
+  border-radius: 8px;
+  box-shadow: var(--shadow-popup);
 }
 
 /* Override Arco Design component backgrounds to white in light mode */
@@ -182,8 +270,8 @@ html body .arco-popconfirm-arrow.arco-trigger-arrow {
 
 .arco-btn {
   &.arco-btn-outline {
-    border-color: #86909c;
-    color: #86909c;
+    border-color: var(--bg-6);
+    color: var(--bg-6);
   }
 }
 
@@ -223,8 +311,8 @@ body[arco-theme='dark'] .arco-tag-checked.arco-tag-orange {
 }
 
 body[arco-theme='dark'] .arco-tag-checked.arco-tag-gray {
-  background-color: rgba(156, 163, 175, 0.2) !important;
-  color: rgb(209, 213, 219) !important;
+  background-color: rgba(var(--gray-7), 0.2) !important;
+  color: var(--bg-9) !important;
 }
 
 /* AionUi Steps wrapper styles */
@@ -234,8 +322,8 @@ body[arco-theme='dark'] .arco-tag-checked.arco-tag-gray {
 }
 
 .aionui-steps .arco-steps-item-finish .arco-steps-item-icon {
-  background-color: #e8f3ff !important;
-  border-color: #e8f3ff !important;
+  background-color: var(--color-link-light-1) !important;
+  border-color: var(--color-link-light-1) !important;
   border-radius: 50% !important;
 }
 
@@ -243,11 +331,36 @@ body[arco-theme='dark'] .arco-tag-checked.arco-tag-gray {
   line-height: 28px !important;
 }
 
+/* Dialogs and drawers: 12px radius on modals and elevated hairline ring + soft shadow */
+.arco-modal {
+  border: none;
+  border-radius: 12px;
+  box-shadow: var(--shadow-modal);
+}
+
+.arco-drawer {
+  box-shadow: var(--shadow-modal);
+}
+
 /* AionUi Modal wrapper styles */
+/* AionModal paints its card on .arco-modal-content (with title/footer null); clear the outer
+   .arco-modal shell so there is no second shadow or 16px fallback corner behind it. */
+.aionui-modal.arco-modal,
+body[arco-theme='dark'] .aionui-modal.arco-modal {
+  background-color: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+}
+
 .aionui-modal .arco-modal-content {
   background: var(--dialog-fill-0) !important;
-  border: 1px solid var(--border-base) !important;
-  border-radius: 16px !important;
+  border: none !important;
+  border-radius: 12px !important;
+  box-shadow: var(--shadow-modal);
+}
+
+.aionui-modal .aionui-modal-wrapper {
+  border-radius: 12px !important;
 }
 
 /* standard 变体：清除 Arco content 默认内边距，让三段（标题/内容/按钮）铺满到弹窗边框，
@@ -266,7 +379,7 @@ body[arco-theme='dark'] .arco-tag-checked.arco-tag-gray {
    弹窗自身不设固定高度时按内容自适应，因此短内容不会留白、长内容会滚动。 */
 .aionui-modal-standard .aionui-modal-wrapper {
   overflow: hidden !important;
-  border-radius: 16px !important;
+  border-radius: 12px !important;
   max-height: calc(100vh - 64px);
 }
 
@@ -282,23 +395,22 @@ body[arco-theme='dark'] .arco-tag-checked.arco-tag-gray {
   border-top: 1px solid var(--bg-3) !important;
 }
 
-body[arco-theme='dark'] .arco-modal-content {
-  background-color: var(--dialog-fill-0) !important;
-  border: 1px solid var(--border-base) !important;
-}
-
 body[arco-theme='dark'] .arco-modal {
   background-color: var(--dialog-fill-0) !important;
 }
 
+body[arco-theme='dark'] .arco-modal:not(.aionui-modal) .arco-modal-content {
+  background-color: transparent !important;
+}
+
 body[arco-theme='dark'] .arco-modal-header {
-  background-color: var(--dialog-fill-0) !important;
+  background-color: transparent !important;
   border-bottom-color: var(--border-base) !important;
 }
 
 body[arco-theme='dark'] .arco-modal-body,
 body[arco-theme='dark'] .arco-modal-footer {
-  background-color: var(--dialog-fill-0) !important;
+  background-color: transparent !important;
 }
 
 body[arco-theme='dark'] .arco-modal-footer {
@@ -427,6 +539,7 @@ body[arco-theme='dark'] .arco-modal-confirm-icon {
 .arco-message {
   border: none !important;
   border-radius: 8px !important;
+  box-shadow: var(--shadow-popup);
 }
 
 /* Light mode */

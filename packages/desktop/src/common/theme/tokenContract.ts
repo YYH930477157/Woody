@@ -105,6 +105,8 @@ export const THEME_TOKENS: readonly ThemeTokenDescriptor[] = [
   { key: '--fill-0', group: 'special', scope: 'appearance-scoped', description: 'Fill 0 (translucent in dark)' },
   { key: '--dialog-fill-0', group: 'special', scope: 'appearance-scoped', description: 'Dialog fill' },
   { key: '--inverse', group: 'special', scope: 'appearance-invariant', description: 'Inverse (always white)' },
+  { key: '--shadow-popup', group: 'special', scope: 'appearance-scoped', description: 'Popup elevation shadow' },
+  { key: '--shadow-modal', group: 'special', scope: 'appearance-scoped', description: 'Modal and drawer shadow' },
 ] as const;
 
 /** Set of every overridable token key, for O(1) validation (module-private). */
