@@ -568,6 +568,28 @@
       "send": "Send to the lead",
       "sent": "Sent to the lead",
       "failed": "Could not send. Try again."
+    },
+    "diffNotes": {
+      "heading": "Line notes",
+      "count": "{{count}} line notes",
+      "count_one": "{{count}} line note",
+      "count_other": "{{count}} line notes",
+      "addLine": "Add a note on line {{line}}",
+      "placeholder": "Write a note for this line… (Ctrl/Cmd+Enter to save, Esc to cancel)",
+      "save": "Save",
+      "cancel": "Cancel",
+      "edit": "Edit note",
+      "delete": "Delete note",
+      "side": {
+        "added": "added",
+        "removed": "removed",
+        "context": "context"
+      },
+      "acceptConfirmTitle": "{{count}} unsent line notes. Accept anyway?",
+      "acceptConfirmTitle_one": "{{count}} unsent line note. Accept anyway?",
+      "acceptConfirmTitle_other": "{{count}} unsent line notes. Accept anyway?",
+      "acceptConfirmContent": "Accepting {{key}} clears these line notes without sending them to the lead.",
+      "waiveConfirmContent": "{{key}} is recorded as accepted (waived), and the team stops changing it. {{count}} unsent line note(s) will be cleared."
     }
   },
   "workbench": {

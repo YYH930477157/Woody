@@ -568,6 +568,28 @@
       "send": "发给总管",
       "sent": "已发给总管",
       "failed": "发送失败，请重试"
+    },
+    "diffNotes": {
+      "heading": "行内意见",
+      "count": "{{count}} 条行内意见",
+      "count_one": "{{count}} 条行内意见",
+      "count_other": "{{count}} 条行内意见",
+      "addLine": "在第 {{line}} 行添加意见",
+      "placeholder": "写下这一行的修改意见…（Ctrl/Cmd+Enter 保存，Esc 取消）",
+      "save": "保存",
+      "cancel": "取消",
+      "edit": "编辑意见",
+      "delete": "删除意见",
+      "side": {
+        "added": "新增",
+        "removed": "删除",
+        "context": "上下文"
+      },
+      "acceptConfirmTitle": "还有 {{count}} 条行内意见没有发出，仍然验收？",
+      "acceptConfirmTitle_one": "还有 {{count}} 条行内意见没有发出，仍然验收？",
+      "acceptConfirmTitle_other": "还有 {{count}} 条行内意见没有发出，仍然验收？",
+      "acceptConfirmContent": "验收通过后，{{key}} 的这些行内意见会被清空，不会发给总管。",
+      "waiveConfirmContent": "{{key}} 会记为已验收（放行），团队不再修改它。还有 {{count}} 条未发出的行内意见会被清空。"
     }
   },
   "workbench": {

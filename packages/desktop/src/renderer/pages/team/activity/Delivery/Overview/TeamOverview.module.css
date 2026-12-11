@@ -82,3 +82,84 @@
     justify-content: space-between;
   }
 }
+
+.diffBlock {
+  max-height: 360px;
+  overflow: auto;
+  border-radius: 6px;
+  background-color: var(--color-fill-2);
+  padding: 6px 0;
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.diffLine {
+  display: flex;
+  align-items: flex-start;
+  min-width: 100%;
+  width: max-content;
+  padding-right: 8px;
+}
+
+.diffGutter {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+  width: 56px;
+  padding: 0 6px 0 4px;
+  flex-shrink: 0;
+  user-select: none;
+  font-variant-numeric: tabular-nums;
+  border-right: 1px solid var(--border-base);
+}
+
+.diffGutterReadonly {
+  width: 40px;
+}
+
+.diffGutter :global(.arco-btn).diffAddButton {
+  opacity: 0;
+  width: 16px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: opacity 0.12s ease;
+}
+
+.diffLine:hover .diffGutter :global(.arco-btn).diffAddButton,
+.diffLine:focus-within .diffGutter :global(.arco-btn).diffAddButton,
+.diffGutter :global(.arco-btn).diffAddButton:focus-visible {
+  opacity: 1;
+}
+
+.diffCode {
+  white-space: pre;
+  padding-left: 8px;
+}
+
+.diffNoteSlot {
+  position: sticky;
+  left: 0;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 4px 8px;
+  white-space: normal;
+}
+
+.diffNoteCard {
+  background-color: var(--color-warning-light-1);
+  border: 1px solid color-mix(in srgb, var(--warning) 26%, var(--border-base));
+  border-radius: 6px;
+  padding: 6px 8px;
+}
+
+.diffNoteEditor {
+  background-color: var(--bg-1);
+  border: 1px solid var(--border-base);
+  border-radius: 6px;
+  padding: 8px;
+}

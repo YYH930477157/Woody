@@ -16,8 +16,10 @@ import type { GitWorkbenchScope } from '@/common/types/sourceControl/workbenchTy
 import { formatActivityTime } from '../../activityTime';
 import FileDiffList from './FileDiffList';
 import { StageIcon } from './OverviewBoard';
+import { formatReviewNote } from './diffNotes';
 import type { OverviewCard } from './overviewModel';
 import styles from './TeamOverview.module.css';
+import { useDiffNotes } from './useDiffNotes';
 
 type Props = {
   teamId: string;
@@ -75,6 +77,14 @@ const RequirementDetail: React.FC<Props> = ({
   const [busy, setBusy] = useState(false);
 
   const cardKey = card?.item.key;
+  const {
+    notes: diffNotes,
+    addNote: addDiffNote,
+    updateNote: updateDiffNote,
+    deleteNote: deleteDiffNote,
+    clearNotes: clearDiffNotes,
+  } = useDiffNotes(teamId, cardKey);
+
   useEffect(() => {
     setChangesOpen(false);
     setNote('');
@@ -101,6 +111,7 @@ const RequirementDetail: React.FC<Props> = ({
     setBusy(true);
     try {
       await ipcBridge.team.reviewRequirement.invoke({ team_id: teamId, key: item.key, decision, note: text });
+      clearDiffNotes();
       if (decision === 'changes') {
         Message.success(t('team.overview.review.changesSent'));
         setChangesOpen(false);
@@ -115,10 +126,43 @@ const RequirementDetail: React.FC<Props> = ({
     }
   };
 
+  const sendChanges = () => {
+    const composed = formatReviewNote({
+      summary: note,
+      notes: diffNotes,
+      fileOrder: item.filesChanged,
+      labels: {
+        heading: t('team.overview.diffNotes.heading'),
+        side: {
+          added: t('team.overview.diffNotes.side.added'),
+          removed: t('team.overview.diffNotes.side.removed'),
+          context: t('team.overview.diffNotes.side.context'),
+        },
+      },
+    });
+    if (!composed) return;
+    void review('changes', composed);
+  };
+
+  const handleAccept = () => {
+    if (diffNotes.length > 0) {
+      Modal.confirm({
+        title: t('team.overview.diffNotes.acceptConfirmTitle', { count: diffNotes.length }),
+        content: t('team.overview.diffNotes.acceptConfirmContent', { count: diffNotes.length, key: item.key }),
+        onOk: () => review('accept'),
+      });
+      return;
+    }
+    void review('accept');
+  };
+
   const confirmWaive = () => {
     Modal.confirm({
       title: t('team.overview.review.waiveTitle'),
-      content: t('team.overview.review.waiveContent', { key: item.key }),
+      content:
+        diffNotes.length > 0
+          ? t('team.overview.diffNotes.waiveConfirmContent', { count: diffNotes.length, key: item.key })
+          : t('team.overview.review.waiveContent', { key: item.key }),
       onOk: () => review('waive'),
     });
   };
@@ -126,6 +170,7 @@ const RequirementDetail: React.FC<Props> = ({
   const pendingQuestion = item.questions[0];
   const canAccept = stage === 'accept';
   const canWaive = stage === 'check' && card.failed;
+  const canAnnotate = canAccept || canWaive;
   const ownersText = item.owners.map((owner) => nameOf(owner.slotId)).join('、');
 
   return (
@@ -327,12 +372,26 @@ const RequirementDetail: React.FC<Props> = ({
         </Section>
 
         <Section title={t('team.overview.detail.files')}>
-          <FileDiffList files={item.filesChanged} scope={gitScope} />
+          <FileDiffList
+            files={item.filesChanged}
+            scope={gitScope}
+            diffNotes={
+              canAnnotate
+                ? {
+                    notes: diffNotes,
+                    canAnnotate,
+                    onAddNote: addDiffNote,
+                    onUpdateNote: updateDiffNote,
+                    onDeleteNote: deleteDiffNote,
+                  }
+                : undefined
+            }
+          />
         </Section>
       </div>
 
       {/* Sticky Flat Frosted Review Footer */}
-      {(canAccept || canWaive) && (
+      {canAnnotate && (
         <div
           className={classNames(
             styles.frostedInspectorBar,
@@ -349,6 +408,14 @@ const RequirementDetail: React.FC<Props> = ({
                 placeholder={t('team.overview.review.changesPlaceholder')}
               />
               <div className='flex items-center justify-end gap-8px'>
+                {diffNotes.length > 0 && (
+                  <span
+                    className='me-auto text-12px font-500 text-warning truncate'
+                    data-testid='overview-diff-notes-count'
+                  >
+                    {t('team.overview.diffNotes.count', { count: diffNotes.length })}
+                  </span>
+                )}
                 <Button size='small' onClick={() => setChangesOpen(false)}>
                   {t('team.overview.review.cancel')}
                 </Button>
@@ -356,8 +423,8 @@ const RequirementDetail: React.FC<Props> = ({
                   type='primary'
                   size='small'
                   loading={busy}
-                  disabled={!note.trim()}
-                  onClick={() => review('changes', note.trim())}
+                  disabled={!note.trim() && diffNotes.length === 0}
+                  onClick={sendChanges}
                 >
                   {t('team.overview.review.send')}
                 </Button>
@@ -365,7 +432,13 @@ const RequirementDetail: React.FC<Props> = ({
             </>
           ) : (
             <div className='flex items-center justify-between gap-8px'>
-              <span className='text-12px text-t-secondary truncate'>{t('team.overview.detail.readyToReview')}</span>
+              {diffNotes.length > 0 ? (
+                <span className='text-12px font-500 text-warning truncate' data-testid='overview-diff-notes-count'>
+                  {t('team.overview.diffNotes.count', { count: diffNotes.length })}
+                </span>
+              ) : (
+                <span className='text-12px text-t-secondary truncate'>{t('team.overview.detail.readyToReview')}</span>
+              )}
               <div className='flex items-center gap-8px shrink-0'>
                 <Button size='small' onClick={() => setChangesOpen(true)}>
                   {t('team.overview.review.changes')}
@@ -376,7 +449,7 @@ const RequirementDetail: React.FC<Props> = ({
                   </Button>
                 )}
                 {canAccept && (
-                  <Button type='primary' size='small' loading={busy} onClick={() => review('accept')}>
+                  <Button type='primary' size='small' loading={busy} onClick={handleAccept}>
                     {t('team.overview.review.accept')}
                   </Button>
                 )}
