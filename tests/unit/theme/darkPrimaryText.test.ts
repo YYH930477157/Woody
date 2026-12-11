@@ -4,6 +4,7 @@ import type { Rule } from 'postcss';
 import { parse } from 'postcss';
 import { describe, expect, it } from 'vitest';
 
+const rendererMainPath = path.resolve(process.cwd(), 'packages/desktop/src/renderer/main.tsx');
 const arcoOverridePath = path.resolve(process.cwd(), 'packages/desktop/src/renderer/styles/arco-override.css');
 const guidStylesPath = path.resolve(process.cwd(), 'packages/desktop/src/renderer/pages/guid/index.module.css');
 
@@ -79,7 +80,7 @@ function bgAndBorder(rule: ResolvedRule | undefined): [string | undefined, strin
 
 const isPseudoState = (sel: string): boolean => sel.endsWith(':hover') || sel.endsWith(':active');
 
-describe('dark mode Arco primary color overrides', () => {
+describe('Arco AOU brand accent ramp overrides', () => {
   const arcoCss = fs.readFileSync(arcoOverridePath, 'utf8');
   const darkBodyDecls = collectScopeDecls(arcoCss, "body[arco-theme='dark']");
   const lightBodyDecls = collectScopeDecls(arcoCss, 'body');
@@ -87,29 +88,63 @@ describe('dark mode Arco primary color overrides', () => {
   const darkPrimaryPrefix = "body[arco-theme='dark'] .arco-btn-primary";
   const darkPrimaryRules = resolvedRules.filter((rule) => rule.selector.startsWith(darkPrimaryPrefix));
 
-  it('overrides --arcoblue-5/6/7 with !important in dark mode for readable text contrast', () => {
-    expect(darkBodyDecls.get('--arcoblue-5')).toEqual({ value: '160, 170, 186', important: true });
-    expect(darkBodyDecls.get('--arcoblue-6')).toEqual({ value: '135, 146, 164', important: true });
-    expect(darkBodyDecls.get('--arcoblue-7')).toEqual({ value: '110, 121, 140', important: true });
+  it('does not pass primaryColor to ConfigProvider in main.tsx', () => {
+    const mainSource = fs.readFileSync(rendererMainPath, 'utf8');
+    const configProviderCall = mainSource.match(/React\.createElement\(\s*ConfigProvider\s*,[\s\S]*?\);/);
+
+    expect(configProviderCall, 'ConfigProvider invocation must exist in main.tsx').not.toBeNull();
+    expect(configProviderCall?.[0]).not.toContain('primaryColor');
+    expect(configProviderCall?.[0]).not.toMatch(/\btheme\s*:/);
+    expect(configProviderCall?.[0]).toContain('locale: arcoLocale');
+    expect(configProviderCall?.[0]).toContain('rtl: isRtlLanguage(language)');
   });
 
-  it('leaves --arcoblue-1 through -4 and light-mode body tokens untouched', () => {
-    for (const step of [1, 2, 3, 4]) {
-      expect(darkBodyDecls.has(`--arcoblue-${step}`)).toBe(false);
-    }
-    for (const step of [5, 6, 7]) {
-      expect(lightBodyDecls.has(`--arcoblue-${step}`)).toBe(false);
+  it('defines light-mode --arcoblue-1 through -10 on body without !important', () => {
+    const expectedLight: Record<string, string> = {
+      '--arcoblue-1': '239, 240, 246',
+      '--arcoblue-2': '229, 231, 240',
+      '--arcoblue-3': '209, 213, 229',
+      '--arcoblue-4': '181, 188, 214',
+      '--arcoblue-5': '117, 131, 178',
+      '--arcoblue-6': '89, 101, 144',
+      '--arcoblue-7': '63, 72, 104',
+      '--arcoblue-8': '50, 57, 84',
+      '--arcoblue-9': '38, 44, 65',
+      '--arcoblue-10': '13, 16, 28',
+    };
+
+    for (const [token, value] of Object.entries(expectedLight)) {
+      expect(lightBodyDecls.get(token)).toEqual({ value, important: false });
     }
   });
 
-  it('pins dark primary button default, hover, and active background and border to slate', () => {
+  it('defines dark-mode --arcoblue-1 through -10 without !important', () => {
+    const expectedDark: Record<string, string> = {
+      '--arcoblue-1': '35, 38, 52',
+      '--arcoblue-2': '46, 50, 68',
+      '--arcoblue-3': '61, 65, 80',
+      '--arcoblue-4': '82, 90, 119',
+      '--arcoblue-5': '161, 170, 203',
+      '--arcoblue-6': '131, 143, 186',
+      '--arcoblue-7': '106, 116, 155',
+      '--arcoblue-8': '181, 188, 214',
+      '--arcoblue-9': '209, 213, 229',
+      '--arcoblue-10': '229, 231, 240',
+    };
+
+    for (const [token, value] of Object.entries(expectedDark)) {
+      expect(darkBodyDecls.get(token)).toEqual({ value, important: false });
+    }
+  });
+
+  it('pins dark primary button default, hover, and active background and border to AOU brand fill', () => {
     const defaultRule = darkPrimaryRules.find((rule) => !isPseudoState(rule.selector));
     const hoverRule = darkPrimaryRules.find((rule) => rule.selector.endsWith(':hover'));
     const activeRule = darkPrimaryRules.find((rule) => rule.selector.endsWith(':active'));
 
-    expect(bgAndBorder(defaultRule)).toEqual(['rgb(78, 89, 105)', 'rgb(78, 89, 105)']);
-    expect(bgAndBorder(hoverRule)).toEqual(['rgb(96, 108, 125)', 'rgb(96, 108, 125)']);
-    expect(bgAndBorder(activeRule)).toEqual(['rgb(64, 73, 87)', 'rgb(64, 73, 87)']);
+    expect(bgAndBorder(defaultRule)).toEqual(['rgb(82, 90, 119)', 'rgb(82, 90, 119)']);
+    expect(bgAndBorder(hoverRule)).toEqual(['rgb(95, 104, 136)', 'rgb(95, 104, 136)']);
+    expect(bgAndBorder(activeRule)).toEqual(['rgb(71, 78, 104)', 'rgb(71, 78, 104)']);
   });
 
   it('excludes disabled, loading hover/active, and status buttons while preserving the disabled rule', () => {

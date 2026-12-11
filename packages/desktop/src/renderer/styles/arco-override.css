@@ -81,7 +81,7 @@ body[arco-theme='dark'] {
   --aion-overlay-shadow: var(--shadow-popup);
 }
 
-/* Align Arco's neutral scale and corner radii with Woody's zinc ramp. */
+/* Align Arco's neutral scale, AOU brand accent ramp, and corner radii with Woody's theme. */
 body {
   --gray-1: 247, 247, 248;
   --gray-2: 240, 240, 242;
@@ -93,6 +93,22 @@ body {
   --gray-8: 82, 82, 91;
   --gray-9: 39, 39, 42;
   --gray-10: 24, 24, 27;
+
+  /* ConfigProvider no longer sets theme.primaryColor inline on body. Define all
+     ten steps of the light AOU brand ramp here so --primary-1..10, --link-1..10,
+     and --color-primary/link-light-1..4 follow one accent family: -5 hover
+     (#7583b2), -6 primary (#596590: buttons, links, accent text; 5.7:1 on white),
+     and -7 active (#3f4868). */
+  --arcoblue-1: 239, 240, 246;
+  --arcoblue-2: 229, 231, 240;
+  --arcoblue-3: 209, 213, 229;
+  --arcoblue-4: 181, 188, 214;
+  --arcoblue-5: 117, 131, 178;
+  --arcoblue-6: 89, 101, 144;
+  --arcoblue-7: 63, 72, 104;
+  --arcoblue-8: 50, 57, 84;
+  --arcoblue-9: 38, 44, 65;
+  --arcoblue-10: 13, 16, 28;
 
   /* Keep Arco primary text aligned with --text-primary (including user theme overrides). */
   --color-text-1: var(--text-primary, #18181b);
@@ -119,14 +135,23 @@ body[arco-theme='dark'] {
   --gray-9: 212, 212, 216;
   --gray-10: 244, 244, 245;
 
-  /* ConfigProvider sets --arcoblue-5/6/7 inline on body from light-mode slate
-     (#4E5969), leaving --primary-5/6/7 (which alias them in arco.css) unreadable
-     as text on dark surfaces. !important overrides the inline style with a
-     lighter slate (#8792a4) that keeps >= 4.5:1 text contrast on dark --bg-1 /
-     --bg-2 and >= 3:1 contrast against white checkmarks and icons. */
-  --arcoblue-5: 160, 170, 186 !important;
-  --arcoblue-6: 135, 146, 164 !important;
-  --arcoblue-7: 110, 121, 140 !important;
+  /* ConfigProvider no longer writes --arcoblue-* inline on body, so plain
+     declarations override arco.css directly. Dark AOU brand ramp: -1..4 provide
+     dark tinted surfaces (e.g. rgb(var(--primary-1))), -5 hover (#a1aacb),
+     -6 primary (#838fba: 5:1 accent text contrast on #18181b and 3:1 under
+     white icons), and -7 active (#6a749b). In arco.css, dark --primary-N,
+     --link-N, --color-primary-light-N (rgba of --primary-6), and
+     --color-link-light-N (rgba of --link-6) all derive from --arcoblue-*. */
+  --arcoblue-1: 35, 38, 52;
+  --arcoblue-2: 46, 50, 68;
+  --arcoblue-3: 61, 65, 80;
+  --arcoblue-4: 82, 90, 119;
+  --arcoblue-5: 161, 170, 203;
+  --arcoblue-6: 131, 143, 186;
+  --arcoblue-7: 106, 116, 155;
+  --arcoblue-8: 181, 188, 214;
+  --arcoblue-9: 209, 213, 229;
+  --arcoblue-10: 229, 231, 240;
 
   --color-bg-1: #18181b;
   --color-bg-2: #202024;
@@ -289,21 +314,22 @@ html body .arco-popconfirm-arrow.arco-trigger-arrow {
   border-color: var(--aou-2) !important;
 }
 
-/* Pin dark primary buttons to the original slate fill (#4E5969, ~7:1 with white
-   text) now that --primary-5/6/7 are lightened above for dark-mode text. */
+/* Pin dark primary buttons to a deeper AOU brand fill (#525a77, ~6.8:1 with
+   white text) now that --arcoblue-5/6/7 (and --primary-5/6/7) are lifted above
+   for dark-mode accent text contrast. */
 body[arco-theme='dark'] .arco-btn-primary:not(.arco-btn-disabled) {
   &:not(.arco-btn-status-danger):not(.arco-btn-status-warning):not(.arco-btn-status-success) {
-    background-color: rgb(78, 89, 105);
-    border-color: rgb(78, 89, 105);
+    background-color: rgb(82, 90, 119);
+    border-color: rgb(82, 90, 119);
 
     &:not(.arco-btn-loading):hover {
-      background-color: rgb(96, 108, 125);
-      border-color: rgb(96, 108, 125);
+      background-color: rgb(95, 104, 136);
+      border-color: rgb(95, 104, 136);
     }
 
     &:not(.arco-btn-loading):active {
-      background-color: rgb(64, 73, 87);
-      border-color: rgb(64, 73, 87);
+      background-color: rgb(71, 78, 104);
+      border-color: rgb(71, 78, 104);
     }
   }
 }
@@ -796,9 +822,9 @@ body[arco-theme='dark'] .arco-message-error {
 }
 
 /* Selected states read as the brightest text, not as the accent. Arco colors the
-   active tab title and the checked button-style radio with --primary-6, which is
-   the slate accent: in light mode it is barely distinct from the secondary text,
-   and in dark mode (#8792a4, lifted above for contrast) it is dimmer than the
+   active tab title and the checked button-style radio with --primary-6 (the AOU
+   brand accent): in light mode (#596590) it has lower contrast than primary text,
+   and in dark mode (#838fba, lifted above for contrast) it is dimmer than the
    unselected items next to it. The selection is still marked by the chip or ink
    bar and the 500 weight Arco already sets. */
 .arco-tabs-header-title-active:not(.arco-tabs-header-title-disabled),

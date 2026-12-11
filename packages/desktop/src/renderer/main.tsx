@@ -279,11 +279,7 @@ const Config: React.FC<PropsWithChildren> = ({ children }) => {
   } = useTranslation();
   const arcoLocale = arcoLocales[language] ?? enUS;
 
-  return React.createElement(
-    ConfigProvider,
-    { theme: { primaryColor: '#4E5969' }, locale: arcoLocale, rtl: isRtlLanguage(language) },
-    children
-  );
+  return React.createElement(ConfigProvider, { locale: arcoLocale, rtl: isRtlLanguage(language) }, children);
 };
 
 const Main = () => {
