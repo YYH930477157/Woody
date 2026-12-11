@@ -75,6 +75,13 @@ export interface PreviewMetadata {
   missingFile?: boolean; // 文件不存在或无法读取 / Whether the referenced file is missing or unreadable
   favicon?: string; // 浏览器 tab 的站点图标 URL / Site icon URL for browser tabs
   agentActive?: boolean; // Agent 正在操作该浏览器 tab / Agent is currently driving this browser tab
+  /** Embedded SourceGit workbench launch payload (for standalone conversation Preview maximize). */
+  sourceGit?: {
+    projectId: string;
+    repoPaths?: Record<string, string>;
+    conversationId?: string | null;
+    defaultView?: 'commits' | 'changes' | 'stashes';
+  };
 }
 
 export interface PreviewTab {
@@ -717,6 +724,17 @@ export const PreviewProvider: React.FC<{ children: React.ReactNode }> = ({ child
       // (or an agent) opened on purpose, and they carry no file identity.
       if (type === 'browser') return null;
 
+      // SourceGit tabs deduplicate per project so re-opening focuses the existing live workbench.
+      if (type === 'source-git') {
+        const targetProjectId = meta?.sourceGit?.projectId;
+        if (!targetProjectId) return null;
+        return (
+          tabList.find(
+            (tab) => tab.content_type === 'source-git' && tab.metadata?.sourceGit?.projectId === targetProjectId
+          ) || null
+        );
+      }
+
       const refKey = meta?.fileRef ? chatFileRefKey(meta.fileRef) : '';
       const reflessKey = refKey ? null : reflessTabKey(type, content, meta);
 
@@ -814,6 +832,7 @@ export const PreviewProvider: React.FC<{ children: React.ReactNode }> = ({ child
         if (type === 'code') return `${meta?.language || 'Code'}`;
         if (type === 'image') return 'Image'; // 图片预览默认标题 / Default title for image preview
         if (type === 'browser') return BROWSER_TAB_FALLBACK_TITLE; // 浏览器 tab 标题稍后跟随页面标题 / Browser tab title follows the page title once loaded
+        if (type === 'source-git') return 'SourceGit';
         return 'Preview';
       })();
 

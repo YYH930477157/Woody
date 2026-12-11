@@ -558,6 +558,10 @@ export function buildTransferRequest(op: TransferOp, from: DirRef, toDir: DirRef
 /** A context-menu action key (stable; also the arco `Menu.Item` key). */
 export type ExplorerMenuItemKey =
   | 'addToChat'
+  | 'gitFileLog'
+  | 'gitFileBlame'
+  | 'gitFileDiff'
+  | 'gitFolderLog'
   | 'revealInFolder'
   | 'copyRelativePath'
   | 'copyAbsolutePath'
@@ -567,14 +571,36 @@ export type ExplorerMenuItemKey =
   | 'delete'
   | 'remove';
 
+/** Core menu capability flags required by every Explorer context menu caller. */
+export type ExplorerBaseMenuCaps = {
+  addToChat: boolean;
+  revealInFolder: boolean;
+  copyRelativePath: boolean;
+  copyAbsolutePath: boolean;
+  newFile: boolean;
+  newDir: boolean;
+  rename: boolean;
+  delete: boolean;
+  remove: boolean;
+};
+
+/** Optional Git inspector menu capabilities (enabled only for nodes inside a Git repository). */
+export type ExplorerGitMenuCaps = {
+  gitFileLog?: boolean;
+  gitFileBlame?: boolean;
+  gitFileDiff?: boolean;
+  gitFolderLog?: boolean;
+};
+
 /** Whether each context-menu action is enabled for the current node + runtime. */
-export type ExplorerMenuCaps = Record<ExplorerMenuItemKey, boolean>;
+export type ExplorerMenuCaps = ExplorerBaseMenuCaps & ExplorerGitMenuCaps;
 
 /**
  * The context menu grouped into ordered sections:
  *   1. add-to-chat
- *   2. read-only utilities (open location, copy relative, copy absolute)
- *   3. mutate (new file, new dir, rename, delete, remove-from-project)
+ *   2. SourceGit inspection (file log, blame, working diff, folder log — omitted outside Git repos)
+ *   3. read-only utilities (open location, copy relative, copy absolute)
+ *   4. mutate (new file, new dir, rename, delete, remove-from-project)
  * Only enabled items appear, and only
  * non-empty sections are returned — so the caller draws a divider simply between
  * adjacent returned sections, and the "only between two non-empty sections, never
@@ -584,8 +610,47 @@ export type ExplorerMenuCaps = Record<ExplorerMenuItemKey, boolean>;
 export function explorerContextMenuSections(caps: ExplorerMenuCaps): ExplorerMenuItemKey[][] {
   const sections: ExplorerMenuItemKey[][] = [
     ['addToChat'],
+    ['gitFileLog', 'gitFileBlame', 'gitFileDiff', 'gitFolderLog'],
     ['revealInFolder', 'copyRelativePath', 'copyAbsolutePath'],
     ['newFile', 'newDir', 'rename', 'delete', 'remove'],
   ];
-  return sections.map((keys) => keys.filter((key) => caps[key])).filter((keys) => keys.length > 0);
+  return sections.map((keys) => keys.filter((key) => Boolean(caps[key]))).filter((keys) => keys.length > 0);
+}
+
+/** Minimal Git repository identity shape used to resolve whether an Explorer node belongs to a repo. */
+export type ExplorerGitRepoRef = {
+  repo_id: string;
+  provider_id: string;
+  root: {
+    pe_id: string;
+    relative_path: string;
+  };
+};
+
+/**
+ * Resolve the deepest Git repository owning a given `{ peId, relativePath }` tree node,
+ * returning its `repoId` and repo-relative POSIX path, or `null` when outside any Git repo.
+ */
+export function resolveNodeGitRepo(
+  peId: string,
+  relativePath: string,
+  repositories: readonly ExplorerGitRepoRef[]
+): { repoId: string; peId: string; repoRelativePath: string } | null {
+  let best: { repoId: string; peId: string; repoRelativePath: string; rootLen: number } | null = null;
+  for (const repo of repositories) {
+    if (repo.provider_id !== 'git' || repo.root.pe_id !== peId) continue;
+    const rootRel = repo.root.relative_path;
+    let repoRelativePath: string | null = null;
+    if (rootRel === '') {
+      repoRelativePath = relativePath;
+    } else if (relativePath === rootRel) {
+      repoRelativePath = '';
+    } else if (relativePath.startsWith(`${rootRel}/`)) {
+      repoRelativePath = relativePath.slice(rootRel.length + 1);
+    }
+    if (repoRelativePath !== null && (!best || rootRel.length > best.rootLen)) {
+      best = { repoId: repo.repo_id, peId, repoRelativePath, rootLen: rootRel.length };
+    }
+  }
+  return best ? { repoId: best.repoId, peId: best.peId, repoRelativePath: best.repoRelativePath } : null;
 }

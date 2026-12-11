@@ -42,6 +42,7 @@ import PptViewer from '../viewers/PptViewer';
 import CodeEditor from '../editors/CodeEditor';
 import URLViewer from '../viewers/URLViewer';
 import BrowserTabLayer from '../../browser/BrowserTabLayer';
+import { SourceGitWorkbench } from '@renderer/pages/sourceGit';
 import { MAX_BROWSER_TABS } from '../../browser/constants';
 import {
   PreviewTabs,
@@ -1162,6 +1163,17 @@ const PreviewPanel: React.FC = () => {
     } else if (content_type === 'url') {
       // URL 预览模式 / URL preview mode
       return <URLViewer url={content} title={metadata?.title} />;
+    } else if (content_type === 'source-git' && metadata?.sourceGit) {
+      return (
+        <div className='flex-1 min-h-0 w-full overflow-hidden'>
+          <SourceGitWorkbench
+            projectId={metadata.sourceGit.projectId}
+            repoPaths={metadata.sourceGit.repoPaths}
+            conversationId={metadata.sourceGit.conversationId}
+            defaultView={metadata.sourceGit.defaultView}
+          />
+        </div>
+      );
     }
 
     return null;

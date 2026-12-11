@@ -27,6 +27,7 @@ import {
   createWorkbenchRootResolver,
 } from '@process/services/sourceControl/workbench/service';
 import { createGitOperationService, type RepositoryRun } from '@process/services/sourceControl/workbench/operations';
+import { createGitWorkingTreeService } from '@process/services/sourceControl/workbench/commit/workingTree';
 import { createTeamWorktreeService } from '@process/services/sourceControl/workbench/operations/teamWorktree';
 import { repositoryCoordinator } from '@process/services/sourceControl/workbench/coordinator';
 import { safeOutput } from '@process/services/sourceControl/workbench/operations/engine';
@@ -66,8 +67,13 @@ export function initGitWorkbenchBridge(runtimePromise: Promise<GitBridgeRuntime>
       run: runtime.coordinator.run,
       capabilities: runtime.runtime.capabilities,
     });
+    const workingTree = createGitWorkingTreeService({
+      ...options,
+      git: runtime.git,
+      run: runtime.coordinator.run,
+    });
     const rootFor = createWorkbenchRootResolver(options, runtime.git);
-    return { service, operations, merge, teamWorktree, rootFor };
+    return { service, operations, merge, teamWorktree, workingTree, rootFor };
   });
   ipcBridge.gitWorkbench.teamWorktreeInspect.provider(async ({ path: folder }) =>
     (await servicesPromise).teamWorktree.inspect(folder)
@@ -129,6 +135,27 @@ export function initGitWorkbenchBridge(runtimePromise: Promise<GitBridgeRuntime>
     (await servicesPromise).service.readRevision(scope, anchor, file)
   );
   ipcBridge.gitWorkbench.blame.provider(async ({ scope, file }) => (await servicesPromise).service.blame(scope, file));
+  ipcBridge.gitWorkbench.workingTreeStatus.provider(async ({ scope }) =>
+    (await servicesPromise).workingTree.status(scope)
+  );
+  ipcBridge.gitWorkbench.workingTreeDiff.provider(async ({ scope, request }) =>
+    (await servicesPromise).workingTree.fileDiff(scope, request)
+  );
+  ipcBridge.gitWorkbench.workingTreeStage.provider(async ({ scope, request }) =>
+    (await servicesPromise).workingTree.stage(scope, request)
+  );
+  ipcBridge.gitWorkbench.workingTreeUnstage.provider(async ({ scope, request }) =>
+    (await servicesPromise).workingTree.unstage(scope, request)
+  );
+  ipcBridge.gitWorkbench.workingTreeDiscard.provider(async ({ scope, request }) =>
+    (await servicesPromise).workingTree.discard(scope, request)
+  );
+  ipcBridge.gitWorkbench.workingTreeApplyHunk.provider(async ({ scope, request }) =>
+    (await servicesPromise).workingTree.applyHunk(scope, request)
+  );
+  ipcBridge.gitWorkbench.workingTreeCommit.provider(async ({ scope, request }) =>
+    (await servicesPromise).workingTree.commit(scope, request)
+  );
 }
 
 export function initSourceControlBridge(

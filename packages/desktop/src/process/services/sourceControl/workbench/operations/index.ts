@@ -10,6 +10,7 @@ import type { GitRuntime } from '../executor/runtime';
 import { createWorkbenchRootResolver, type GitWorkbenchOptions } from '../service';
 import { repositoryCoordinator } from '../coordinator';
 import { scopeSchema } from '../validation';
+import { parseFiles } from '../parsers';
 import { operationIdSchema, operationSchema, remoteUrlSchema } from './validation';
 import { recoverInterruptedHistory } from './historyWorkspace';
 import { createHistoryRewrite } from './rewrite';
@@ -195,6 +196,54 @@ export function createGitOperationService(
             );
             return complete({ patch: safeOutput(preview.stdout), truncated: preview.truncated ?? false });
           }
+          if (req.kind === 'stash.files') {
+            await matches(root, req.ref, req.expectedRef);
+            const list = await git(root, [
+              'stash',
+              'show',
+              '--name-status',
+              '-z',
+              ...(options.capabilities?.stashShowUntracked === false ? [] : ['--include-untracked']),
+              req.expectedRef,
+            ]);
+            return complete({ stashFiles: parseFiles(list.stdout) });
+          }
+          if (req.kind === 'stash.fileDiff') {
+            await matches(root, req.ref, req.expectedRef);
+            // Diff stash commit against its first parent (base commit) for the requested file.
+            // If untracked files were stashed, they live on the 3rd parent (`^3`).
+            let preview = await git(
+              root,
+              ['diff', '--no-ext-diff', '--no-textconv', `${req.expectedRef}^1`, req.expectedRef, '--', req.file],
+              true,
+              { maxBuffer: 256 * 1024, truncate: true }
+            );
+            if (!preview.stdout.trim()) {
+              const hasThird = await git(root, ['rev-parse', '--verify', `${req.expectedRef}^3`], true);
+              if (hasThird.code === 0) {
+                preview = await git(
+                  root,
+                  [
+                    'show',
+                    '--format=',
+                    '--no-ext-diff',
+                    '--no-textconv',
+                    '--patch',
+                    `${req.expectedRef}^3`,
+                    '--',
+                    req.file,
+                  ],
+                  true,
+                  { maxBuffer: 256 * 1024, truncate: true }
+                );
+              }
+            }
+            return complete({
+              patch: safeOutput(preview.stdout),
+              binary: /^Binary files .+ differ$/m.test(preview.stdout),
+              truncated: preview.truncated ?? false,
+            });
+          }
           const checkHistoryIdentity = async (expectedHead: string, expectedBranch: string | null) => {
             await matches(root, 'HEAD', expectedHead);
             const currentBranch = await git(root, ['symbolic-ref', '--quiet', 'HEAD'], true);
@@ -265,6 +314,10 @@ export function createGitOperationService(
                 ]);
               return execute([req.kind, '--no-edit', req.target]);
             }
+            case 'reset':
+              await matches(root, req.target, req.target);
+              await checkHistoryIdentity(req.expectedHead, req.expectedBranch);
+              return execute(['reset', `--${req.mode}`, req.target]);
             case 'branch.create':
               await validateName(root, req.name);
               return execute(['branch', '--no-track', req.name, await resolve(root, req.startPoint)]);
@@ -280,7 +333,7 @@ export function createGitOperationService(
             case 'branch.delete':
               await validateName(root, req.name);
               await matches(root, `refs/heads/${req.name}`, req.expectedRef);
-              return execute(['branch', '-d', req.name]);
+              return execute(['branch', req.force ? '-D' : '-d', req.name]);
             case 'tag.create':
               await validateName(root, req.name, true);
               return execute(['tag', '--no-sign', req.name, await resolve(root, req.target)]);
@@ -313,7 +366,20 @@ export function createGitOperationService(
               // Fetch may be slow; revalidate immediately before mutating the working tree.
               await checkBranch();
               await matches(root, 'HEAD', req.expectedHead);
-              return execute(['merge', '--ff-only', '--no-edit', ...noAutostash, await resolve(root, 'FETCH_HEAD')]);
+              const fetchedCommit = await resolve(root, 'FETCH_HEAD');
+              const strategy = req.strategy ?? 'ff-only';
+              if (strategy === 'rebase') {
+                return execute([
+                  'rebase',
+                  '--no-autostash',
+                  ...(options.capabilities?.updateRefs !== false ? ['--no-update-refs'] : []),
+                  fetchedCommit,
+                ]);
+              }
+              if (strategy === 'merge') {
+                return execute(['merge', '--no-edit', ...noAutostash, fetchedCommit]);
+              }
+              return execute(['merge', '--ff-only', '--no-edit', ...noAutostash, fetchedCommit]);
             }
             case 'push':
               await validateName(root, req.branch);

@@ -1,0 +1,268 @@
+/**
+ * @license
+ * Copyright 2026 AionUi (aionui.com)
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import React, { useEffect, useState } from 'react';
+import { Button, Empty, Message, Spin, Tabs, Tag, Tooltip } from '@arco-design/web-react';
+import { Copy, History, User } from '@renderer/components/icons';
+import classNames from 'classnames';
+import { useTranslation } from 'react-i18next';
+import { gitWorkbench } from '@/common/adapter/ipcBridge';
+import type {
+  GitCommitDetails,
+  GitCommitDiff,
+  GitHistoryCommit,
+  GitWorkbenchScope,
+} from '@/common/types/sourceControl/workbenchTypes';
+import { copyText } from '@/renderer/utils/ui/clipboard';
+import { HunkDiffViewer } from '../../shared/HunkDiffViewer';
+import styles from './CommitsView.module.css';
+
+export type CommitDetailPaneProps = {
+  scope: GitWorkbenchScope;
+  commit: GitHistoryCommit | null;
+  onJumpToCommit: (hash: string) => void;
+  onInspectFile: (filePath: string, mode: 'fileLog' | 'fileBlame') => void;
+};
+
+const statusColor = (status: string): string => {
+  if (status.startsWith('A')) return 'text-success';
+  if (status.startsWith('D')) return 'text-danger';
+  if (status.startsWith('R')) return 'text-primary';
+  return 'text-warning';
+};
+
+/**
+ * Lower detail pane of the SourceGit Commits view:
+ * 2 focused tabs — `Information` (metadata, clickable parents, full body) and `Changes` (file list + diff + File Log/Blame jumps).
+ */
+export const CommitDetailPane: React.FC<CommitDetailPaneProps> = ({ scope, commit, onJumpToCommit, onInspectFile }) => {
+  const { t } = useTranslation();
+  const [activeTab, setActiveTab] = useState<'changes' | 'info'>('changes');
+  const [details, setDetails] = useState<GitCommitDetails | null>(null);
+  const [loadingDetails, setLoadingDetails] = useState(false);
+  const [detailsError, setDetailsError] = useState<string>();
+  const [selectedFile, setSelectedFile] = useState<string>('');
+  const [diff, setDiff] = useState<GitCommitDiff | null>(null);
+  const [loadingDiff, setLoadingDiff] = useState(false);
+  const [diffError, setDiffError] = useState<string>();
+
+  const scopeKey = `${scope.projectId}:${scope.peId}:${scope.relativePath}`;
+
+  useEffect(() => {
+    if (!commit) {
+      setDetails(null);
+      setSelectedFile('');
+      setDiff(null);
+      return;
+    }
+    let cancelled = false;
+    setLoadingDetails(true);
+    setDetailsError(undefined);
+    void gitWorkbench.details
+      .invoke({ scope, hash: commit.hash })
+      .then((res) => {
+        if (cancelled) return;
+        setDetails(res);
+        setSelectedFile(res.files[0]?.path ?? '');
+      })
+      .catch((error) => {
+        if (cancelled) return;
+        setDetailsError(error instanceof Error ? error.message : String(error));
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingDetails(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [scopeKey, commit?.hash]);
+
+  useEffect(() => {
+    if (!commit || !selectedFile) {
+      setDiff(null);
+      return;
+    }
+    let cancelled = false;
+    setLoadingDiff(true);
+    setDiffError(undefined);
+    void gitWorkbench.diff
+      .invoke({ scope, hash: commit.hash, file: selectedFile })
+      .then((res) => {
+        if (!cancelled) setDiff(res);
+      })
+      .catch((error) => {
+        if (!cancelled) setDiffError(error instanceof Error ? error.message : String(error));
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingDiff(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [scopeKey, commit?.hash, selectedFile]);
+
+  if (!commit) {
+    return (
+      <div className={styles.detailPane}>
+        <div className='flex-1 flex items-center justify-center'>
+          <Empty description={t('sourceGit.commits.selectCommit')} />
+        </div>
+      </div>
+    );
+  }
+
+  const handleCopySha = () => {
+    void copyText(commit.hash).then(() => Message.success(t('sourceGit.commits.shaCopied')));
+  };
+
+  return (
+    <div className={styles.detailPane} data-testid='sourcegit-commit-detail'>
+      <div className='shrink-0 flex items-center justify-between px-10px border-b border-solid border-[var(--border-base)] bg-2'>
+        <Tabs
+          activeTab={activeTab}
+          type='text'
+          size='small'
+          className='[&_.arco-tabs-header-nav::before]:hidden'
+          onChange={(k) => setActiveTab(k as 'changes' | 'info')}
+        >
+          <Tabs.TabPane
+            key='changes'
+            title={`${t('sourceGit.commits.tabs.changes')}${details ? ` (${details.files.length})` : ''}`}
+          />
+          <Tabs.TabPane key='info' title={t('sourceGit.commits.tabs.info')} />
+        </Tabs>
+
+        <div className='flex items-center gap-6px text-12px text-t-secondary'>
+          <code className='text-11px'>{commit.hash.slice(0, 10)}</code>
+          <Tooltip content={t('sourceGit.commits.menu.copySha')} mini>
+            <Button
+              size='mini'
+              type='text'
+              icon={<Copy size='12' />}
+              aria-label={t('sourceGit.commits.menu.copySha')}
+              onClick={handleCopySha}
+            />
+          </Tooltip>
+        </div>
+      </div>
+
+      {loadingDetails ? (
+        <div className='flex-1 flex items-center justify-center'>
+          <Spin />
+        </div>
+      ) : detailsError ? (
+        <div className='p-12px text-12px text-danger'>{detailsError}</div>
+      ) : activeTab === 'info' ? (
+        <div className='flex-1 min-h-0 overflow-y-auto p-14px flex flex-col gap-10px text-12px'>
+          <div className='grid grid-cols-[100px_1fr] gap-y-6px gap-x-12px'>
+            <span className='text-t-tertiary'>{t('sourceGit.commits.info.sha')}</span>
+            <code className='text-t-primary break-all'>{commit.hash}</code>
+
+            <span className='text-t-tertiary'>{t('sourceGit.commits.info.author')}</span>
+            <span className='text-t-primary'>
+              {commit.authorName} &lt;{commit.authorEmail}&gt; · {new Date(commit.authorDate * 1000).toLocaleString()}
+            </span>
+
+            <span className='text-t-tertiary'>{t('sourceGit.commits.info.committer')}</span>
+            <span className='text-t-primary'>
+              {commit.committerName} &lt;{commit.committerEmail}&gt; ·{' '}
+              {new Date(commit.commitDate * 1000).toLocaleString()}
+            </span>
+
+            {commit.parents.length > 0 && (
+              <>
+                <span className='text-t-tertiary'>{t('sourceGit.commits.info.parents')}</span>
+                <div className='flex flex-wrap gap-6px'>
+                  {commit.parents.map((parent) => (
+                    <Button key={parent} size='mini' type='text' onClick={() => onJumpToCommit(parent)}>
+                      <code>{parent.slice(0, 10)}</code>
+                    </Button>
+                  ))}
+                </div>
+              </>
+            )}
+
+            {commit.refs.length > 0 && (
+              <>
+                <span className='text-t-tertiary'>{t('sourceGit.commits.info.refs')}</span>
+                <div className='flex flex-wrap gap-4px'>
+                  {commit.refs.map((ref) => (
+                    <Tag key={ref} size='small' color='arcoblue'>
+                      {ref}
+                    </Tag>
+                  ))}
+                </div>
+              </>
+            )}
+          </div>
+
+          <pre className='m-0 p-10px rd-6px bg-2 border border-solid border-[var(--border-base)] text-t-primary whitespace-pre-wrap break-words font-sans text-13px leading-relaxed'>
+            {details?.body || commit.subject}
+          </pre>
+        </div>
+      ) : (
+        <div className={styles.changesSplit}>
+          <div className={styles.fileList}>
+            {details?.files.length === 0 ? (
+              <Empty description={t('sourceGit.commits.noChangedFiles')} />
+            ) : (
+              details?.files.map((file) => (
+                <div
+                  key={`${file.status}:${file.path}`}
+                  role='button'
+                  tabIndex={0}
+                  className={classNames(styles.fileRow, selectedFile === file.path && styles.fileRowSelected)}
+                  title={file.oldPath ? `${file.oldPath} → ${file.path}` : file.path}
+                  onClick={() => setSelectedFile(file.path)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') setSelectedFile(file.path);
+                  }}
+                >
+                  <span className={classNames(styles.statusBadge, statusColor(file.status))}>{file.status[0]}</span>
+                  <span className='flex-1 min-w-0 truncate'>{file.path}</span>
+                </div>
+              ))
+            )}
+          </div>
+
+          <div className='flex-1 min-w-0 h-full'>
+            <HunkDiffViewer
+              filePath={selectedFile}
+              patch={diff?.patch}
+              binary={diff?.binary}
+              truncated={diff?.truncated}
+              loading={loadingDiff}
+              error={diffError}
+              hunkMode='readonly'
+              headerExtra={
+                selectedFile ? (
+                  <div className='flex items-center gap-4px'>
+                    <Button
+                      size='mini'
+                      type='text'
+                      icon={<History size='12' />}
+                      onClick={() => onInspectFile(selectedFile, 'fileLog')}
+                    >
+                      {t('sourceGit.inspector.fileLog')}
+                    </Button>
+                    <Button
+                      size='mini'
+                      type='text'
+                      icon={<User size='12' />}
+                      onClick={() => onInspectFile(selectedFile, 'fileBlame')}
+                    >
+                      {t('sourceGit.inspector.blame')}
+                    </Button>
+                  </div>
+                ) : null
+              }
+            />
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

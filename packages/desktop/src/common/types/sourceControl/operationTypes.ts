@@ -1,3 +1,8 @@
+import type { GitStashFile } from './workingTreeTypes';
+
+export type GitPullStrategy = 'ff-only' | 'rebase' | 'merge';
+export type GitResetMode = 'soft' | 'mixed' | 'hard';
+
 export type GitOperationRequest =
   | { kind: 'inspect' }
   | {
@@ -38,14 +43,29 @@ export type GitOperationRequest =
       expectedBranch: string | null;
       confirmed: true;
     }
+  | {
+      kind: 'reset';
+      target: string;
+      mode: GitResetMode;
+      expectedHead: string;
+      expectedBranch: string | null;
+      confirmed: true;
+    }
   | { kind: 'branch.create'; name: string; startPoint: string; expectedHead: string }
   | { kind: 'branch.switch'; name: string; expectedHead: string }
   | { kind: 'branch.rename'; name: string; newName: string; expectedRef: string; expectedHead: string; confirmed: true }
-  | { kind: 'branch.delete'; name: string; expectedRef: string; expectedHead: string; confirmed: true }
+  | {
+      kind: 'branch.delete';
+      name: string;
+      expectedRef: string;
+      expectedHead: string;
+      force?: boolean;
+      confirmed: true;
+    }
   | { kind: 'tag.create'; name: string; target: string }
   | { kind: 'tag.delete'; name: string; expectedRef: string; confirmed: true }
   | { kind: 'fetch'; remote: string }
-  | { kind: 'pull'; remote: string; branch: string; expectedHead: string }
+  | { kind: 'pull'; remote: string; branch: string; expectedHead: string; strategy?: GitPullStrategy }
   | { kind: 'push'; remote: string; branch: string; expectedHead: string; confirmed: true }
   | { kind: 'remote.list' }
   | { kind: 'remote.add'; name: string; url: string }
@@ -57,7 +77,9 @@ export type GitOperationRequest =
   | { kind: 'stash.apply'; ref: string; expectedRef: string; expectedHead: string }
   | { kind: 'stash.pop'; ref: string; expectedRef: string; expectedHead: string; confirmed: true }
   | { kind: 'stash.drop'; ref: string; expectedRef: string; confirmed: true }
-  | { kind: 'stash.show'; ref: string; expectedRef: string };
+  | { kind: 'stash.show'; ref: string; expectedRef: string }
+  | { kind: 'stash.files'; ref: string; expectedRef: string }
+  | { kind: 'stash.fileDiff'; ref: string; expectedRef: string; file: string };
 
 export type GitRemote = { name: string; fetchUrl: string; pushUrl: string };
 export type GitStash = { ref: string; hash: string; subject: string; date: number };
@@ -121,8 +143,10 @@ export type GitOperationOutcome = {
   data?: {
     remotes?: GitRemote[];
     stashes?: GitStash[];
+    stashFiles?: GitStashFile[];
     worktrees?: GitWorktree[];
     patch?: string;
+    binary?: boolean;
     truncated?: boolean;
     head?: string | null;
     branch?: string | null;

@@ -607,6 +607,7 @@
     "tabs": {
       "overview": "概览",
       "team": "代码团队",
+      "changes": "变更",
       "todos": "待办",
       "docs": "需求文档"
     },

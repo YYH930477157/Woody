@@ -2,9 +2,6 @@ import React from 'react';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 const api = vi.hoisted(() => ({
-  shelfList: vi.fn(),
-  shelfRead: vi.fn(),
-  shelfApply: vi.fn(),
   historyList: vi.fn(),
   historyStatus: vi.fn(),
   historyCompare: vi.fn(),
@@ -14,7 +11,6 @@ vi.mock('@/common/adapter/ipcBridge', () => ({
   gitStorage: Object.fromEntries(Object.entries(api).map(([key, invoke]) => [key, { invoke }])),
 }));
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
-import { Shelves } from '@/renderer/pages/conversation/SourceControl/Workbench/Storage/Shelves';
 import { LocalHistory } from '@/renderer/pages/conversation/SourceControl/Workbench/Storage/LocalHistory';
 const scope = { projectId: 'p', peId: 'r', relativePath: '' };
 const label = (key: string) => `conversation.gitWorkbench.storage.${key}`;
@@ -22,25 +18,7 @@ afterEach(() => {
   cleanup();
   vi.clearAllMocks();
 });
-describe('storage views', () => {
-  it('keeps the shelf visible after an apply conflict', async () => {
-    api.shelfList.mockResolvedValue([
-      {
-        id: 's',
-        name: 'Saved edits',
-        createdAt: 1,
-        deleted: false,
-        files: [{ path: 'a', status: 'M', binary: false }],
-      },
-    ]);
-    api.shelfRead.mockResolvedValue({ patch: 'diff --git a/a b/a' });
-    api.shelfApply.mockResolvedValue({ applied: false, conflicts: true, message: 'Conflict retained' });
-    render(<Shelves scope={scope} paths={[]} />);
-    fireEvent.click(await screen.findByText('Saved edits'));
-    fireEvent.click(await screen.findByRole('button', { name: label('apply') }));
-    expect(await screen.findByText('Conflict retained')).toBeVisible();
-    expect(screen.getByText('Saved edits')).toBeVisible();
-  });
+describe('local history storage view', () => {
   it('sends the displayed file fingerprint only after restore confirmation', async () => {
     api.historyList.mockResolvedValue([{ id: 'e', createdAt: 1, kind: 'save', files: [{ path: 'a', after: 'old' }] }]);
     api.historyStatus.mockResolvedValue({ recording: true, limited: false, errors: [], fileCount: 1 });

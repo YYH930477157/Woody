@@ -1,0 +1,639 @@
+/**
+ * @license
+ * Copyright 2026 AionUi (aionui.com)
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Alert, Empty, Message, Modal, Spin } from '@arco-design/web-react';
+import { useTranslation } from 'react-i18next';
+import useSWR from 'swr';
+import { ipcBridge } from '@/common';
+import { gitWorkbench } from '@/common/adapter/ipcBridge';
+import type { GitPullStrategy, GitResetMode, GitStash } from '@/common/types/sourceControl/operationTypes';
+import type { GitHistoryCommit, GitRuntimeStatus, GitWorkbenchRef } from '@/common/types/sourceControl/workbenchTypes';
+import { isElectronDesktop } from '@/renderer/utils/platform';
+import { openScmProject, setSelectedRepo, useScm } from '@renderer/pages/conversation/SourceControl/scmStore';
+import { initScmRuntime } from '@renderer/pages/conversation/SourceControl/scmTransport';
+import { setScmSelectedRepo, useScmUi } from '@renderer/pages/conversation/SourceControl/scmUiStore';
+import { resolveRepositoryPath } from '@renderer/pages/conversation/SourceControl/scmSelectionStore';
+import { ActionDialogs, RepoSidebar, RepoToolbar, type SourceGitDialogState } from './components';
+import { consumeSourceGitNavigation, useSourceGitNav, useSourceGitRepo, type SourceGitViewKind } from './store';
+import { CommitsView, FileInspectorView, StashesView, WorkingCopyView, type FileInspectorMode } from './views';
+import styles from './SourceGitWorkbench.module.css';
+
+export type SourceGitWorkbenchProps = {
+  projectId: string;
+  repoPaths?: Record<string, string>;
+  conversationId?: string | null;
+  defaultView?: Exclude<SourceGitViewKind, 'fileInspector'>;
+};
+
+/**
+ * Full trimmed SourceGit workbench embedded inside WorkbenchPage's Changes tab
+ * or opened maximized in PreviewPanel from standalone single-chat pages.
+ */
+export const SourceGitWorkbench: React.FC<SourceGitWorkbenchProps> = ({
+  projectId,
+  repoPaths: suppliedRepoPaths,
+  conversationId,
+  defaultView = 'commits',
+}) => {
+  const { t } = useTranslation();
+  const desktop = isElectronDesktop();
+  const scm = useScm();
+  const ui = useScmUi();
+  const nav = useSourceGitNav();
+
+  const [activeView, setActiveView] = useState<SourceGitViewKind>(defaultView);
+  const [previousView, setPreviousView] = useState<Exclude<SourceGitViewKind, 'fileInspector'>>(defaultView);
+  const [activeRefFilter, setActiveRefFilter] = useState<string | undefined>();
+  const [pathFilter, setPathFilter] = useState<string | undefined>();
+  const [highlightCommitHash, setHighlightCommitHash] = useState<string | undefined>();
+  const [workingFocusFile, setWorkingFocusFile] = useState<string | undefined>();
+  const [commitModeTarget, setCommitModeTarget] = useState<{ mode: 'standard' | 'woody'; nonce: number }>();
+  const [inspector, setInspector] = useState<{ filePath: string; mode: FileInspectorMode } | null>(null);
+  const [searchVisible, setSearchVisible] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [dialog, setDialog] = useState<SourceGitDialogState>(null);
+  const [gitRuntime, setGitRuntime] = useState<GitRuntimeStatus>();
+
+  // Fetch project entries if repoPaths weren't supplied by caller (e.g., WorkbenchPage mount).
+  const { data: projectDetail } = useSWR(projectId && !suppliedRepoPaths ? `explorer-project/${projectId}` : null, () =>
+    ipcBridge.project.get.invoke({ project_id: projectId })
+  );
+
+  const repoPaths = useMemo<Record<string, string>>(() => {
+    if (suppliedRepoPaths) return suppliedRepoPaths;
+    if (!projectDetail || projectDetail.project_id !== projectId) return {};
+    return Object.fromEntries(projectDetail.explorer.entries.map((entry) => [entry.pe_id, entry.display_path]));
+  }, [suppliedRepoPaths, projectDetail, projectId]);
+
+  useEffect(() => {
+    initScmRuntime();
+    void openScmProject(projectId);
+    if (desktop) {
+      void gitWorkbench.runtime
+        .invoke()
+        .then(setGitRuntime)
+        .catch(() => setGitRuntime({ available: false }));
+    }
+  }, [desktop, projectId]);
+
+  const repositories = useMemo(
+    () => (scm.projectId === projectId ? scm.repositories.filter((r) => r.provider_id === 'git') : []),
+    [scm.projectId, scm.repositories, projectId]
+  );
+
+  const selectedRepoId = scm.selectedRepoId ?? (ui.projectId === projectId ? ui.selectedRepoId : null);
+  const repository = repositories.find((r) => r.repo_id === selectedRepoId) ?? repositories[0];
+  const repositoryPath = repository ? resolveRepositoryPath(repository, repoPaths) : undefined;
+
+  const scope = useMemo(
+    () =>
+      repository ? { projectId, peId: repository.root.pe_id, relativePath: repository.root.relative_path } : undefined,
+    [projectId, repository?.root.pe_id, repository?.root.relative_path]
+  );
+
+  const statusSeq = repository ? scm.statuses[repository.repo_id]?.seq : undefined;
+  const repo = useSourceGitRepo(desktop ? scope : undefined, repository?.repo_id, statusSeq);
+
+  const handleSelectRepo = useCallback((repoId: string) => {
+    setScmSelectedRepo(repoId);
+    setSelectedRepo(repoId);
+    setActiveRefFilter(undefined);
+    setPathFilter(undefined);
+    setHighlightCommitHash(undefined);
+    setInspector(null);
+  }, []);
+
+  // Consume cross-panel navigation requests (Explorer right-click File Log/Blame/Diff/Folder Log, Overview jumps).
+  useEffect(() => {
+    const req = nav.pendingRequest;
+    if (!req || req.projectId !== projectId) return;
+
+    // Wait until repositories finish discovering before consuming a repo-targeted request,
+    // so multi-repo cross-panel jumps never drop their target repository selection.
+    const needsRepoMatch = Boolean(req.repoId || ('peId' in req && req.peId));
+    if (needsRepoMatch && repositories.length === 0 && scm.loadState !== 'error') {
+      return;
+    }
+
+    if (req.repoId && repositories.some((r) => r.repo_id === req.repoId)) {
+      setScmSelectedRepo(req.repoId);
+      setSelectedRepo(req.repoId);
+    } else if ('peId' in req && req.peId) {
+      const matched = repositories.find((r) => r.root.pe_id === req.peId);
+      if (matched) {
+        setScmSelectedRepo(matched.repo_id);
+        setSelectedRepo(matched.repo_id);
+      }
+    }
+
+    if (req.kind === 'fileLog' || req.kind === 'fileBlame') {
+      if (activeView !== 'fileInspector') setPreviousView(activeView);
+      setInspector({ filePath: req.filePath, mode: req.kind });
+      setActiveView('fileInspector');
+    } else if (req.kind === 'fileDiff') {
+      setWorkingFocusFile(req.filePath);
+      setActiveView('changes');
+    } else if (req.kind === 'folderLog') {
+      setPathFilter(req.folderPath);
+      setSearchVisible(Boolean(req.folderPath));
+      setActiveView('commits');
+    } else if (req.kind === 'openView') {
+      if (req.commitHash) setHighlightCommitHash(req.commitHash);
+      if (req.commitMode) {
+        setCommitModeTarget((prev) => ({ mode: req.commitMode!, nonce: (prev?.nonce ?? 0) + 1 }));
+      }
+      setActiveView(req.view);
+    }
+
+    consumeSourceGitNavigation(req.id);
+  }, [nav.pendingRequest, projectId, repositories, scm.loadState, activeView]);
+
+  const wt = repo.workingTree;
+  const changesCount = (wt?.unstaged.length ?? 0) + (wt?.staged.length ?? 0);
+  const conflictCount = wt?.conflicted.length ?? 0;
+  const defaultRemote = repo.remotes.find((r) => r.name === 'origin')?.name ?? repo.remotes[0]?.name ?? '';
+
+  const openFileInspector = useCallback(
+    (filePath: string, mode: FileInspectorMode) => {
+      if (activeView !== 'fileInspector') setPreviousView(activeView);
+      setInspector({ filePath, mode });
+      setActiveView('fileInspector');
+    },
+    [activeView]
+  );
+
+  const handleLocateCommit = useCallback((hash: string) => {
+    setHighlightCommitHash(hash);
+    setActiveRefFilter(undefined);
+    setActiveView('commits');
+  }, []);
+
+  const handleCheckoutBranch = useCallback(
+    (branchName: string) => {
+      if (!wt?.head) return;
+      void repo.runOperation({ kind: 'branch.switch', name: branchName, expectedHead: wt.head });
+    },
+    [wt?.head, repo.runOperation]
+  );
+
+  const handleMergeBranch = useCallback(
+    (ref: GitWorkbenchRef) => {
+      if (!wt?.head || !wt.branch) return;
+      Modal.confirm({
+        title: t('sourceGit.sidebar.mergeIntoCurrent'),
+        content: t('sourceGit.dialog.confirmMerge', { source: ref.name, target: wt.branch }),
+        okText: t('common.confirm'),
+        cancelText: t('common.cancel'),
+        onOk: async () => {
+          const outcome = await repo.runOperation({
+            kind: 'merge',
+            target: ref.hash,
+            expectedHead: wt.head!,
+            expectedBranch: wt.branch!,
+            confirmed: true,
+          });
+          if (outcome.state === 'conflict') setActiveView('changes');
+        },
+      });
+    },
+    [wt?.head, wt?.branch, repo.runOperation, t]
+  );
+
+  const handleRebaseOnto = useCallback(
+    (ref: GitWorkbenchRef) => {
+      if (!wt?.head || !wt.branch) return;
+      Modal.confirm({
+        title: t('sourceGit.sidebar.rebaseOnto'),
+        content: t('sourceGit.dialog.confirmRebase', { source: wt.branch, target: ref.name }),
+        okText: t('common.confirm'),
+        cancelText: t('common.cancel'),
+        onOk: async () => {
+          const outcome = await repo.runOperation({
+            kind: 'rebase',
+            target: ref.hash,
+            expectedHead: wt.head!,
+            expectedBranch: wt.branch!,
+            confirmed: true,
+          });
+          if (outcome.state === 'conflict') setActiveView('changes');
+        },
+      });
+    },
+    [wt?.head, wt?.branch, repo.runOperation, t]
+  );
+
+  const handleDeleteBranch = useCallback(
+    (ref: GitWorkbenchRef, force: boolean) => {
+      if (!wt?.head) return;
+      Modal.confirm({
+        title: t(force ? 'sourceGit.sidebar.forceDeleteBranch' : 'sourceGit.sidebar.deleteBranch'),
+        content: t('sourceGit.dialog.confirmDeleteBranch', { branch: ref.name }),
+        okText: t('common.delete'),
+        cancelText: t('common.cancel'),
+        okButtonProps: { status: 'danger' },
+        onOk: async () => {
+          await repo.runOperation({
+            kind: 'branch.delete',
+            name: ref.name,
+            expectedRef: ref.hash,
+            expectedHead: wt.head!,
+            ...(force ? { force: true } : {}),
+            confirmed: true,
+          });
+        },
+      });
+    },
+    [wt?.head, repo.runOperation, t]
+  );
+
+  const handleDeleteTag = useCallback(
+    (ref: GitWorkbenchRef) => {
+      Modal.confirm({
+        title: t('sourceGit.sidebar.deleteTag'),
+        content: t('sourceGit.dialog.confirmDeleteTag', { tag: ref.name }),
+        okText: t('common.delete'),
+        cancelText: t('common.cancel'),
+        okButtonProps: { status: 'danger' },
+        onOk: async () => {
+          await repo.runOperation({
+            kind: 'tag.delete',
+            name: ref.name,
+            expectedRef: ref.objectHash ?? ref.hash,
+            confirmed: true,
+          });
+        },
+      });
+    },
+    [repo.runOperation, t]
+  );
+
+  const handleStandardCommit = useCallback(
+    async (message: string, amend: boolean, pushAfter: boolean) => {
+      await repo.commitWorkingTree(message, amend);
+      if (pushAfter && defaultRemote && wt?.branch) {
+        const inspected = await gitWorkbench.operate.invoke({ scope: scope!, request: { kind: 'inspect' } });
+        const newHead = inspected.data?.head;
+        if (newHead) {
+          await repo.runOperation(
+            { kind: 'push', remote: defaultRemote, branch: wt.branch, expectedHead: newHead, confirmed: true },
+            { cancellable: true }
+          );
+        }
+      }
+    },
+    [repo.commitWorkingTree, repo.runOperation, defaultRemote, wt?.branch, scope]
+  );
+
+  const handlePopLatestStash = useCallback(() => {
+    const top = repo.stashes[0];
+    if (!top || !wt?.head) return;
+    Modal.confirm({
+      title: t('sourceGit.stashes.pop'),
+      content: `${top.ref} · ${top.subject}`,
+      okText: t('common.confirm'),
+      cancelText: t('common.cancel'),
+      onOk: async () => {
+        const outcome = await repo.runOperation({
+          kind: 'stash.pop',
+          ref: top.ref,
+          expectedRef: top.hash,
+          expectedHead: wt.head!,
+          confirmed: true,
+        });
+        if (outcome.state === 'conflict') setActiveView('changes');
+      },
+    });
+  }, [repo.stashes, wt?.head, repo.runOperation, t]);
+
+  const handleContinueOrAbort = useCallback(
+    (kind: 'history.continue' | 'history.abort') => {
+      const op = wt?.operation;
+      if (!wt?.head || !op || op === 'bisect') return;
+      Modal.confirm({
+        title: t(kind === 'history.abort' ? 'sourceGit.conflict.abort' : 'sourceGit.conflict.continue'),
+        content: t(
+          kind === 'history.abort' ? 'sourceGit.conflict.confirmAbort' : 'sourceGit.conflict.confirmContinue',
+          {
+            operation: op,
+          }
+        ),
+        okText: t('common.confirm'),
+        cancelText: t('common.cancel'),
+        okButtonProps: kind === 'history.abort' ? { status: 'danger' } : undefined,
+        onOk: async () => {
+          await repo.runOperation({
+            kind,
+            operation: op,
+            expectedHead: wt.head!,
+            expectedBranch: wt.branch,
+            confirmed: true,
+          });
+        },
+      });
+    },
+    [wt?.operation, wt?.head, wt?.branch, repo.runOperation, t]
+  );
+
+  if (!desktop) {
+    return (
+      <div className={styles.emptyState}>
+        <Alert type='info' content={t('sourceGit.desktopOnly')} />
+      </div>
+    );
+  }
+
+  if (scm.loadState === 'loading' && repositories.length === 0) {
+    return (
+      <div className={styles.emptyState}>
+        <Spin />
+      </div>
+    );
+  }
+
+  if (!repository || !scope) {
+    return (
+      <div className={styles.emptyState} data-testid='sourcegit-no-repo'>
+        <Empty description={t('conversation.explorer.scm.notARepository')} />
+      </div>
+    );
+  }
+
+  const isDirtyFile = (filePath: string): boolean =>
+    Boolean(
+      wt?.unstaged.some((f) => f.path === filePath) ||
+      wt?.staged.some((f) => f.path === filePath) ||
+      wt?.conflicted.some((f) => f.path === filePath)
+    );
+
+  return (
+    <div className={styles.workbench} data-testid='sourcegit-workbench'>
+      <RepoToolbar
+        repositories={repositories}
+        selectedRepoId={repository.repo_id}
+        onSelectRepo={handleSelectRepo}
+        scope={scope}
+        workingTree={wt}
+        remotes={repo.remotes}
+        stashCount={repo.stashes.length}
+        busy={repo.busy}
+        progress={repo.progress}
+        lastOutcome={repo.lastOutcome}
+        searchActive={searchVisible}
+        sidebarCollapsed={sidebarCollapsed}
+        revision={repo.revision}
+        onToggleSidebar={() => setSidebarCollapsed((v) => !v)}
+        onFetch={(remote) => void repo.runOperation({ kind: 'fetch', remote }, { cancellable: true })}
+        onPull={(remote, strategy: GitPullStrategy) => {
+          if (!wt?.branch || !wt.head) return;
+          void repo
+            .runOperation(
+              { kind: 'pull', remote, branch: wt.branch, expectedHead: wt.head, strategy },
+              { cancellable: true }
+            )
+            .then((outcome) => {
+              if (outcome.state === 'conflict') setActiveView('changes');
+            });
+        }}
+        onPush={(remote) => {
+          if (!wt?.branch || !wt.head) return;
+          void repo.runOperation(
+            { kind: 'push', remote, branch: wt.branch, expectedHead: wt.head, confirmed: true },
+            { cancellable: true }
+          );
+        }}
+        onCancelOperation={() => void repo.cancelActiveOperation()}
+        onOpenSaveStash={() => setDialog({ kind: 'saveStash' })}
+        onPopLatestStash={handlePopLatestStash}
+        onOpenCreateBranch={() => wt?.head && setDialog({ kind: 'createBranch', startPoint: wt.branch ?? wt.head })}
+        onOpenCreateTag={() => wt?.head && setDialog({ kind: 'createTag', target: wt.head })}
+        onToggleSearch={() => {
+          setSearchVisible((v) => !v);
+          setActiveView('commits');
+        }}
+        onRefresh={() => void repo.refresh()}
+        onContinueOperation={() => handleContinueOrAbort('history.continue')}
+        onAbortOperation={() => handleContinueOrAbort('history.abort')}
+        onOpenConflicts={() => setActiveView('changes')}
+        onClearOutcome={repo.clearOutcome}
+      />
+
+      <div className={styles.body}>
+        {!sidebarCollapsed && (
+          <RepoSidebar
+            activeView={activeView}
+            onSelectView={(v) => setActiveView(v)}
+            activeRefFilter={activeRefFilter}
+            onSelectRefFilter={setActiveRefFilter}
+            refs={repo.refs}
+            worktrees={repo.worktrees}
+            changesCount={changesCount}
+            conflictCount={conflictCount}
+            stashCount={repo.stashes.length}
+            busy={repo.busy}
+            onCheckoutBranch={handleCheckoutBranch}
+            onMergeBranch={handleMergeBranch}
+            onRebaseOnto={handleRebaseOnto}
+            onRenameBranch={(ref) => setDialog({ kind: 'renameBranch', ref })}
+            onDeleteBranch={handleDeleteBranch}
+            onCreateBranchFrom={(startPoint) => setDialog({ kind: 'createBranch', startPoint })}
+            onDeleteTag={handleDeleteTag}
+          />
+        )}
+
+        <main className={styles.main}>
+          {activeView === 'commits' && (
+            <CommitsView
+              scope={scope}
+              revision={repo.revision}
+              head={wt?.head ?? null}
+              branch={wt?.branch ?? null}
+              workingChangesCount={changesCount}
+              conflictCount={conflictCount}
+              canRewrite={gitRuntime?.capabilities?.memoryHistoryEdit ?? true}
+              searchVisible={searchVisible}
+              activeRef={activeRefFilter}
+              initialPathFilter={pathFilter}
+              highlightCommitHash={highlightCommitHash}
+              onClearRef={() => setActiveRefFilter(undefined)}
+              onOpenWorkingCopy={() => setActiveView('changes')}
+              onInspectFile={openFileInspector}
+              onOpenCreateBranch={(target) => setDialog({ kind: 'createBranch', startPoint: target })}
+              onOpenCreateTag={(target) => setDialog({ kind: 'createTag', target })}
+              onOpenReset={(commit) => setDialog({ kind: 'reset', target: commit.hash, subject: commit.subject })}
+              onOpenReword={(commit) =>
+                setDialog({ kind: 'reword', hash: commit.hash, initialMessage: commit.subject })
+              }
+              onRunCommitOperation={async (kind, commit: GitHistoryCommit) => {
+                if (!wt?.head || !wt.branch) return;
+                const outcome =
+                  kind === 'cherry-pick' || kind === 'revert'
+                    ? await repo.runOperation({
+                        kind,
+                        target: commit.hash,
+                        expectedHead: wt.head,
+                        expectedBranch: wt.branch,
+                        confirmed: true,
+                      })
+                    : kind === 'history.drop'
+                      ? await repo.runOperation({
+                          kind,
+                          commits: [commit.hash],
+                          expectedHead: wt.head,
+                          expectedBranch: wt.branch,
+                          confirmed: true,
+                        })
+                      : await repo.runOperation({
+                          kind,
+                          commits: [commit.hash, commit.parents[0]].filter(Boolean),
+                          expectedHead: wt.head,
+                          expectedBranch: wt.branch,
+                          confirmed: true,
+                        });
+                if (outcome.state === 'conflict') setActiveView('changes');
+              }}
+            />
+          )}
+
+          {activeView === 'changes' && (
+            <WorkingCopyView
+              scope={scope}
+              repoId={repository.repo_id}
+              repoPath={repositoryPath}
+              conversationId={conversationId}
+              workingTree={wt}
+              revision={repo.revision}
+              busy={repo.busy}
+              initialFilePath={workingFocusFile}
+              initialCommitMode={commitModeTarget?.mode}
+              commitModeNonce={commitModeTarget?.nonce}
+              onStage={repo.stageFiles}
+              onUnstage={repo.unstageFiles}
+              onDiscard={repo.discardFiles}
+              onApplyHunk={repo.applyHunk}
+              onStandardCommit={handleStandardCommit}
+              onRefresh={repo.refresh}
+              onInspectFile={openFileInspector}
+            />
+          )}
+
+          {activeView === 'stashes' && (
+            <StashesView
+              scope={scope}
+              stashes={repo.stashes}
+              busy={repo.busy}
+              onOpenSaveStash={() => setDialog({ kind: 'saveStash' })}
+              onApplyStash={async (stash: GitStash) => {
+                if (!wt?.head) return;
+                const outcome = await repo.runOperation({
+                  kind: 'stash.apply',
+                  ref: stash.ref,
+                  expectedRef: stash.hash,
+                  expectedHead: wt.head,
+                });
+                if (outcome.state === 'conflict') setActiveView('changes');
+              }}
+              onPopStash={async (stash: GitStash) => {
+                if (!wt?.head) return;
+                const outcome = await repo.runOperation({
+                  kind: 'stash.pop',
+                  ref: stash.ref,
+                  expectedRef: stash.hash,
+                  expectedHead: wt.head,
+                  confirmed: true,
+                });
+                if (outcome.state === 'conflict') setActiveView('changes');
+              }}
+              onDropStash={async (stash: GitStash) => {
+                await repo.runOperation({
+                  kind: 'stash.drop',
+                  ref: stash.ref,
+                  expectedRef: stash.hash,
+                  confirmed: true,
+                });
+              }}
+            />
+          )}
+
+          {activeView === 'fileInspector' && inspector && (
+            <FileInspectorView
+              scope={scope}
+              filePath={inspector.filePath}
+              mode={inspector.mode}
+              isDirty={isDirtyFile(inspector.filePath)}
+              onModeChange={(mode) => setInspector((prev) => (prev ? { ...prev, mode } : null))}
+              onBack={() => setActiveView(previousView)}
+              onLocateCommit={handleLocateCommit}
+              onOpenWorkingDiff={(filePath) => {
+                setWorkingFocusFile(filePath);
+                setActiveView('changes');
+              }}
+            />
+          )}
+        </main>
+      </div>
+
+      <ActionDialogs
+        dialog={dialog}
+        busy={repo.busy}
+        onClose={() => setDialog(null)}
+        onCreateBranch={async (name, startPoint, checkoutAfter) => {
+          if (!wt?.head) return;
+          const res = await repo.runOperation({ kind: 'branch.create', name, startPoint, expectedHead: wt.head });
+          if (res.state === 'complete' && checkoutAfter) {
+            await repo.runOperation({ kind: 'branch.switch', name, expectedHead: wt.head });
+          }
+        }}
+        onRenameBranch={async (ref, newName) => {
+          if (!wt?.head) return;
+          await repo.runOperation({
+            kind: 'branch.rename',
+            name: ref.name,
+            newName,
+            expectedRef: ref.hash,
+            expectedHead: wt.head,
+            confirmed: true,
+          });
+        }}
+        onCreateTag={async (name, target) => {
+          await repo.runOperation({ kind: 'tag.create', name, target });
+        }}
+        onSaveStash={async (message, includeUntracked) => {
+          if (!wt?.head) return;
+          const res = await repo.runOperation({
+            kind: 'stash.save',
+            message,
+            includeUntracked,
+            expectedHead: wt.head,
+          });
+          if (res.state === 'complete') Message.success(t('sourceGit.stashes.saved'));
+        }}
+        onReset={async (target, mode: GitResetMode) => {
+          if (!wt?.head) return;
+          await repo.runOperation({
+            kind: 'reset',
+            target,
+            mode,
+            expectedHead: wt.head,
+            expectedBranch: wt.branch,
+            confirmed: true,
+          });
+        }}
+        onReword={async (hash, message) => {
+          if (!wt?.head || !wt.branch) return;
+          await repo.runOperation({
+            kind: 'history.reword',
+            commit: hash,
+            message,
+            expectedHead: wt.head,
+            expectedBranch: wt.branch,
+            confirmed: true,
+          });
+        }}
+      />
+    </div>
+  );
+};

@@ -66,6 +66,15 @@ import type {
   GitBlameLine,
   GitRuntimeStatus,
 } from '@/common/types/sourceControl/workbenchTypes';
+import type {
+  GitHunkApplyRequest,
+  GitWorkingCommitRequest,
+  GitWorkingCommitResult,
+  GitWorkingDiffRequest,
+  GitWorkingDiscardRequest,
+  GitWorkingPathsRequest,
+  GitWorkingTreeStatus,
+} from '@/common/types/sourceControl/workingTreeTypes';
 export { terminal } from './terminal';
 export { cmake } from './cmake';
 export { codebaseMemory } from './codebaseMemory';
@@ -2028,6 +2037,28 @@ export const gitWorkbench = {
     'git-workbench.read-revision'
   ),
   blame: replyProvider<GitBlameLine[], { scope: GitWorkbenchScope; file: string }>('git-workbench.blame'),
+  workingTreeStatus: replyProvider<GitWorkingTreeStatus, { scope: GitWorkbenchScope }>(
+    'git-workbench.working-tree-status'
+  ),
+  workingTreeDiff: replyProvider<GitCommitDiff, { scope: GitWorkbenchScope; request: GitWorkingDiffRequest }>(
+    'git-workbench.working-tree-diff'
+  ),
+  workingTreeStage: replyProvider<void, { scope: GitWorkbenchScope; request: GitWorkingPathsRequest }>(
+    'git-workbench.working-tree-stage'
+  ),
+  workingTreeUnstage: replyProvider<void, { scope: GitWorkbenchScope; request: GitWorkingPathsRequest }>(
+    'git-workbench.working-tree-unstage'
+  ),
+  workingTreeDiscard: replyProvider<void, { scope: GitWorkbenchScope; request: GitWorkingDiscardRequest }>(
+    'git-workbench.working-tree-discard'
+  ),
+  workingTreeApplyHunk: replyProvider<void, { scope: GitWorkbenchScope; request: GitHunkApplyRequest }>(
+    'git-workbench.working-tree-apply-hunk'
+  ),
+  workingTreeCommit: replyProvider<
+    GitWorkingCommitResult,
+    { scope: GitWorkbenchScope; request: GitWorkingCommitRequest }
+  >('git-workbench.working-tree-commit'),
   /** The repository around a folder chosen for a new team; null outside a repository. */
   teamWorktreeInspect: replyProvider<TeamWorktreeSource | null, { path: string }>(
     'git-workbench.team-worktree-inspect'

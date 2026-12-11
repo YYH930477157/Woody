@@ -5,7 +5,7 @@ import config from '@/common/config/i18n-config.json';
 
 const renderer = path.resolve('packages/desktop/src/renderer');
 const locales = path.join(renderer, 'services/i18n/locales');
-const featureDirectories = ['pages/conversation/SourceControl', 'components/workspace'];
+const featureDirectories = ['pages/conversation/SourceControl', 'pages/sourceGit', 'components/workspace'];
 
 const sourceFiles = (directory: string): string[] =>
   readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
@@ -19,7 +19,9 @@ const usedKeys = [
   ...new Set(
     featureDirectories
       .flatMap((directory) => sourceFiles(path.join(renderer, directory)))
-      .flatMap((file) => [...readFileSync(file, 'utf8').matchAll(/['"`]((?:common|conversation)\.[\w.]+)['"`]/g)])
+      .flatMap((file) => [
+        ...readFileSync(file, 'utf8').matchAll(/['"`]((?:common|conversation|sourceGit)\.[\w.]+)['"`]/g),
+      ])
       .map((match) => match[1])
   ),
 ];
@@ -35,12 +37,9 @@ const MERGE = 'conversation.gitWorkbench.merge';
 
 // Keys that only exist once a helper or a runtime value completes them.
 const composedKeys = [
-  ...inside(OPERATIONS, literals('Operations/index.tsx', /(?:button\(\s*|label\()('[\w.-]+')/g)),
-  ...inside(OPERATIONS, literals('Operations/index.tsx', /\btext\(\s*('[\w.-]+')\s*\)/g)),
   ...inside(`${OPERATIONS}.reasons`, literals('operationOutcome.ts', /EXPLAINED = new Set\(\[([^\]]+)\]/g)),
   ...inside(`${OPERATIONS}.outcomes`, ['complete', 'blocked', 'conflict', 'error', 'cancelled']),
   ...inside(`${OPERATIONS}.progress`, ['counting', 'compressing', 'receiving', 'resolving', 'writing']),
-  ...inside(MERGE, literals('Merge/index.tsx', /\btext\(([^()]*)\)/g)),
   ...inside(MERGE, literals('Merge/ConflictEditor.tsx', /\btext\(([^()]*)\)/g)),
   ...inside(MERGE, ['inserted', 'deleted', 'modified', 'conflict']),
   ...inside(`${MERGE}.confirmActions`, ['rebuild', 'discard', 'recover', 'result', 'ours', 'theirs', 'delete']),
@@ -57,8 +56,8 @@ const lookup = (locale: string, key: string): unknown => {
 
 describe('translation keys of the Git workbench and workspace manager', () => {
   it('finds the keys it is meant to check', () => {
-    expect(usedKeys.length).toBeGreaterThan(150);
-    expect(composedKeys.length).toBeGreaterThan(80);
+    expect(usedKeys.length).toBeGreaterThan(100);
+    expect(composedKeys.length).toBeGreaterThan(30);
   });
 
   it.each(config.supportedLanguages)('all exist in %s', (locale) => {

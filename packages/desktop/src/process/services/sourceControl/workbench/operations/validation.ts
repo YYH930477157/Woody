@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { hashSchema, revisionSchema } from '../validation';
+import { hashSchema, relativePathSchema, revisionSchema } from '../validation';
 
 export const operationIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
 
@@ -118,16 +118,43 @@ export const operationSchema = z.discriminatedUnion('kind', [
       ...confirmed,
     })
     .strict(),
+  z
+    .object({
+      kind: z.literal('reset'),
+      target: hashSchema,
+      mode: z.enum(['soft', 'mixed', 'hard']),
+      expectedBranch: name.nullable(),
+      ...expectedHead,
+      ...confirmed,
+    })
+    .strict(),
   z.object({ kind: z.literal('branch.create'), name, startPoint: revisionSchema, ...expectedHead }).strict(),
   z.object({ kind: z.literal('branch.switch'), name, ...expectedHead }).strict(),
   z
     .object({ kind: z.literal('branch.rename'), name, newName: name, ...expectedHead, ...expectedRef, ...confirmed })
     .strict(),
-  z.object({ kind: z.literal('branch.delete'), name, ...expectedHead, ...expectedRef, ...confirmed }).strict(),
+  z
+    .object({
+      kind: z.literal('branch.delete'),
+      name,
+      force: z.boolean().optional(),
+      ...expectedHead,
+      ...expectedRef,
+      ...confirmed,
+    })
+    .strict(),
   z.object({ kind: z.literal('tag.create'), name, target: revisionSchema }).strict(),
   z.object({ kind: z.literal('tag.delete'), name, ...expectedRef, ...confirmed }).strict(),
   z.object({ kind: z.literal('fetch'), remote }).strict(),
-  z.object({ kind: z.literal('pull'), remote, branch: name, ...expectedHead }).strict(),
+  z
+    .object({
+      kind: z.literal('pull'),
+      remote,
+      branch: name,
+      strategy: z.enum(['ff-only', 'rebase', 'merge']).optional(),
+      ...expectedHead,
+    })
+    .strict(),
   z.object({ kind: z.literal('push'), remote, branch: name, ...expectedHead, ...confirmed }).strict(),
   z.object({ kind: z.literal('remote.list') }).strict(),
   z.object({ kind: z.literal('remote.add'), name: remote, url: remoteUrlSchema }).strict(),
@@ -158,4 +185,13 @@ export const operationSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('stash.pop'), ref: stash, ...expectedRef, ...expectedHead, ...confirmed }).strict(),
   z.object({ kind: z.literal('stash.drop'), ref: stash, ...expectedRef, ...confirmed }).strict(),
   z.object({ kind: z.literal('stash.show'), ref: stash, ...expectedRef }).strict(),
+  z.object({ kind: z.literal('stash.files'), ref: stash, ...expectedRef }).strict(),
+  z
+    .object({
+      kind: z.literal('stash.fileDiff'),
+      ref: stash,
+      file: relativePathSchema.refine((value) => value.length > 0),
+      ...expectedRef,
+    })
+    .strict(),
 ]);

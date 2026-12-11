@@ -51,6 +51,7 @@ import {
   joinRel,
   parentRel,
   peKey,
+  resolveNodeGitRepo,
   type DragPeRef,
   type RenameRequest,
   type TransferOp,
@@ -61,7 +62,12 @@ import { collapseAll, refreshRoot, reveal, select } from './explorerStore';
 import { useCurrentConversation } from './currentConversationStore';
 import { SearchPanel } from './search/SearchPanel';
 import type { SearchHit } from './search/searchModel';
-import { Workbench } from '../SourceControl/Workbench';
+import {
+  CompactGitPanel,
+  getWorkbenchExplorerHost,
+  requestSourceGitNavigation,
+  useSourceGitNav,
+} from '@renderer/pages/sourceGit';
 import CodebaseMemoryPanel from '../CodebaseMemory';
 import MemoryPanel from '../Memory';
 import WorkspaceManager from '@/renderer/components/workspace/WorkspaceManager';
@@ -78,7 +84,9 @@ import {
   confirmRootEditors,
 } from '@/renderer/components/workspace/WorkspaceManager/lifecycle';
 import type { ProjectDetailDto } from '@/common/types/project';
-import { rediscoverRepos, refreshAllRepos } from '../SourceControl/scmStore';
+import { isElectronDesktop } from '@/renderer/utils/platform';
+import { openScmProject, rediscoverRepos, refreshAllRepos, useScm } from '../SourceControl/scmStore';
+import { initScmRuntime } from '../SourceControl/scmTransport';
 
 export type ExplorerContainerProps = {
   /** Owning project id — scopes the store's fact cache + localStorage UI state. */
@@ -195,8 +203,11 @@ export const ExplorerContainer: React.FC<ExplorerContainerProps> = ({
 }) => {
   const { t } = useTranslation();
   const preview = usePreviewContext();
-  const { openPreview } = preview;
+  const { openPreview, isMaximized, toggleMaximized } = preview;
   const activeConversationId = useCurrentConversation();
+  const scm = useScm();
+  const sourceGitNav = useSourceGitNav();
+  const hideChangesTabInWorkbench = sourceGitNav.host.inWorkbench && sourceGitNav.host.workbenchProjectId === projectId;
   const { data, isLoading, mutate } = useSWR(projectId ? `explorer-project/${projectId}` : null, (key: string) => {
     // Derive the project id from the SWR key, not the captured `projectId`
     // closure, so a fetch's result can never be filed under a different key.
@@ -303,6 +314,16 @@ export const ExplorerContainer: React.FC<ExplorerContainerProps> = ({
   const [memoryVisited, setMemoryVisited] = useState(false);
   const [memoryRefresh, setMemoryRefresh] = useState(0);
   const [changesVisited, setChangesVisited] = useState(false);
+  useEffect(() => {
+    if (hideChangesTabInWorkbench && activeTab === 'changes') {
+      setActiveTab('files');
+    }
+  }, [hideChangesTabInWorkbench, activeTab]);
+  useEffect(() => {
+    if (!projectId || !isElectronDesktop()) return;
+    initScmRuntime();
+    void openScmProject(projectId);
+  }, [projectId]);
   useEffect(() => {
     if (activeTab === 'changes') setChangesVisited(true);
     if (activeTab === 'architecture') setArchitectureVisited(true);
@@ -573,6 +594,72 @@ export const ExplorerContainer: React.FC<ExplorerContainerProps> = ({
     }
   };
 
+  const projectGitRepos = scm.projectId === projectId ? scm.repositories : [];
+
+  const getGitMenuCaps = (peId: string, rel: string, isFile: boolean) => {
+    const resolved = resolveNodeGitRepo(peId, rel, projectGitRepos);
+    if (!resolved) {
+      return { fileLog: false, fileBlame: false, fileDiff: false, folderLog: false };
+    }
+    if (!isFile) {
+      return { fileLog: false, fileBlame: false, fileDiff: false, folderLog: true };
+    }
+    const status = scm.statuses[resolved.repoId];
+    const hasDiff = Boolean(status?.resources?.some((res) => res.repo_relative_path === resolved.repoRelativePath));
+    return {
+      fileLog: Boolean(resolved.repoRelativePath),
+      fileBlame: Boolean(resolved.repoRelativePath),
+      fileDiff: hasDiff,
+      folderLog: false,
+    };
+  };
+
+  const handleGitInspect = (
+    kind: 'fileLog' | 'fileBlame' | 'fileDiff' | 'folderLog',
+    peId: string,
+    rel: string
+  ): void => {
+    const resolved = resolveNodeGitRepo(peId, rel, projectGitRepos);
+    if (!resolved) return;
+
+    if (kind === 'folderLog') {
+      requestSourceGitNavigation({
+        projectId,
+        repoId: resolved.repoId,
+        peId,
+        kind: 'folderLog',
+        folderPath: resolved.repoRelativePath,
+      });
+    } else {
+      requestSourceGitNavigation({
+        projectId,
+        repoId: resolved.repoId,
+        peId,
+        kind,
+        filePath: resolved.repoRelativePath,
+      });
+    }
+
+    const host = getWorkbenchExplorerHost();
+    if (!host.inWorkbench || host.workbenchProjectId !== projectId) {
+      const repoLabel =
+        projectGitRepos.find((r) => r.repo_id === resolved.repoId)?.pe_name ||
+        projectGitRepos.find((r) => r.repo_id === resolved.repoId)?.label ||
+        'SourceGit';
+      openPreview(JSON.stringify({ projectId, repoPaths, conversationId: activeConversationId }), 'source-git', {
+        title: `SourceGit · ${repoLabel}`,
+        file_name: `SourceGit · ${repoLabel}`,
+        sourceGit: {
+          projectId,
+          repoPaths,
+          conversationId: activeConversationId,
+          defaultView: kind === 'fileDiff' ? 'changes' : 'commits',
+        },
+      });
+      if (!isMaximized && toggleMaximized) toggleMaximized();
+    }
+  };
+
   const tabButton = (key: ExplorerTab, label: string) => (
     <Button
       type='text'
@@ -608,7 +695,7 @@ export const ExplorerContainer: React.FC<ExplorerContainerProps> = ({
       <div className='flex flex-col gap-2px ps-12px pe-8px py-4px flex-shrink-0 border-b border-[var(--bg-3)]'>
         <div data-explorer-tabs className='flex items-center flex-wrap gap-2px min-w-0'>
           {tabButton('files', t('conversation.explorer.tabs.files'))}
-          {tabButton('changes', t('conversation.explorer.tabs.changes'))}
+          {!hideChangesTabInWorkbench && tabButton('changes', t('conversation.explorer.tabs.changes'))}
           {tabButton('architecture', t('conversation.codebaseMemory.title'))}
           {tabButton('memory', t('conversation.memory.title'))}
         </div>
@@ -712,17 +799,14 @@ export const ExplorerContainer: React.FC<ExplorerContainerProps> = ({
             onCopyAbsolutePath={handleCopyAbsolutePath}
             onImportFiles={handleImportFiles}
             onTransfer={handleTransfer}
+            getGitMenuCaps={getGitMenuCaps}
+            onGitInspect={handleGitInspect}
           />
         </SearchPanel>
       </div>
-      {(activeTab === 'changes' || changesVisited) && (
+      {!hideChangesTabInWorkbench && (activeTab === 'changes' || changesVisited) && (
         <div className='flex-1 min-h-0' style={activeTab === 'changes' ? undefined : { display: 'none' }}>
-          <Workbench
-            projectId={projectId}
-            repoPaths={repoPaths}
-            conversationId={activeConversationId}
-            defaultViewMode={detail?.workspace?.managed ? 'tree' : undefined}
-          />
+          <CompactGitPanel projectId={projectId} repoPaths={repoPaths} conversationId={activeConversationId} />
         </div>
       )}
       {(activeTab === 'architecture' || architectureVisited) && (

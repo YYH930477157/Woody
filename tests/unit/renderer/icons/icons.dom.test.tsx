@@ -17,6 +17,7 @@ const EXPECTED_ICON_NAMES = [
   'AlarmClock',
   'AllApplication',
   'Announcement',
+  'Archive',
   'ArrowCircleLeft',
   'ArrowDown',
   'ArrowLeft',
@@ -69,6 +70,7 @@ const EXPECTED_ICON_NAMES = [
   'ExpandRight',
   'Export',
   'FileCode',
+  'FileDiff',
   'FileText',
   'Filter',
   'Fire',
@@ -81,6 +83,8 @@ const EXPECTED_ICON_NAMES = [
   'FolderUpload',
   'FullScreen',
   'Ghost',
+  'GitCommit',
+  'GitMerge',
   'Github',
   'HammerAndAnvil',
   'Heartbeat',
@@ -150,6 +154,7 @@ const EXPECTED_ICON_NAMES = [
   'SunOne',
   'Switch',
   'System',
+  'TagIcon',
   'Terminal',
   'TestTube',
   'Time',
@@ -162,6 +167,7 @@ const EXPECTED_ICON_NAMES = [
   'Upload',
   'UploadOne',
   'Usb',
+  'User',
   'ViewGridList',
   'ViewList',
   'Workbench',
@@ -286,10 +292,10 @@ describe('createIcon', () => {
 });
 
 describe('@renderer/components/icons exports', () => {
-  it('exports the exact 156 icon names', () => {
+  it('exports the exact 162 icon names', () => {
     const exportedNames = Object.keys(Icons).toSorted();
     expect(exportedNames).toEqual([...EXPECTED_ICON_NAMES].toSorted());
-    expect(exportedNames).toHaveLength(156);
+    expect(exportedNames).toHaveLength(162);
   });
 
   it('keeps Crown visibly distinct between filled and outline while keeping non-fillable icons outline', () => {

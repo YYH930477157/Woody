@@ -1,5 +1,4 @@
-import React from 'react';
-import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 const api = vi.hoisted(() => ({ operate: vi.fn(), cancel: vi.fn(), refs: vi.fn(), refresh: vi.fn() }));
 vi.mock('@/common/adapter/ipcBridge', () => ({
@@ -7,7 +6,6 @@ vi.mock('@/common/adapter/ipcBridge', () => ({
 }));
 vi.mock('@/renderer/pages/conversation/SourceControl/scmStore', () => ({ refreshRepo: api.refresh }));
 import { useOperations } from '@/renderer/pages/conversation/SourceControl/Workbench/Operations/useOperations';
-import { Operations } from '@/renderer/pages/conversation/SourceControl/Workbench/Operations';
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 const scope = { projectId: 'p', peId: 'root', relativePath: '' };
 beforeEach(() => {
@@ -67,37 +65,6 @@ describe('native repository actions', () => {
       await request;
     });
     expect(result.current.runningKind).toBeUndefined();
-  });
-  it('offers to restore a repository after an interrupted rewrite, and only after confirming', async () => {
-    const complete = api.operate.getMockImplementation();
-    api.operate.mockImplementation(async (input) =>
-      input.request.kind === 'inspect'
-        ? { state: 'blocked', reason: 'historyInterrupted', output: 'pending' }
-        : complete!(input)
-    );
-    render(<Operations scope={scope} repoId='repo' />);
-
-    const restore = await screen.findByRole('button', { name: 'conversation.gitWorkbench.operations.history.recover' });
-    expect(screen.queryByRole('alert', { name: 'conversation.gitWorkbench.loadFailed' })).toBeNull();
-    fireEvent.click(restore);
-
-    expect(api.operate.mock.calls.some(([arg]) => arg.request.kind === 'history.recover')).toBe(false);
-    expect(await screen.findByText('conversation.gitWorkbench.operations.recoverWarning')).toBeVisible();
-  });
-  it('asks for confirmation before deleting a branch', async () => {
-    api.refs.mockResolvedValue([
-      { name: 'feature', fullName: 'refs/heads/feature', type: 'local', hash: 'b'.repeat(40) },
-    ]);
-    render(<Operations scope={scope} repoId='repo' />);
-    await waitFor(() =>
-      expect(
-        screen.getByRole('button', { name: 'conversation.gitWorkbench.operations.branch.delete' })
-      ).not.toBeDisabled()
-    );
-    fireEvent.click(screen.getByRole('button', { name: 'conversation.gitWorkbench.operations.branch.delete' }));
-    expect(api.operate.mock.calls.some(([arg]) => arg.request.kind === 'branch.delete')).toBe(false);
-    fireEvent.click(screen.getByRole('button', { name: 'common.cancel' }));
-    expect(api.operate.mock.calls.some(([arg]) => arg.request.kind === 'branch.delete')).toBe(false);
   });
   it('loads local state without automatically fetching or pushing', async () => {
     const { result } = renderHook(() => useOperations(scope, 'repo'));

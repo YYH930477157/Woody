@@ -22,6 +22,7 @@ import { ProjectPanelHost } from '@renderer/components/layout/ProjectPanelHost';
 import { ProjectPanelMobileOverlay } from '@renderer/components/layout/ProjectPanelMobileOverlay';
 import { setCurrentProject, useCurrentProject } from '@renderer/pages/conversation/explorer/currentProjectStore';
 import { setCurrentConversation } from '@renderer/pages/conversation/explorer/currentConversationStore';
+import { useSourceGitNav } from '@renderer/pages/sourceGit';
 import { useContainerWidth } from '@renderer/pages/conversation/hooks/useContainerWidth';
 import { useProjectExplorerColumnWidth } from '@renderer/hooks/ui/useProjectExplorerColumnWidth';
 import { useResizableSplit } from '@renderer/hooks/ui/useResizableSplit';
@@ -214,6 +215,12 @@ const Layout: React.FC<{
     isMobile,
     active: Boolean(currentProject),
   });
+  const sourceGitNav = useSourceGitNav();
+  const hideExplorerForSourceGit =
+    sourceGitNav.host.hideRightExplorer &&
+    Boolean(currentProject) &&
+    sourceGitNav.host.workbenchProjectId === currentProject;
+  const effectiveExplorerCollapsed = explorerCollapsed || hideExplorerForSourceGit;
   const toggleExplorer = useCallback(() => {
     dispatchWorkspaceToggleEvent();
   }, []);
@@ -229,7 +236,7 @@ const Layout: React.FC<{
   const previewMaximized = previewRegionActive && isPreviewMaximized;
   const { widthPx: previewWidthPx, createDragHandle: createPreviewRegionDragHandle } = useProjectPreviewRegionWidth(
     mainRowWidth,
-    explorerCollapsed ? 0 : explorerWidthPx,
+    effectiveExplorerCollapsed ? 0 : explorerWidthPx,
     previewRegionActive
   );
   const routeLayoutMountedRef = useRef(false);
@@ -557,7 +564,7 @@ const Layout: React.FC<{
                 <ProjectPanelHost
                   onWorkspaceChange={() => navigate('/guid')}
                   widthPx={explorerWidthPx}
-                  collapsed={explorerCollapsed}
+                  collapsed={effectiveExplorerCollapsed}
                   dragHandle={createExplorerDragHandle({
                     className: 'absolute start-0 top-0 bottom-0 z-20',
                     reverse: true,

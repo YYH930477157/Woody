@@ -1,0 +1,144 @@
+.container {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--bg-1);
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border-base);
+  background: var(--bg-2);
+  flex-shrink: 0;
+}
+
+.filePath {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.hunk {
+  border-bottom: 1px solid var(--border-base);
+}
+
+.hunkHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 10px;
+  background: var(--bg-2);
+  border-top: 1px solid var(--border-base);
+  border-bottom: 1px solid var(--border-base);
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+
+.hunkRange {
+  color: var(--text-secondary);
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hunkActions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.unifiedRow {
+  display: grid;
+  grid-template-columns: 44px 44px 18px minmax(0, 1fr);
+  min-width: max-content;
+}
+
+.splitRow {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) 44px minmax(0, 1fr);
+  min-width: 680px;
+}
+
+.lineNum {
+  padding: 0 6px;
+  text-align: right;
+  color: var(--text-tertiary);
+  user-select: none;
+  border-right: 1px solid var(--border-base);
+  font-size: 11px;
+}
+
+.prefix {
+  text-align: center;
+  user-select: none;
+  font-weight: 600;
+}
+
+.code {
+  padding: 0 8px;
+  white-space: pre;
+  overflow-x: visible;
+}
+
+.splitLeftCell {
+  border-right: 1px solid var(--border-base);
+}
+
+.lineAdd {
+  background: color-mix(in srgb, var(--success, #22c55e) 14%, transparent);
+  color: var(--text-primary);
+}
+
+.lineAdd .prefix {
+  color: var(--success, #16a34a);
+}
+
+.lineDelete {
+  background: color-mix(in srgb, var(--danger, #ef4444) 14%, transparent);
+  color: var(--text-primary);
+}
+
+.lineDelete .prefix {
+  color: var(--danger, #dc2626);
+}
+
+.lineMeta {
+  background: var(--bg-2);
+  color: var(--text-tertiary);
+  font-style: italic;
+}
+
+.emptySlot {
+  background: var(--bg-2);
+  opacity: 0.45;
+}
+
+.stateBox {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  padding: 24px;
+}

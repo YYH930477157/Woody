@@ -87,6 +87,14 @@ export type ExplorerPanelProps = {
    * `targetPeId` (a file target routes to its parent dir). `op` is resolved from
    * same-pe/cross-pe + the modifier key. Omit to disable internal drag transfer. */
   onTransfer?: (source: DragPeRef, targetPeId: string, targetRelativePath: string, op: TransferOp) => void;
+  /** Resolve which SourceGit inspection actions are available for a tree node (Electron desktop only). */
+  getGitMenuCaps?: (
+    peId: string,
+    relativePath: string,
+    isFile: boolean
+  ) => { fileLog: boolean; fileBlame: boolean; fileDiff: boolean; folderLog: boolean };
+  /** Jump to SourceGit for a right-clicked file or folder node. */
+  onGitInspect?: (kind: 'fileLog' | 'fileBlame' | 'fileDiff' | 'folderLog', peId: string, relativePath: string) => void;
 };
 
 export const ExplorerPanel: React.FC<ExplorerPanelProps> = ({
@@ -106,6 +114,8 @@ export const ExplorerPanel: React.FC<ExplorerPanelProps> = ({
   onCopyAbsolutePath,
   onImportFiles,
   onTransfer,
+  getGitMenuCaps,
+  onGitInspect,
 }) => {
   const view = useExplorerView();
   const { t } = useTranslation();
@@ -320,8 +330,14 @@ export const ExplorerPanel: React.FC<ExplorerPanelProps> = ({
       const canReveal = Boolean(onRevealInFolder) && isElectronDesktop();
       const canCopyAbsolutePath = Boolean(onCopyAbsolutePath) && isElectronDesktop();
       const showWebActions = !isElectronDesktop();
+      const gitCaps =
+        isElectronDesktop() && onGitInspect && getGitMenuCaps ? getGitMenuCaps(peId, rel, isFile) : undefined;
       const menuCaps: ExplorerMenuCaps = {
         addToChat: Boolean(onAddToChat),
+        gitFileLog: Boolean(gitCaps?.fileLog),
+        gitFileBlame: Boolean(gitCaps?.fileBlame),
+        gitFileDiff: Boolean(gitCaps?.fileDiff),
+        gitFolderLog: Boolean(gitCaps?.folderLog),
         revealInFolder: canReveal,
         copyRelativePath: Boolean(onCopyRelativePath),
         copyAbsolutePath: canCopyAbsolutePath,
@@ -348,6 +364,10 @@ export const ExplorerPanel: React.FC<ExplorerPanelProps> = ({
       const onClickMenuItem = (menuKey: string, event: { stopPropagation?: () => void }) => {
         event?.stopPropagation?.();
         if (menuKey === 'addToChat') onAddToChat?.(peId, rel, name, isFile);
+        else if (menuKey === 'gitFileLog') onGitInspect?.('fileLog', peId, rel);
+        else if (menuKey === 'gitFileBlame') onGitInspect?.('fileBlame', peId, rel);
+        else if (menuKey === 'gitFileDiff') onGitInspect?.('fileDiff', peId, rel);
+        else if (menuKey === 'gitFolderLog') onGitInspect?.('folderLog', peId, rel);
         else if (menuKey === 'newFile') onNewFile?.(peId, rel);
         else if (menuKey === 'newDir') onNewDir?.(peId, rel);
         else if (menuKey === 'rename') onRename?.(peId, rel, name);
@@ -362,6 +382,14 @@ export const ExplorerPanel: React.FC<ExplorerPanelProps> = ({
         switch (key) {
           case 'addToChat':
             return <Menu.Item key='addToChat'>{t('conversation.explorer.contextMenu.addToChat')}</Menu.Item>;
+          case 'gitFileLog':
+            return <Menu.Item key='gitFileLog'>{t('sourceGit.explorerMenu.fileLog')}</Menu.Item>;
+          case 'gitFileBlame':
+            return <Menu.Item key='gitFileBlame'>{t('sourceGit.explorerMenu.fileBlame')}</Menu.Item>;
+          case 'gitFileDiff':
+            return <Menu.Item key='gitFileDiff'>{t('sourceGit.explorerMenu.fileDiff')}</Menu.Item>;
+          case 'gitFolderLog':
+            return <Menu.Item key='gitFolderLog'>{t('sourceGit.explorerMenu.folderLog')}</Menu.Item>;
           case 'revealInFolder':
             return <Menu.Item key='revealInFolder'>{t('conversation.workspace.contextMenu.openLocation')}</Menu.Item>;
           case 'copyRelativePath':

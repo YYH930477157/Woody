@@ -5,12 +5,21 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Badge, Button, Tabs, Tag, Tooltip } from '@arco-design/web-react';
+import { Badge, Button, Empty, Tabs, Tag, Tooltip } from '@arco-design/web-react';
 import { SettingTwo, Workbench } from '@renderer/components/icons';
 import classNames from 'classnames';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useSearchParams } from 'react-router-dom';
+import useSWR from 'swr';
 import type { TTeam } from '@/common/types/team/teamTypes';
+import { getConversationOrNull } from '@/renderer/pages/conversation/utils/conversationCache';
+import { getSnapshotConversationProjectId } from '@/renderer/pages/conversation/GroupedHistory/hooks/useConversationListSync';
+import { setCurrentProject } from '@/renderer/pages/conversation/explorer/currentProjectStore';
+import { useCurrentConversation } from '@/renderer/pages/conversation/explorer/currentConversationStore';
+import { openScmProject, useScm } from '@renderer/pages/conversation/SourceControl/scmStore';
+import { initScmRuntime } from '@renderer/pages/conversation/SourceControl/scmTransport';
+import { SourceGitWorkbench, setWorkbenchExplorerHost, useSourceGitNav } from '@renderer/pages/sourceGit';
+import { isElectronDesktop } from '@/renderer/utils/platform';
 import TodoPage from '@renderer/pages/todo';
 import { toWorkbench, useWorkbenchSettings } from '@renderer/pages/todo/workbench/useWorkbenches';
 import { useTeamList } from '../hooks/useTeamList';
@@ -22,8 +31,8 @@ import { useWorkbenchTodos } from './useWorkbenchData';
 import styles from './WorkbenchPage.module.css';
 import WorkbenchSettingsModal from './WorkbenchSettingsModal';
 
-export type WorkbenchTab = 'overview' | 'team' | 'todos' | 'docs';
-const TABS: WorkbenchTab[] = ['overview', 'team', 'todos', 'docs'];
+export type WorkbenchTab = 'overview' | 'team' | 'changes' | 'todos' | 'docs';
+const TABS: WorkbenchTab[] = ['overview', 'team', 'changes', 'todos', 'docs'];
 /** Where a workbench opens the first time: the team chat, as before workbenches existed. */
 const DEFAULT_TAB: WorkbenchTab = 'team';
 
@@ -54,14 +63,64 @@ const WorkbenchPage: React.FC<{ team: TTeam }> = ({ team }) => {
   const [tab, setTabState] = useState<WorkbenchTab>(() =>
     urlMember ? 'team' : isTab(urlTab) ? urlTab : readTab(team.id)
   );
-  // The team page mounts on first view and then stays, so its chats keep their state across tabs.
+  // The team page and SourceGit changes view mount on first view and then stay alive across tabs.
   const [teamMounted, setTeamMounted] = useState(tab === 'team');
+  const [changesMounted, setChangesMounted] = useState(tab === 'changes');
   const [teamFocus, setTeamFocus] = useState<TeamFocusRequest | null>(() =>
     urlMember ? { slot_id: urlMember, nonce: 1 } : null
   );
   const [todoFocus, setTodoFocus] = useState<{ id: string | null; nonce: number }>({ id: urlTodo, nonce: 0 });
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [teamHeaderActions, setTeamHeaderActions] = useState<HTMLDivElement | null>(null);
+
+  const leadAssistant = useMemo(
+    () => team.assistants.find((assistant) => assistant.slot_id === team.leader_assistant_id) ?? team.assistants[0],
+    [team.assistants, team.leader_assistant_id]
+  );
+  const leaderConversationId = leadAssistant?.conversation_id;
+  const { data: leaderConversation } = useSWR(
+    leaderConversationId ? ['workbench-leader-conversation', leaderConversationId] : null,
+    async () => {
+      try {
+        return await getConversationOrNull(leaderConversationId!);
+      } catch {
+        return null;
+      }
+    }
+  );
+  const snapshotProjectId = leaderConversationId ? getSnapshotConversationProjectId(leaderConversationId) : undefined;
+  const teamProjectId = snapshotProjectId !== undefined ? snapshotProjectId : (leaderConversation?.project_id ?? null);
+  const activeConversationId = useCurrentConversation() ?? leaderConversationId ?? null;
+  const scm = useScm();
+  const sourceGitNav = useSourceGitNav();
+
+  // Keep project context active even when landing directly on overview/changes before TeamPage mounts.
+  useEffect(() => {
+    if (teamProjectId) {
+      setCurrentProject(teamProjectId);
+      if (isElectronDesktop()) {
+        initScmRuntime();
+        void openScmProject(teamProjectId);
+      }
+    }
+  }, [teamProjectId]);
+
+  // Coordinate right Explorer host: inside a workbench, hide the narrow Explorer changes tab,
+  // and collapse the right Explorer column while SourceGit owns full width on the `changes` tab.
+  useEffect(() => {
+    setWorkbenchExplorerHost({
+      inWorkbench: true,
+      hideRightExplorer: tab === 'changes',
+      workbenchProjectId: teamProjectId,
+    });
+    return () => {
+      setWorkbenchExplorerHost({
+        inWorkbench: false,
+        hideRightExplorer: false,
+        workbenchProjectId: null,
+      });
+    };
+  }, [tab, teamProjectId]);
 
   const { settings } = useWorkbenchSettings();
   const { teams } = useTeamList();
@@ -72,6 +131,7 @@ const WorkbenchPage: React.FC<{ team: TTeam }> = ({ team }) => {
     (next: WorkbenchTab) => {
       setTabState(next);
       if (next === 'team') setTeamMounted(true);
+      if (next === 'changes') setChangesMounted(true);
       // The overview reads the list again, so changes made on the todos tab show up there.
       if (next === 'overview') void todos.refresh();
       try {
@@ -82,6 +142,19 @@ const WorkbenchPage: React.FC<{ team: TTeam }> = ({ team }) => {
     },
     [team.id, todos]
   );
+
+  // Switch automatically to the embedded SourceGit `changes` tab when Explorer right-click
+  // (File Log / Blame / Working Diff / Folder Log) dispatches a navigation request for this project.
+  useEffect(() => {
+    const req = sourceGitNav.pendingRequest;
+    if (!req || !teamProjectId || req.projectId !== teamProjectId) return;
+    setTab('changes');
+  }, [sourceGitNav.pendingRequest, teamProjectId, setTab]);
+
+  const gitChangesBadgeCount = useMemo(() => {
+    if (!teamProjectId || scm.projectId !== teamProjectId) return 0;
+    return scm.repositories.reduce((sum, repo) => sum + (scm.statuses[repo.repo_id]?.resources.length ?? 0), 0);
+  }, [teamProjectId, scm.projectId, scm.repositories, scm.statuses]);
 
   const openMember = useCallback(
     (slot_id: string) => {
@@ -113,7 +186,7 @@ const WorkbenchPage: React.FC<{ team: TTeam }> = ({ team }) => {
 
   const tabTitle = (key: WorkbenchTab) => {
     const label = t(`team.workbench.tabs.${key}`);
-    const count = key === 'todos' ? todos.counts.open : 0;
+    const count = key === 'todos' ? todos.counts.open : key === 'changes' ? gitChangesBadgeCount : 0;
     return (
       <span className={styles.tabTitle} data-testid={`workbench-tab-${key}`}>
         {label}
@@ -212,9 +285,21 @@ const WorkbenchPage: React.FC<{ team: TTeam }> = ({ team }) => {
             <TeamPage team={team} focus={teamFocus} headerActionsTarget={teamHeaderActions} />
           </div>
         )}
+        {changesMounted && (
+          <div className={tab === 'changes' ? 'h-full' : 'hidden'} data-testid='workbench-changes-container'>
+            {teamProjectId ? (
+              <SourceGitWorkbench projectId={teamProjectId} conversationId={activeConversationId} />
+            ) : (
+              <div className='h-full flex items-center justify-center'>
+                <Empty description={t('conversation.explorer.scm.notARepository')} />
+              </div>
+            )}
+          </div>
+        )}
         {tab === 'overview' && (
           <OverviewTab
             workbench={workbench}
+            projectId={teamProjectId}
             todos={todos}
             onOpenTodo={openTodo}
             onOpenTab={setTab}

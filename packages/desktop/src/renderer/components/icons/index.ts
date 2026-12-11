@@ -7,6 +7,7 @@
 import {
   AlarmClock as LucideAlarmClock,
   AppWindow as LucideAppWindow,
+  Archive as LucideArchive,
   ArrowDown as LucideArrowDown,
   ArrowLeft as LucideArrowLeft,
   ArrowLeftRight as LucideArrowLeftRight,
@@ -50,6 +51,7 @@ import {
   Eye as LucideEye,
   EyeOff as LucideEyeOff,
   FileCode as LucideFileCode,
+  FileDiff as LucideFileDiff,
   FilePenLine as LucideFilePenLine,
   FileSearch as LucideFileSearch,
   FileText as LucideFileText,
@@ -63,7 +65,9 @@ import {
   Gauge as LucideGauge,
   Ghost as LucideGhost,
   GitBranch as LucideGitBranch,
+  GitCommitHorizontal as LucideGitCommitHorizontal,
   GitFork as LucideGitFork,
+  GitMerge as LucideGitMerge,
   Globe as LucideGlobe,
   GripVertical as LucideGripVertical,
   HeartPulse as LucideHeartPulse,
@@ -129,6 +133,7 @@ import {
   SquarePen as LucideSquarePen,
   Star as LucideStar,
   Sun as LucideSun,
+  Tag as LucideTag,
   Terminal as LucideTerminal,
   TestTubeDiagonal as LucideTestTubeDiagonal,
   Timer as LucideTimer,
@@ -138,6 +143,7 @@ import {
   Undo2 as LucideUndo2,
   Upload as LucideUpload,
   Usb as LucideUsb,
+  User as LucideUser,
   UserMinus as LucideUserMinus,
   UserPlus as LucideUserPlus,
   Users as LucideUsers,
@@ -156,6 +162,7 @@ export type { IconProps } from './createIcon';
 export const Add = createIcon('Add', LucideCirclePlus);
 export const AddUser = createIcon('AddUser', LucideUserPlus);
 export const AlarmClock = createIcon('AlarmClock', LucideAlarmClock);
+export const Archive = createIcon('Archive', LucideArchive);
 export const AllApplication = createIcon('AllApplication', LucideLayoutGrid);
 export const Announcement = createIcon('Announcement', LucideMegaphone);
 export const ArrowCircleLeft = createIcon('ArrowCircleLeft', LucideCircleArrowLeft);
@@ -210,6 +217,7 @@ export const ExpandLeft = createIcon('ExpandLeft', LucidePanelRightClose);
 export const ExpandRight = createIcon('ExpandRight', LucidePanelRightOpen);
 export const Export = createIcon('Export', LucideShare);
 export const FileCode = createIcon('FileCode', LucideFileCode);
+export const FileDiff = createIcon('FileDiff', LucideFileDiff);
 export const FileText = createIcon('FileText', LucideFileText);
 export const Filter = createIcon('Filter', LucideFunnel);
 export const Fire = createIcon('Fire', LucideFlame, { fillable: true });
@@ -222,6 +230,8 @@ export const FolderPlus = createIcon('FolderPlus', LucideFolderPlus);
 export const FolderUpload = createIcon('FolderUpload', LucideFolderUp);
 export const FullScreen = createIcon('FullScreen', LucideMaximize);
 export const Ghost = createIcon('Ghost', LucideGhost);
+export const GitCommit = createIcon('GitCommit', LucideGitCommitHorizontal);
+export const GitMerge = createIcon('GitMerge', LucideGitMerge);
 export const Github = createIcon('Github', GithubSvg);
 export const HammerAndAnvil = createIcon('HammerAndAnvil', HammerAndAnvilSvg);
 export const Heartbeat = createIcon('Heartbeat', LucideHeartPulse);
@@ -291,6 +301,7 @@ export const Star = createIcon('Star', LucideStar, { fillable: true });
 export const SunOne = createIcon('SunOne', LucideSun);
 export const Switch = createIcon('Switch', LucideArrowLeftRight);
 export const System = createIcon('System', LucideSlidersHorizontal);
+export const TagIcon = createIcon('TagIcon', LucideTag);
 export const Terminal = createIcon('Terminal', LucideTerminal);
 export const TestTube = createIcon('TestTube', LucideTestTubeDiagonal);
 export const Time = createIcon('Time', LucideClock);
@@ -303,6 +314,7 @@ export const Up = createIcon('Up', LucideChevronUp);
 export const Upload = createIcon('Upload', LucideUpload);
 export const UploadOne = createIcon('UploadOne', LucideCloudUpload);
 export const Usb = createIcon('Usb', LucideUsb);
+export const User = createIcon('User', LucideUser);
 export const ViewGridList = createIcon('ViewGridList', LucideLayoutList);
 export const ViewList = createIcon('ViewList', LucideList);
 export const Workbench = createIcon('Workbench', LucidePresentation);

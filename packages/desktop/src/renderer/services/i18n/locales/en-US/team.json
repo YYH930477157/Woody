@@ -607,6 +607,7 @@
     "tabs": {
       "overview": "Overview",
       "team": "Code team",
+      "changes": "Changes",
       "todos": "Todos",
       "docs": "Requirements"
     },

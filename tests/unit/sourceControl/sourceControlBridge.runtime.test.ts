@@ -39,6 +39,7 @@ const dependencies = vi.hoisted(() => {
     createGitWorkbenchService: vi.fn(() => service),
     createGitOperationService: vi.fn(() => operations),
     createGitMergeService: vi.fn(() => merge),
+    createGitWorkingTreeService: vi.fn(() => ({})),
     createProjectRootResolver: vi.fn(() => vi.fn()),
     createWorkbenchRootResolver: vi.fn(() => vi.fn()),
     createTeamWorktreeService: vi.fn(() => ({})),
@@ -65,6 +66,13 @@ vi.mock('@/common', () => ({
         'fileHistory',
         'readRevision',
         'blame',
+        'workingTreeStatus',
+        'workingTreeDiff',
+        'workingTreeStage',
+        'workingTreeUnstage',
+        'workingTreeDiscard',
+        'workingTreeApplyHunk',
+        'workingTreeCommit',
         'teamWorktreeInspect',
         'teamWorktreeCreate',
         'teamWorktreeDiscard',
@@ -109,6 +117,9 @@ vi.mock('@process/services/sourceControl/workbench/operations', () => ({
 }));
 vi.mock('@process/services/sourceControl/workbench/merge', () => ({
   createGitMergeService: dependencies.createGitMergeService,
+}));
+vi.mock('@process/services/sourceControl/workbench/commit/workingTree', () => ({
+  createGitWorkingTreeService: dependencies.createGitWorkingTreeService,
 }));
 vi.mock('@process/services/sourceControl/workbench/workspace', () => ({
   createProjectRootResolver: dependencies.createProjectRootResolver,
@@ -168,6 +179,7 @@ describe('source control bridge runtime sharing', () => {
       })
     );
     expect(dependencies.createGitMergeService).toHaveBeenCalledWith(expect.objectContaining({ git, run }));
+    expect(dependencies.createGitWorkingTreeService).toHaveBeenCalledWith(expect.objectContaining({ git, run }));
     expect(dependencies.createTeamWorktreeService).toHaveBeenCalledWith(
       expect.objectContaining({ git: operationsGit, run, capabilities: { updateRefs: true, memoryHistoryEdit: true } })
     );
