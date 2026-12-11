@@ -228,6 +228,7 @@ const Sider: React.FC<SiderProps> = ({ onSessionClick, collapsed = false }) => {
           <div className='size-full flex flex-col gap-2px'>
             <SiderToolbar
               isMobile={isMobile}
+              isActive={pathname === '/guid'}
               isBatchMode={isBatchMode}
               collapsed={collapsed}
               siderTooltipProps={siderTooltipProps}
@@ -285,10 +286,7 @@ const Sider: React.FC<SiderProps> = ({ onSessionClick, collapsed = false }) => {
             />
             {/* Divider between fixed top nav and scrollable content area */}
             <div
-              className={classNames(
-                'shrink-0 mt-6px mb-2px h-1px bg-[var(--color-border-2)]',
-                collapsed ? 'mx-6px' : 'mx-10px'
-              )}
+              className={classNames('shrink-0 my-4px h-1px bg-[var(--border-base)]', collapsed ? 'mx-4px' : 'mx-8px')}
             />
             {/* Scrollable content: pinned → team (slot) → projects → conversations */}
             <div className={classNames('flex-1 min-h-0 overflow-y-auto', siderStyles.scrollArea)}>
@@ -300,6 +298,7 @@ const Sider: React.FC<SiderProps> = ({ onSessionClick, collapsed = false }) => {
                       <TeamSiderSection
                         collapsed={collapsed}
                         pathname={pathname}
+                        search={search}
                         siderTooltipProps={siderTooltipProps}
                         onSessionClick={onSessionClick}
                       />

@@ -18,7 +18,18 @@
     "deleteSuccess": "Workbench deleted",
     "archive": "Archive",
     "archiveSuccess": "Workbench archived",
-    "archiveFailed": "Failed to archive the workbench"
+    "archiveFailed": "Failed to archive the workbench",
+    "needsYouCount": "Needs you {{count}}",
+    "expandMembers": "Expand members",
+    "collapseMembers": "Collapse members",
+    "moreActions": "More actions",
+    "memberState": {
+      "working": "Working",
+      "workingElapsed": "Working {{minutes}} min",
+      "needsYou": "Needs you",
+      "paused": "Paused",
+      "blocked": "Blocked"
+    }
   },
   "newAgent": "New Assistant",
   "noMessages": "No messages yet.",

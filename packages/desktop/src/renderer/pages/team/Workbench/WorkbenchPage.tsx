@@ -8,7 +8,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Badge, Button, Tabs, Tag, Tooltip } from '@arco-design/web-react';
 import { SettingTwo, Workbench } from '@icon-park/react';
 import { useTranslation } from 'react-i18next';
-import { useSearchParams } from 'react-router-dom';
+import { useLocation, useSearchParams } from 'react-router-dom';
 import type { TTeam } from '@/common/types/team/teamTypes';
 import TodoPage from '@renderer/pages/todo';
 import { toWorkbench, useWorkbenchSettings } from '@renderer/pages/todo/workbench/useWorkbenches';
@@ -39,17 +39,24 @@ function readTab(team_id: string): WorkbenchTab {
 
 /**
  * One project's workbench: its code team (the team page), the todos of its project names, its
- * requirement documents and the documentation expert. `?tab=` and `?todo=` open a tab or a todo.
+ * requirement documents and the documentation expert. `?tab=`, `?todo=` and `?member=` open a tab,
+ * a todo or a team member's chat.
  */
 const WorkbenchPage: React.FC<{ team: TTeam }> = ({ team }) => {
   const { t } = useTranslation();
+  const { key: locationKey } = useLocation();
   const [params] = useSearchParams();
   const urlTab = params.get('tab');
   const urlTodo = params.get('todo');
-  const [tab, setTabState] = useState<WorkbenchTab>(() => (isTab(urlTab) ? urlTab : readTab(team.id)));
+  const urlMember = params.get('member');
+  const [tab, setTabState] = useState<WorkbenchTab>(() =>
+    urlMember ? 'team' : isTab(urlTab) ? urlTab : readTab(team.id)
+  );
   // The team page mounts on first view and then stays, so its chats keep their state across tabs.
   const [teamMounted, setTeamMounted] = useState(tab === 'team');
-  const [teamFocus, setTeamFocus] = useState<TeamFocusRequest | null>(null);
+  const [teamFocus, setTeamFocus] = useState<TeamFocusRequest | null>(() =>
+    urlMember ? { slot_id: urlMember, nonce: 1 } : null
+  );
   const [todoFocus, setTodoFocus] = useState<{ id: string | null; nonce: number }>({ id: urlTodo, nonce: 0 });
   const [settingsOpen, setSettingsOpen] = useState(false);
 
@@ -73,20 +80,9 @@ const WorkbenchPage: React.FC<{ team: TTeam }> = ({ team }) => {
     [team.id, todos]
   );
 
-  // A new link to this workbench (?tab=, ?todo=, from the todo page for example) moves the open page;
-  // the link it opened with is already applied above.
-  const handledLink = useRef(`${urlTab}|${urlTodo}`);
-  useEffect(() => {
-    const link = `${urlTab}|${urlTodo}`;
-    if (handledLink.current === link) return;
-    handledLink.current = link;
-    if (isTab(urlTab)) setTab(urlTab);
-    if (urlTodo) setTodoFocus((current) => ({ id: urlTodo, nonce: current.nonce + 1 }));
-  }, [urlTab, urlTodo, setTab]);
-
   const openMember = useCallback(
     (slot_id: string) => {
-      setTeamFocus({ slot_id, nonce: Date.now() });
+      setTeamFocus((current) => ({ slot_id, nonce: (current?.nonce ?? 0) + 1 }));
       setTab('team');
     },
     [setTab]
@@ -98,6 +94,19 @@ const WorkbenchPage: React.FC<{ team: TTeam }> = ({ team }) => {
     },
     [setTab]
   );
+
+  // A new link to this workbench (?tab=, ?todo=, ?member=) moves the open page;
+  // the link it opened with is already applied above. Keying on locationKey ensures
+  // a repeated navigation to the same URL still counts as a new link.
+  const handledLink = useRef(`${locationKey}|${urlTab}|${urlTodo}|${urlMember}`);
+  useEffect(() => {
+    const link = `${locationKey}|${urlTab}|${urlTodo}|${urlMember}`;
+    if (handledLink.current === link) return;
+    handledLink.current = link;
+    if (isTab(urlTab)) setTab(urlTab);
+    if (urlTodo) setTodoFocus((current) => ({ id: urlTodo, nonce: current.nonce + 1 }));
+    if (urlMember) openMember(urlMember);
+  }, [locationKey, urlTab, urlTodo, urlMember, setTab, openMember]);
 
   const tabTitle = (key: WorkbenchTab) => {
     const label = t(`team.workbench.tabs.${key}`);
