@@ -7,7 +7,7 @@
 import React, { useCallback, useMemo } from 'react';
 import { Spin } from '@arco-design/web-react';
 import { useTranslation } from 'react-i18next';
-import type { ITeamPolicyViolationEvent, TTeam } from '@/common/types/team/teamTypes';
+import type { ITeamPolicyViolationEvent, ITeamUserQuestion, TTeam } from '@/common/types/team/teamTypes';
 import { useTeamTabs } from '../../hooks/TeamTabsContext';
 import { useTeamActivityControls } from '../../hooks/useTeamActivityControls';
 import { useTeamQuestionContext } from '../../questions/TeamQuestionContext';
@@ -153,6 +153,13 @@ const TeamActivityView: React.FC<Props> = ({ team, projectId, violations, onFocu
     return true;
   }, []);
   const taskIndex = useMemo(() => ({ resolve, highlightTask }), [resolve, highlightTask]);
+  const openQuestion = useCallback(
+    (question: ITeamUserQuestion) => {
+      questionContext?.reopen(question);
+      onFocusMember?.(question.slot_id);
+    },
+    [onFocusMember, questionContext]
+  );
 
   return (
     <ActivityTaskIndexProvider value={taskIndex}>
@@ -180,7 +187,7 @@ const TeamActivityView: React.FC<Props> = ({ team, projectId, violations, onFocu
               isLoadingMore={isLoadingMore}
               onLoadMore={loadMore}
               onFocusMember={onFocusMember}
-              onOpenQuestion={questionContext?.reopen}
+              onOpenQuestion={openQuestion}
               onGrantViolation={onGrantViolation}
             />
           ) : (

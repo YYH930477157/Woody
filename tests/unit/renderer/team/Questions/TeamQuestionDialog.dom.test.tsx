@@ -164,6 +164,95 @@ describe('TeamQuestionDialog', () => {
     expect(await screen.findByText('Which database?')).toBeInTheDocument();
   });
 
+  it('renders inline above the send box without a duplicate overlay and preserves drafts and page across collapse', async () => {
+    h.listQuestions.mockResolvedValue([
+      question({
+        questions: [
+          { question: 'Template?', options: [{ label: '9 sections' }, { label: '7 sections' }] },
+          { question: 'Notes?', options: [] },
+        ],
+      }),
+    ]);
+    renderDialog();
+
+    const panels = await screen.findAllByTestId('team-question-panel');
+    expect(panels).toHaveLength(1);
+    expect(screen.getByTestId('team-pending-question-bar')).toContainElement(panels[0]);
+    expect(screen.getByTestId('team-question-page-indicator')).toHaveTextContent('1 / 2');
+    expect(screen.getByTestId('team-question-item-0')).not.toHaveClass('hidden');
+    expect(screen.getByTestId('team-question-item-1')).toHaveClass('hidden');
+
+    // Picking a single-choice answer in a multi-question set auto-advances to page 2.
+    fireEvent.click(screen.getByText('9 sections'));
+    expect(screen.getByTestId('team-question-page-indicator')).toHaveTextContent('2 / 2');
+    expect(screen.getByTestId('team-question-item-1')).not.toHaveClass('hidden');
+
+    const textarea =
+      screen.getByTestId('team-question-custom-1').querySelector('textarea') ??
+      screen.getByTestId('team-question-custom-1');
+    fireEvent.change(textarea, { target: { value: 'Keep section 8 short' } });
+
+    fireEvent.click(screen.getByTestId('team-question-later'));
+    await waitFor(() => expect(screen.queryByTestId('team-question-panel')).not.toBeInTheDocument());
+
+    fireEvent.click(screen.getByTestId('team-pending-question-open'));
+    expect(await screen.findByTestId('team-question-page-indicator')).toHaveTextContent('2 / 2');
+    const reopenedEl = screen.getByTestId('team-question-custom-1');
+    const reopenedTextarea = reopenedEl.querySelector('textarea') ?? reopenedEl;
+    expect(reopenedTextarea).toHaveValue('Keep section 8 short');
+
+    fireEvent.click(screen.getByTestId('team-question-submit'));
+    await waitFor(() =>
+      expect(h.answerQuestion).toHaveBeenCalledWith({
+        team_id: 't1',
+        question_id: 'q1',
+        answers: [['9 sections'], ['Keep section 8 short']],
+      })
+    );
+  });
+
+  it('supports left/right pagination and step jumps across multiple questions', async () => {
+    h.listQuestions.mockResolvedValue([
+      question({
+        questions: [
+          { question: 'First?', header: 'Step 1', options: [{ label: 'A' }] },
+          { question: 'Second?', header: 'Step 2', options: [{ label: 'B' }] },
+          { question: 'Third?', header: 'Step 3', options: [{ label: 'C' }] },
+        ],
+      }),
+    ]);
+    renderDialog();
+
+    expect(await screen.findByTestId('team-question-page-indicator')).toHaveTextContent('1 / 3');
+    expect(screen.getByTestId('team-question-prev')).toBeDisabled();
+    expect(screen.getByTestId('team-question-next')).not.toBeDisabled();
+
+    fireEvent.click(screen.getByTestId('team-question-next'));
+    expect(screen.getByTestId('team-question-page-indicator')).toHaveTextContent('2 / 3');
+    expect(screen.getByTestId('team-question-item-1')).not.toHaveClass('hidden');
+    expect(screen.getByTestId('team-question-item-0')).toHaveClass('hidden');
+
+    fireEvent.click(screen.getByTestId('team-question-step-2'));
+    expect(screen.getByTestId('team-question-page-indicator')).toHaveTextContent('3 / 3');
+    expect(screen.getByTestId('team-question-next')).toBeDisabled();
+
+    fireEvent.click(screen.getByTestId('team-question-prev'));
+    expect(screen.getByTestId('team-question-page-indicator')).toHaveTextContent('2 / 3');
+  });
+
+  it('falls back to the floating card when the asking member chat is not active', async () => {
+    render(
+      <TeamQuestionProvider team_id='t1' nameOf={nameOf}>
+        <TeamQuestionDialog />
+        <PendingQuestionBar slot_id='lead-1' active={false} />
+      </TeamQuestionProvider>
+    );
+
+    const panels = await screen.findAllByTestId('team-question-panel');
+    expect(panels).toHaveLength(1);
+    expect(screen.getByTestId('team-pending-question-bar')).not.toContainElement(panels[0]);
+  });
+
   it('tells the member the user chose not to answer', async () => {
     renderDialog();
     fireEvent.click(await screen.findByTestId('team-question-dismiss'));

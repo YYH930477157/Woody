@@ -261,7 +261,7 @@ const TeamChatView: React.FC<TeamChatViewProps> = ({
           onFocus: () => switchTab(slot_id),
           pendingPanel: (
             <>
-              <PendingQuestionBar slot_id={slot_id} />
+              <PendingQuestionBar slot_id={slot_id} active={slot_id === activeSlotId} />
               <LeadOnboardingBar team_id={team_id} slot_id={slot_id} />
               <PendingMessagesPanel slot_id={slot_id} />
             </>

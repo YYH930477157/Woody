@@ -349,7 +349,9 @@
     "cancelled": "{{name}} 已收回问题。",
     "answerFailed": "回答没有送达，请重试。",
     "confirmTag": "确认需求 {{keys}}",
-    "confirmHint": "选这一项即确认需求，之后改代码和测试不再问你，最后由你验收。只写文字表示要修改，总管改好后再问一次，第二次怎么回答都算确认。"
+    "confirmHint": "选这一项即确认需求，之后改代码和测试不再问你，最后由你验收。只写文字表示要修改，总管改好后再问一次，第二次怎么回答都算确认。",
+    "prevQuestion": "上一题",
+    "nextQuestion": "下一题"
   },
   "leadTransfer": {
     "settingsAction": "更换团队负责人",

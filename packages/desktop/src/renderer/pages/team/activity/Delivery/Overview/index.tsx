@@ -9,7 +9,7 @@ import { Button, Input, Message, Spin } from '@arco-design/web-react';
 import { useTranslation } from 'react-i18next';
 import { ipcBridge } from '@/common';
 import { useLayoutContext } from '@/renderer/hooks/context/LayoutContext';
-import type { ITeamSlotWork, TTeam } from '@/common/types/team/teamTypes';
+import type { ITeamSlotWork, ITeamUserQuestion, TTeam } from '@/common/types/team/teamTypes';
 import { useTeamTabs } from '../../../hooks/TeamTabsContext';
 import { useTeamQuestionContext } from '../../../questions/TeamQuestionContext';
 import { useTeamActivityFeed } from '../../useTeamActivityFeed';
@@ -125,6 +125,13 @@ const TeamOverview: React.FC<Props> = ({ team, projectId, slotWorkBySlot, rework
     setSelectedKey(key);
     setInspectorOpen(true);
   }, []);
+  const openQuestion = useCallback(
+    (question: ITeamUserQuestion) => {
+      questionContext?.reopen(question);
+      onOpenMember(question.slot_id);
+    },
+    [onOpenMember, questionContext]
+  );
 
   // Every render reads the clock, so anything that just arrived is inside the window; the timer
   // re-renders a quiet overview so the activity bars keep moving.
@@ -162,7 +169,7 @@ const TeamOverview: React.FC<Props> = ({ team, projectId, slotWorkBySlot, rework
             titleOf={titleOf}
             nameOf={nameOf}
             onSelect={selectRequirement}
-            onOpenQuestion={questionContext?.reopen}
+            onOpenQuestion={openQuestion}
           />
           {loading ? (
             <div className='flex justify-center py-24px'>
@@ -214,7 +221,7 @@ const TeamOverview: React.FC<Props> = ({ team, projectId, slotWorkBySlot, rework
             hasVerifier={verifierSlots.size > 0}
             gitScope={gitScope}
             onOpenMember={onOpenMember}
-            onOpenQuestion={questionContext?.reopen}
+            onOpenQuestion={openQuestion}
             onClose={isMobile ? undefined : () => setInspectorOpen(false)}
           />
         </aside>

@@ -4174,6 +4174,8 @@ export type I18nKey =
   | 'team.question.dismiss'
   | 'team.question.later'
   | 'team.question.multipleHint'
+  | 'team.question.nextQuestion'
+  | 'team.question.prevQuestion'
   | 'team.question.submit'
   | 'team.removeAgent.confirmContent'
   | 'team.removeAgent.confirmContentActive'

@@ -349,7 +349,9 @@
     "cancelled": "{{name}} withdrew the question.",
     "answerFailed": "Your answer could not be delivered. Please try again.",
     "confirmTag": "Confirms {{keys}}",
-    "confirmHint": "Picking this option confirms the requirement: the code changes and tests then run without asking you, and you accept the result at the end. Text alone asks for changes; the dispatcher corrects its understanding and asks once more, and any answer to that second round confirms."
+    "confirmHint": "Picking this option confirms the requirement: the code changes and tests then run without asking you, and you accept the result at the end. Text alone asks for changes; the dispatcher corrects its understanding and asks once more, and any answer to that second round confirms.",
+    "prevQuestion": "Previous question",
+    "nextQuestion": "Next question"
   },
   "leadTransfer": {
     "settingsAction": "Change team lead",

@@ -838,7 +838,7 @@ const TeamPageContent: React.FC<TeamPageContentProps> = ({
         <PendingMailProvider team_id={team.id} nameOf={memberNameOf} slotWorkBySlot={teamRun.state.slotWorkBySlot}>
           <TeammateDigestProvider openBoard={assistants.length > 1 ? openBoard : undefined}>
             <TeamQuestionProvider team_id={team.id} nameOf={memberNameOf}>
-              <TeamQuestionDialog />
+              {!isOverviewView && <TeamQuestionDialog />}
               {messageContext}
               <ChatLayout
                 title={team.name}

@@ -280,12 +280,21 @@ describe('TeamOverview', () => {
     expect(detail.getAttribute('data-requirement')).toBe('R2');
     await userEvent.click(within(detail).getByRole('button', { name: 'team.overview.inbox.answer' }));
     expect(mocks.reopen).toHaveBeenCalledWith(confirmQuestion);
+    expect(onOpenMember).toHaveBeenCalledWith('slot-lead');
+
+    const inboxQuestion = screen
+      .getAllByTestId('overview-inbox-entry')
+      .find((entry) => entry.getAttribute('data-kind') === 'question')!;
+    await userEvent.click(within(inboxQuestion).getByRole('button', { name: 'team.overview.inbox.answer' }));
+    expect(mocks.reopen).toHaveBeenCalledTimes(2);
+    expect(onOpenMember).toHaveBeenCalledTimes(2);
+    expect(onOpenMember).toHaveBeenLastCalledWith('slot-lead');
 
     const alarm = screen
       .getAllByTestId('overview-member')
       .find((row) => row.getAttribute('data-slot-id') === 'slot-alarm')!;
     await userEvent.click(within(alarm).getByRole('button', { name: 'team.overview.members.open' }));
-    expect(onOpenMember).toHaveBeenCalledWith('slot-alarm');
+    expect(onOpenMember).toHaveBeenLastCalledWith('slot-alarm');
   });
 
   it('shows the note the user sent back with apart from the confirmation rounds', async () => {

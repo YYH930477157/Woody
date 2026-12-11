@@ -4,21 +4,39 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React from 'react';
+import React, { useEffect } from 'react';
 import { Button } from '@arco-design/web-react';
 import { Help } from '@renderer/components/icons';
 import { useTranslation } from 'react-i18next';
+import { TeamQuestionCard } from './TeamQuestionCard';
 import { useTeamQuestionContext } from './TeamQuestionContext';
 
 /**
- * Above a member's send box while that member waits for the user's answer;
- * reopens the question dialog after "answer later".
+ * Anchored directly above a member's SendBox while that member waits for the user's answer.
+ * Renders the compact paged TeamQuestionCard inline (zero overlap with messages above),
+ * or collapses into a single slim reopen bar when postponed ("answer later").
  */
-const PendingQuestionBar: React.FC<{ slot_id: string }> = ({ slot_id }) => {
+const PendingQuestionBar: React.FC<{ slot_id: string; active?: boolean }> = ({ slot_id, active = true }) => {
   const { t } = useTranslation();
   const context = useTeamQuestionContext();
+  const registerInlineHost = context?.registerInlineHost;
+
+  useEffect(() => {
+    if (!registerInlineHost || !active) return undefined;
+    return registerInlineHost(slot_id);
+  }, [registerInlineHost, slot_id, active]);
+
   const question = context?.questions.find((candidate) => candidate.slot_id === slot_id);
   if (!context || !question) return null;
+
+  const isExpanded = active && !context.isPostponed(question.id);
+  if (isExpanded) {
+    return (
+      <div className='w-full px-8px' data-testid='team-pending-question-bar'>
+        <TeamQuestionCard key={question.id} context={context} question={question} />
+      </div>
+    );
+  }
 
   const first = question.questions[0]?.question ?? '';
   return (
