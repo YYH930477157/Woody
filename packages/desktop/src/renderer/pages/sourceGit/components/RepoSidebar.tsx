@@ -161,7 +161,7 @@ export const RepoSidebar: React.FC<RepoSidebarProps> = ({
           role='button'
           tabIndex={0}
           className={classNames(
-            'group flex items-center gap-6px px-8px py-4px rd-6px text-12px cursor-pointer select-none',
+            'group flex items-center gap-6px px-8px py-6px rd-6px text-13px cursor-pointer select-none',
             selected ? 'bg-aou-2 text-t-primary font-500' : 'text-t-secondary hover:bg-fill-1 hover:text-t-primary'
           )}
           data-testid={`sourcegit-ref-${ref.name}`}
@@ -181,7 +181,7 @@ export const RepoSidebar: React.FC<RepoSidebarProps> = ({
             }
           }}
         >
-          <BranchTwo size='12' className={classNames('shrink-0', ref.current ? 'text-primary' : 'opacity-70')} />
+          <BranchTwo size='14' className={classNames('shrink-0', ref.current ? 'text-primary' : 'opacity-70')} />
           <span
             className={classNames('flex-1 min-w-0 truncate', ref.current && 'font-600 text-t-primary')}
             title={ref.name}
@@ -189,12 +189,12 @@ export const RepoSidebar: React.FC<RepoSidebarProps> = ({
             {displayName}
           </span>
           {ref.current && (
-            <Tag size='small' color='arcoblue' className='!px-4px !h-16px !leading-16px text-10px shrink-0'>
+            <Tag size='small' color='arcoblue' className='!px-5px !h-18px !leading-18px text-11px shrink-0'>
               HEAD
             </Tag>
           )}
           {(ref.ahead > 0 || ref.behind > 0) && (
-            <span className='text-10px text-t-tertiary shrink-0'>
+            <span className='text-11px text-t-tertiary shrink-0'>
               {ref.ahead > 0 ? `↑${ref.ahead}` : ''}
               {ref.behind > 0 ? `↓${ref.behind}` : ''}
             </span>
@@ -204,8 +204,8 @@ export const RepoSidebar: React.FC<RepoSidebarProps> = ({
               <Button
                 size='mini'
                 type='text'
-                className='!w-18px !h-18px !p-0 opacity-0 group-hover:opacity-100'
-                icon={<MoreOne size='12' />}
+                className='!w-20px !h-20px !p-0 opacity-0 group-hover:opacity-100'
+                icon={<MoreOne size='14' />}
                 aria-label={t('sourceGit.sidebar.moreActions')}
               />
             </Dropdown>
@@ -217,12 +217,12 @@ export const RepoSidebar: React.FC<RepoSidebarProps> = ({
 
   return (
     <aside
-      className='w-220px shrink-0 h-full min-h-0 flex flex-col border-r border-solid border-[var(--border-base)] bg-2 overflow-y-auto px-6px py-8px gap-10px'
+      className='w-248px shrink-0 h-full min-h-0 flex flex-col border-r border-solid border-[var(--border-base)] bg-2 overflow-y-auto px-8px py-10px gap-12px'
       data-testid='sourcegit-sidebar'
     >
       {/* Workspace top navigation */}
       <div className='flex flex-col gap-2px'>
-        <div className='px-8px pb-2px text-11px font-600 uppercase tracking-wide text-t-tertiary'>
+        <div className='px-8px pb-2px text-13px font-600 tracking-wide text-t-secondary'>
           {t('sourceGit.sidebar.workspace')}
         </div>
 
@@ -231,10 +231,10 @@ export const RepoSidebar: React.FC<RepoSidebarProps> = ({
           long
           size='small'
           className={classNames(
-            '!justify-start !px-8px !h-28px',
+            '!justify-start !px-8px !h-34px !text-14px',
             activeView === 'commits' && !activeRefFilter ? '!bg-aou-2 !text-t-primary font-500' : '!text-t-secondary'
           )}
-          icon={<GitCommit size='14' />}
+          icon={<GitCommit size='15' />}
           data-testid='sourcegit-nav-commits'
           onClick={() => {
             onSelectRefFilter(undefined);
@@ -249,10 +249,10 @@ export const RepoSidebar: React.FC<RepoSidebarProps> = ({
           long
           size='small'
           className={classNames(
-            '!justify-start !px-8px !h-28px',
+            '!justify-start !px-8px !h-34px !text-14px',
             activeView === 'changes' ? '!bg-aou-2 !text-t-primary font-500' : '!text-t-secondary'
           )}
-          icon={<FileDiff size='14' />}
+          icon={<FileDiff size='15' />}
           data-testid='sourcegit-nav-changes'
           onClick={() => onSelectView('changes')}
         >
@@ -269,15 +269,15 @@ export const RepoSidebar: React.FC<RepoSidebarProps> = ({
           long
           size='small'
           className={classNames(
-            '!justify-start !px-8px !h-28px',
+            '!justify-start !px-8px !h-34px !text-14px',
             activeView === 'stashes' ? '!bg-aou-2 !text-t-primary font-500' : '!text-t-secondary'
           )}
-          icon={<Archive size='14' />}
+          icon={<Archive size='15' />}
           data-testid='sourcegit-nav-stashes'
           onClick={() => onSelectView('stashes')}
         >
           <span className='flex-1 text-left truncate'>{t('sourceGit.sidebar.stashesAndHistory')}</span>
-          {stashCount > 0 && <span className='text-11px text-t-tertiary'>{stashCount}</span>}
+          {stashCount > 0 && <span className='text-12px text-t-tertiary'>{stashCount}</span>}
         </Button>
       </div>
 
@@ -286,9 +286,9 @@ export const RepoSidebar: React.FC<RepoSidebarProps> = ({
         <Button
           type='text'
           long
-          size='mini'
-          className='!justify-start !px-6px !text-11px font-600 uppercase !text-t-tertiary'
-          icon={openSections.local ? <Down size='12' /> : <Right size='12' />}
+          size='small'
+          className='!justify-start !px-8px !h-32px !text-13px !font-600 !text-t-secondary'
+          icon={openSections.local ? <Down size='14' /> : <Right size='14' />}
           onClick={() => toggleSection('local')}
         >
           {t('sourceGit.sidebar.localBranches')} ({localBranches.length})
@@ -303,13 +303,13 @@ export const RepoSidebar: React.FC<RepoSidebarProps> = ({
                   <Button
                     type='text'
                     long
-                    size='mini'
-                    className='!justify-start !px-8px !text-12px !text-t-secondary'
-                    icon={expanded ? <FolderOpen size='12' /> : <FolderClose size='12' />}
+                    size='small'
+                    className='!justify-start !px-8px !h-30px !text-13px !text-t-secondary'
+                    icon={expanded ? <FolderOpen size='14' /> : <FolderClose size='14' />}
                     onClick={() => toggleFolder(`local:${group.prefix}`)}
                   >
                     <span className='truncate'>{group.prefix}</span>
-                    <span className='ms-auto text-10px text-t-tertiary'>{group.branches.length}</span>
+                    <span className='ms-auto text-11px text-t-tertiary'>{group.branches.length}</span>
                   </Button>
                   {expanded && (
                     <div className='ps-12px flex flex-col gap-1px'>
@@ -330,9 +330,9 @@ export const RepoSidebar: React.FC<RepoSidebarProps> = ({
         <Button
           type='text'
           long
-          size='mini'
-          className='!justify-start !px-6px !text-11px font-600 uppercase !text-t-tertiary'
-          icon={openSections.remotes ? <Down size='12' /> : <Right size='12' />}
+          size='small'
+          className='!justify-start !px-8px !h-32px !text-13px !font-600 !text-t-secondary'
+          icon={openSections.remotes ? <Down size='14' /> : <Right size='14' />}
           onClick={() => toggleSection('remotes')}
         >
           {t('sourceGit.sidebar.remotes')} ({remoteBranches.length})
@@ -346,13 +346,13 @@ export const RepoSidebar: React.FC<RepoSidebarProps> = ({
                   <Button
                     type='text'
                     long
-                    size='mini'
-                    className='!justify-start !px-8px !text-12px !text-t-secondary'
-                    icon={<LinkCloud size='12' />}
+                    size='small'
+                    className='!justify-start !px-8px !h-30px !text-13px !text-t-secondary'
+                    icon={<LinkCloud size='14' />}
                     onClick={() => toggleFolder(`remote:${group.prefix}`)}
                   >
                     <span className='truncate'>{group.prefix}</span>
-                    <span className='ms-auto text-10px text-t-tertiary'>{group.branches.length}</span>
+                    <span className='ms-auto text-11px text-t-tertiary'>{group.branches.length}</span>
                   </Button>
                   {expanded && (
                     <div className='ps-12px flex flex-col gap-1px'>
@@ -371,9 +371,9 @@ export const RepoSidebar: React.FC<RepoSidebarProps> = ({
         <Button
           type='text'
           long
-          size='mini'
-          className='!justify-start !px-6px !text-11px font-600 uppercase !text-t-tertiary'
-          icon={openSections.tags ? <Down size='12' /> : <Right size='12' />}
+          size='small'
+          className='!justify-start !px-8px !h-32px !text-13px !font-600 !text-t-secondary'
+          icon={openSections.tags ? <Down size='14' /> : <Right size='14' />}
           onClick={() => toggleSection('tags')}
         >
           {t('sourceGit.sidebar.tags')} ({tags.length})
@@ -406,7 +406,7 @@ export const RepoSidebar: React.FC<RepoSidebarProps> = ({
                     role='button'
                     tabIndex={0}
                     className={classNames(
-                      'flex items-center gap-6px px-8px py-4px rd-6px text-12px cursor-pointer select-none',
+                      'flex items-center gap-6px px-8px py-6px rd-6px text-13px cursor-pointer select-none',
                       selected ? 'bg-aou-2 text-t-primary font-500' : 'text-t-secondary hover:bg-fill-1'
                     )}
                     onClick={() => {
@@ -420,7 +420,7 @@ export const RepoSidebar: React.FC<RepoSidebarProps> = ({
                       }
                     }}
                   >
-                    <TagIcon size='12' className='shrink-0 text-warning' />
+                    <TagIcon size='14' className='shrink-0 text-warning' />
                     <span className='flex-1 min-w-0 truncate' title={tag.name}>
                       {tag.name}
                     </span>
@@ -438,9 +438,9 @@ export const RepoSidebar: React.FC<RepoSidebarProps> = ({
           <Button
             type='text'
             long
-            size='mini'
-            className='!justify-start !px-6px !text-11px font-600 uppercase !text-t-tertiary'
-            icon={openSections.worktrees ? <Down size='12' /> : <Right size='12' />}
+            size='small'
+            className='!justify-start !px-8px !h-32px !text-13px !font-600 !text-t-secondary'
+            icon={openSections.worktrees ? <Down size='14' /> : <Right size='14' />}
             onClick={() => toggleSection('worktrees')}
           >
             {t('sourceGit.sidebar.worktrees')} ({worktrees.length})
@@ -449,11 +449,11 @@ export const RepoSidebar: React.FC<RepoSidebarProps> = ({
             <div className='flex flex-col gap-2px px-6px'>
               {worktrees.map((wt) => (
                 <Tooltip key={wt.path} content={wt.path} mini position='right'>
-                  <div className='flex items-center gap-6px px-4px py-3px text-12px text-t-secondary'>
-                    <TreeList size='12' className='shrink-0 opacity-70' />
+                  <div className='flex items-center gap-6px px-6px py-5px text-13px text-t-secondary'>
+                    <TreeList size='14' className='shrink-0 opacity-70' />
                     <span className='flex-1 min-w-0 truncate'>{wt.branch || wt.head?.slice(0, 7) || wt.path}</span>
                     {wt.main && (
-                      <Tag size='small' className='!px-4px !h-16px !leading-16px text-10px'>
+                      <Tag size='small' className='!px-5px !h-18px !leading-18px text-11px'>
                         main
                       </Tag>
                     )}

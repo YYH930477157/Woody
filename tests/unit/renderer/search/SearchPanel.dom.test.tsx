@@ -182,4 +182,42 @@ describe('SearchPanel', () => {
     type('a');
     expect(screen.getByText('conversation.explorer.search.limitReached')).toBeTruthy();
   });
+
+  it('supports right-clicking a search result directly to open Git Blame without revealing or clearing search', () => {
+    const onRevealHit = vi.fn();
+    const onGitInspect = vi.fn();
+    const originalElectronApi = (window as unknown as { electronAPI?: unknown }).electronAPI;
+    (window as unknown as { electronAPI?: unknown }).electronAPI = {};
+    try {
+      setView({ hits: [hit('Button.tsx')], status: 'done' });
+      render(
+        <SearchPanel
+          roots={[{ pe_id: 'pe1', relative_path: '' }]}
+          peNames={{}}
+          onRevealHit={onRevealHit}
+          getGitMenuCaps={() => ({ fileLog: true, fileBlame: true, fileDiff: false, folderLog: false })}
+          onGitInspect={onGitInspect}
+        >
+          <div data-testid='tree'>TREE</div>
+        </SearchPanel>
+      );
+      type('btn');
+
+      const row = screen.getByText('Button.tsx').closest('[role="button"]') as Element;
+      fireEvent.contextMenu(row);
+
+      const blameItem = screen.getByText('sourceGit.explorerMenu.fileBlame');
+      fireEvent.click(blameItem);
+
+      expect(onGitInspect).toHaveBeenCalledWith('fileBlame', 'pe1', 'src/Button.tsx');
+      expect(onRevealHit).not.toHaveBeenCalled();
+      expect(screen.getByRole('textbox')).toHaveProperty('value', 'btn');
+    } finally {
+      if (originalElectronApi === undefined) {
+        delete (window as unknown as { electronAPI?: unknown }).electronAPI;
+      } else {
+        (window as unknown as { electronAPI?: unknown }).electronAPI = originalElectronApi;
+      }
+    }
+  });
 });

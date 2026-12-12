@@ -224,7 +224,9 @@ describe('SourceGitWorkbench integration', () => {
   it('switches across Commits, Working Copy, Stashes/Local History, and consumes Explorer Blame navigation', async () => {
     render(<SourceGitWorkbench projectId='proj-1' repoPaths={{ 'pe-1': 'e:/repo' }} />);
 
-    expect(await screen.findByText('feat: port SourceGit workbench')).toBeInTheDocument();
+    expect(await screen.findByTestId(`sourcegit-commit-row-${HEAD_SHA.slice(0, 7)}`)).toHaveTextContent(
+      'feat: port SourceGit workbench'
+    );
     expect(screen.getByTestId('sourcegit-working-copy-row')).toBeInTheDocument();
 
     // Switch to Local Changes via sidebar

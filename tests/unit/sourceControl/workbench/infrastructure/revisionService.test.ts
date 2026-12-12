@@ -42,6 +42,34 @@ describe('file revisions and preview comparisons', () => {
     ).toEqual([first]);
   });
 
+  it('filters file history commits by added or removed file content with optional case sensitivity', async () => {
+    const first = await commit('alpha_token = 1;\n', 'add alpha');
+    const second = await commit('alpha_token = 1;\nBetaToken = 2;\n', 'add beta');
+    const third = await commit('alpha_token = 1;\nBetaToken = 2;\ngamma = 3;\n', 'add gamma');
+
+    const insensitive = await service().fileHistory(scope, {
+      path: 'unicode 文件.txt',
+      contentText: 'betatoken',
+      caseSensitive: false,
+    });
+    expect(insensitive.commits.map((row) => row.hash)).toEqual([second]);
+
+    const sensitiveMiss = await service().fileHistory(scope, {
+      path: 'unicode 文件.txt',
+      contentText: 'betatoken',
+      caseSensitive: true,
+    });
+    expect(sensitiveMiss.commits).toEqual([]);
+
+    const sensitiveHit = await service().fileHistory(scope, {
+      path: 'unicode 文件.txt',
+      contentText: 'BetaToken',
+      caseSensitive: true,
+    });
+    expect(sensitiveHit.commits.map((row) => row.hash)).toEqual([second]);
+    expect(first).not.toBe(third);
+  });
+
   it('reads a historical UTF-8 file and reports missing files without fabricating content', async () => {
     const hash = await commit('历史内容\n', 'history');
     expect(await service().readRevision(scope, { kind: 'revision', revision: hash }, 'unicode 文件.txt')).toMatchObject(
@@ -52,12 +80,12 @@ describe('file revisions and preview comparisons', () => {
     });
   });
 
-  it('parses blame lines and marks worktree changes uncommitted', async () => {
+  it('parses blame lines with commit summary and marks worktree changes uncommitted', async () => {
     const hash = await commit('committed\nsecond\n', 'base');
     await writeFile(path.join(root, 'unicode 文件.txt'), 'committed\nworking\n');
     const lines = await service().blame(scope, 'unicode 文件.txt');
     expect(lines).toEqual([
-      expect.objectContaining({ line: 1, hash, committed: true, content: 'committed' }),
+      expect.objectContaining({ line: 1, hash, committed: true, summary: 'base', content: 'committed' }),
       expect.objectContaining({ committed: false, content: 'working' }),
     ]);
   });

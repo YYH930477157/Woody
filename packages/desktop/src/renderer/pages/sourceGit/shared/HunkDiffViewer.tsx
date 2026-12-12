@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Button, Empty, Radio, Spin, Tooltip } from '@arco-design/web-react';
 import { Minus, Plus, Undo } from '@renderer/components/icons';
 import classNames from 'classnames';
@@ -15,7 +15,9 @@ import {
   parseUnifiedDiff,
   type DiffHunk,
   type DiffLine,
+  type SplitDiffRow,
 } from '@/common/git/hunkPatch';
+import { findTextMatches, renderHighlightedText, type TextMatchRange } from './textSearch';
 import styles from './HunkDiffViewer.module.css';
 
 export type HunkActionMode = 'stage' | 'unstage' | 'discard';
@@ -33,6 +35,14 @@ export type HunkDiffViewerProps = {
   busy?: boolean;
   /** Optional extra controls rendered in the diff header (e.g., File Log / Blame jump buttons). */
   headerExtra?: React.ReactNode;
+  /** Optional literal content search query to highlight inside diff lines. */
+  searchQuery?: string;
+  /** Whether `searchQuery` matches case-sensitively. */
+  searchCaseSensitive?: boolean;
+  /** Active match index (0-based) to emphasize and scroll into view. */
+  activeMatchIndex?: number;
+  /** Notifies parent of the total number of matches in the currently displayed diff. */
+  onSearchMatchCountChange?: (count: number) => void;
   onApplyHunk?: (hunkPatch: string, mode: HunkActionMode) => Promise<void> | void;
 };
 
@@ -56,13 +66,83 @@ export const HunkDiffViewer: React.FC<HunkDiffViewerProps> = ({
   hunkMode = 'readonly',
   busy = false,
   headerExtra,
+  searchQuery = '',
+  searchCaseSensitive = false,
+  activeMatchIndex = 0,
+  onSearchMatchCountChange,
   onApplyHunk,
 }) => {
   const { t } = useTranslation();
   const [layout, setLayout] = useState<'unified' | 'split'>('unified');
+  const activeMatchElRef = useRef<HTMLElement | null>(null);
 
   const parsed = useMemo(() => parseUnifiedDiff(patch ?? ''), [patch]);
   const effectivePath = filePath || parsed.newPath || parsed.oldPath || '';
+
+  const splitRowsByHunk = useMemo(
+    () => (layout === 'split' ? parsed.hunks.map((hunk) => buildSplitDiffRows(hunk)) : []),
+    [layout, parsed.hunks]
+  );
+
+  const searchIndex = useMemo(() => {
+    const query = searchQuery;
+    const unified = new Map<string, { matches: TextMatchRange[]; offset: number }>();
+    const split = new Map<string, { matches: TextMatchRange[]; offset: number }>();
+    let total = 0;
+
+    if (!query || binary || parsed.isBinary) {
+      return { unified, split, total: 0 };
+    }
+
+    if (layout === 'unified') {
+      parsed.hunks.forEach((hunk, hunkIdx) => {
+        hunk.lines.forEach((line, lineIdx) => {
+          const matches = findTextMatches(line.content, query, searchCaseSensitive);
+          if (matches.length > 0) {
+            unified.set(`${hunkIdx}:${lineIdx}`, { matches, offset: total });
+            total += matches.length;
+          }
+        });
+      });
+    } else {
+      splitRowsByHunk.forEach((rows: SplitDiffRow[], hunkIdx) => {
+        rows.forEach((row, rowIdx) => {
+          if (row.left) {
+            const leftMatches = findTextMatches(row.left.content, query, searchCaseSensitive);
+            if (leftMatches.length > 0) {
+              split.set(`${hunkIdx}:${rowIdx}:L`, { matches: leftMatches, offset: total });
+              total += leftMatches.length;
+            }
+          }
+          if (row.right) {
+            const rightMatches = findTextMatches(row.right.content, query, searchCaseSensitive);
+            if (rightMatches.length > 0) {
+              split.set(`${hunkIdx}:${rowIdx}:R`, { matches: rightMatches, offset: total });
+              total += rightMatches.length;
+            }
+          }
+        });
+      });
+    }
+
+    return { unified, split, total };
+  }, [layout, parsed.hunks, parsed.isBinary, binary, splitRowsByHunk, searchQuery, searchCaseSensitive]);
+
+  useEffect(() => {
+    onSearchMatchCountChange?.(searchIndex.total);
+  }, [searchIndex.total, onSearchMatchCountChange]);
+
+  useEffect(() => {
+    if (!searchQuery || searchIndex.total === 0) return;
+    activeMatchElRef.current?.scrollIntoView?.({ block: 'center', inline: 'nearest', behavior: 'smooth' });
+  }, [searchQuery, searchIndex.total, activeMatchIndex, layout, patch]);
+
+  const setActiveMatchEl = (el: HTMLElement | null) => {
+    if (el) activeMatchElRef.current = el;
+  };
+  const highlightClasses = { match: styles.searchMatch, active: styles.searchMatchActive };
+  const clampedActiveIndex =
+    searchIndex.total > 0 ? ((activeMatchIndex % searchIndex.total) + searchIndex.total) % searchIndex.total : -1;
 
   const triggerHunk = (hunk: DiffHunk, mode: HunkActionMode) => {
     if (!onApplyHunk || !effectivePath) return;
@@ -122,7 +202,7 @@ export const HunkDiffViewer: React.FC<HunkDiffViewerProps> = ({
         </div>
       ) : (
         <div className={styles.body}>
-          {parsed.hunks.map((hunk) => (
+          {parsed.hunks.map((hunk, hunkIdx) => (
             <section key={`${hunk.index}-${hunk.header}`} className={styles.hunk} data-testid='sourcegit-diff-hunk'>
               <div className={styles.hunkHeader}>
                 <span className={styles.hunkRange} title={hunk.header}>
@@ -180,52 +260,100 @@ export const HunkDiffViewer: React.FC<HunkDiffViewerProps> = ({
 
               {layout === 'unified' ? (
                 <div>
-                  {hunk.lines.map((line, idx) => (
-                    <div key={idx} className={classNames(styles.unifiedRow, lineClass(line.kind))}>
-                      <span className={styles.lineNum}>{line.oldLine ?? ''}</span>
-                      <span className={styles.lineNum}>{line.newLine ?? ''}</span>
-                      <span className={styles.prefix}>
-                        {line.kind === 'add' ? '+' : line.kind === 'delete' ? '-' : line.kind === 'meta' ? '\\' : ' '}
-                      </span>
-                      <span className={styles.code}>{line.content}</span>
-                    </div>
-                  ))}
+                  {hunk.lines.map((line, idx) => {
+                    const hit = searchIndex.unified.get(`${hunkIdx}:${idx}`);
+                    return (
+                      <div key={idx} className={classNames(styles.unifiedRow, lineClass(line.kind))}>
+                        <span className={styles.lineNum}>{line.oldLine ?? ''}</span>
+                        <span className={styles.lineNum}>{line.newLine ?? ''}</span>
+                        <span className={styles.prefix}>
+                          {line.kind === 'add' ? '+' : line.kind === 'delete' ? '-' : line.kind === 'meta' ? '\\' : ' '}
+                        </span>
+                        <span className={styles.code}>
+                          {hit
+                            ? renderHighlightedText(
+                                line.content,
+                                hit.matches,
+                                hit.offset,
+                                clampedActiveIndex,
+                                highlightClasses,
+                                setActiveMatchEl
+                              )
+                            : line.content}
+                        </span>
+                      </div>
+                    );
+                  })}
                 </div>
               ) : (
                 <div>
-                  {buildSplitDiffRows(hunk).map((row, idx) => (
-                    <div key={idx} className={styles.splitRow}>
-                      <span
-                        className={classNames(styles.lineNum, lineClass(row.left?.kind), !row.left && styles.emptySlot)}
-                      >
-                        {row.left?.oldLine ?? ''}
-                      </span>
-                      <span
-                        className={classNames(
-                          styles.code,
-                          styles.splitLeftCell,
-                          lineClass(row.left?.kind),
-                          !row.left && styles.emptySlot
-                        )}
-                      >
-                        {row.left?.content ?? ''}
-                      </span>
-                      <span
-                        className={classNames(
-                          styles.lineNum,
-                          lineClass(row.right?.kind),
-                          !row.right && styles.emptySlot
-                        )}
-                      >
-                        {row.right?.newLine ?? ''}
-                      </span>
-                      <span
-                        className={classNames(styles.code, lineClass(row.right?.kind), !row.right && styles.emptySlot)}
-                      >
-                        {row.right?.content ?? ''}
-                      </span>
-                    </div>
-                  ))}
+                  {(splitRowsByHunk[hunkIdx] ?? []).map((row, idx) => {
+                    const leftHit = searchIndex.split.get(`${hunkIdx}:${idx}:L`);
+                    const rightHit = searchIndex.split.get(`${hunkIdx}:${idx}:R`);
+                    return (
+                      <div key={idx} className={styles.splitRow}>
+                        <span
+                          className={classNames(
+                            styles.lineNum,
+                            lineClass(row.left?.kind),
+                            !row.left && styles.emptySlot
+                          )}
+                        >
+                          {row.left?.oldLine ?? ''}
+                        </span>
+                        <span
+                          className={classNames(
+                            styles.code,
+                            styles.splitLeftCell,
+                            lineClass(row.left?.kind),
+                            !row.left && styles.emptySlot
+                          )}
+                        >
+                          {row.left
+                            ? leftHit
+                              ? renderHighlightedText(
+                                  row.left.content,
+                                  leftHit.matches,
+                                  leftHit.offset,
+                                  clampedActiveIndex,
+                                  highlightClasses,
+                                  setActiveMatchEl
+                                )
+                              : row.left.content
+                            : ''}
+                        </span>
+                        <span
+                          className={classNames(
+                            styles.lineNum,
+                            lineClass(row.right?.kind),
+                            !row.right && styles.emptySlot
+                          )}
+                        >
+                          {row.right?.newLine ?? ''}
+                        </span>
+                        <span
+                          className={classNames(
+                            styles.code,
+                            lineClass(row.right?.kind),
+                            !row.right && styles.emptySlot
+                          )}
+                        >
+                          {row.right
+                            ? rightHit
+                              ? renderHighlightedText(
+                                  row.right.content,
+                                  rightHit.matches,
+                                  rightHit.offset,
+                                  clampedActiveIndex,
+                                  highlightClasses,
+                                  setActiveMatchEl
+                                )
+                              : row.right.content
+                            : ''}
+                        </span>
+                      </div>
+                    );
+                  })}
                 </div>
               )}
             </section>

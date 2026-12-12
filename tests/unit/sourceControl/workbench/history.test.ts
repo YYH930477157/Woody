@@ -110,6 +110,11 @@ describe('Git workbench history', () => {
     expect(await reader.details(scope, hash)).toMatchObject({
       body: 'subject\n\nbody\n',
       files: [{ path: '普通 文件.txt', status: 'A' }],
+      commit: expect.objectContaining({
+        hash,
+        subject: 'subject',
+        authorName: 'Woody Test',
+      }),
     });
     expect(git('rev-parse', 'HEAD')).toBe(hash);
   });

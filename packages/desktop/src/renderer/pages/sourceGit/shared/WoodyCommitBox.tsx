@@ -29,6 +29,7 @@ export type WoodyCommitBoxProps = {
   branch: string | null;
   head: string | null;
   stagedPaths: string[];
+  checkedUnstagedPaths?: string[];
   allChangedPaths: string[];
   conversationId?: string | null;
   busy: boolean;
@@ -67,6 +68,7 @@ export const WoodyCommitBox: React.FC<WoodyCommitBoxProps> = ({
   branch,
   head,
   stagedPaths,
+  checkedUnstagedPaths = [],
   allChangedPaths,
   conversationId,
   busy,
@@ -102,7 +104,14 @@ export const WoodyCommitBox: React.FC<WoodyCommitBoxProps> = ({
   const activeReqRef = useRef<string | undefined>(undefined);
 
   const scopeKey = `${scope.projectId}:${scope.peId}:${scope.relativePath}`;
-  const targetPaths = stagedPaths.length > 0 ? stagedPaths : allChangedPaths;
+  const targetPaths =
+    stagedPaths.length > 0 ? stagedPaths : checkedUnstagedPaths.length > 0 ? checkedUnstagedPaths : allChangedPaths;
+  const targetScopeLabel =
+    stagedPaths.length > 0
+      ? t('sourceGit.commitBox.targetStaged', { count: stagedPaths.length })
+      : checkedUnstagedPaths.length > 0
+        ? t('sourceGit.commitBox.targetChecked', { count: checkedUnstagedPaths.length })
+        : t('sourceGit.commitBox.targetAllChanged', { count: allChangedPaths.length });
 
   // When enabling Amend in standard mode with an empty box, pre-populate HEAD commit message.
   const handleToggleAmend = async (checked: boolean) => {
@@ -372,7 +381,10 @@ export const WoodyCommitBox: React.FC<WoodyCommitBoxProps> = ({
           </div>
         </>
       ) : (
-        <div className='flex flex-col gap-6px max-h-300px overflow-y-auto'>
+        <div className='flex flex-col gap-6px max-h-380px overflow-y-auto'>
+          <div className='text-11px text-t-tertiary' data-testid='sourcegit-woody-target-scope'>
+            {targetScopeLabel}
+          </div>
           <div className='flex flex-wrap items-center gap-10px'>
             {(['clang-tidy', 'pc-lint'] as const).map((tool) => (
               <Checkbox
@@ -416,17 +428,37 @@ export const WoodyCommitBox: React.FC<WoodyCommitBoxProps> = ({
 
           {checkConfigError && <Alert type='error' content={checkConfigError} className='text-11px' />}
 
-          <div className='grid grid-cols-1 gap-4px'>
-            {FIELD_KEYS.map((key) => (
-              <Input
-                key={key}
-                size='mini'
-                disabled={wfBusy}
-                addBefore={t(`conversation.explorer.scm.commit.message.${key}`)}
-                value={fields[key]}
-                onChange={(value) => setFields((prev) => ({ ...prev, [key]: value }))}
-              />
-            ))}
+          <div className='flex flex-col gap-6px'>
+            {FIELD_KEYS.map((key) => {
+              const isMultiline = key === 'solution' || key === 'tests';
+              const label = t(`conversation.explorer.scm.commit.message.${key}`);
+              if (isMultiline) {
+                return (
+                  <div key={key} className='flex flex-col gap-2px'>
+                    <span className='text-11px font-500 text-t-secondary'>{label}</span>
+                    <Input.TextArea
+                      className='text-12px'
+                      autoSize={{ minRows: 2, maxRows: 5 }}
+                      disabled={wfBusy}
+                      value={fields[key]}
+                      data-testid={`sourcegit-woody-field-${key}`}
+                      onChange={(value) => setFields((prev) => ({ ...prev, [key]: value }))}
+                    />
+                  </div>
+                );
+              }
+              return (
+                <Input
+                  key={key}
+                  size='mini'
+                  disabled={wfBusy}
+                  addBefore={label}
+                  value={fields[key]}
+                  data-testid={`sourcegit-woody-field-${key}`}
+                  onChange={(value) => setFields((prev) => ({ ...prev, [key]: value }))}
+                />
+              );
+            })}
           </div>
 
           {(wfBusy || wfMessage) && (

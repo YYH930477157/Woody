@@ -34,21 +34,63 @@ const CHECK_WORDS = /编译|构建|扫描|build|compil|scan|lint|clang-tidy|pc-?
 const PASS_WORDS = /通过|成功|正常|无(报错|错误|告警|警告)|0 ?(error|warning)|pass|succe|clean|\bok\b/i;
 const REAL_TEST_WORDS = /测试|test|烧录|表计|台体|串口|调试|gdb|抄读|下发/i;
 
-/** Drop "it builds / the scan is clean" notes from AI test steps: the workflow runs those checks itself. */
-export const dropCheckOnlyNotes = (tests: string): string =>
-  (tests.match(/[^，,；;。]+[，,；;。]?/g) ?? [])
+const dropCheckOnlyNotesLine = (line: string): string =>
+  (line.match(/[^，,；;。]+[，,；;。]?/g) ?? [])
     .filter((clause) => !(CHECK_WORDS.test(clause) && PASS_WORDS.test(clause) && !REAL_TEST_WORDS.test(clause)))
     .join('')
     .trim()
     .replace(/[，,；;]$/, '');
 
-/** Keep a drafted field on one line, as the template has one line per field. */
+/** Drop "it builds / the scan is clean" notes from AI test steps while preserving multi-point paragraphs. */
+export const dropCheckOnlyNotes = (tests: string): string => {
+  const cleanedLines = tests
+    .replace(/\r\n?/g, '\n')
+    .split('\n')
+    .map((line) => dropCheckOnlyNotesLine(line.trim().replace(/^([-*•]|\d+[.、)](?!\d))\s*/, '')))
+    .filter(Boolean);
+  if (cleanedLines.length <= 1) return cleanedLines[0] ?? '';
+  return cleanedLines.map((line, index) => `${index + 1}. ${line}`).join('\n');
+};
+
+/** Keep single-line fields (reason, scope, impact) compact on one line. */
 const oneLine = (value: string): string =>
   value
     .split(/\n+/)
-    .map((line) => line.trim().replace(/^([-*•]|\d+[.、)])\s*/, ''))
+    .map((line) => line.trim().replace(/^([-*•]|\d+[.、)](?!\d))\s*/, ''))
     .filter(Boolean)
     .join('；');
+
+/**
+ * Normalize multi-point fields (solution, tests) so multiple points are separated into
+ * distinct numbered lines instead of collapsing into one long paragraph.
+ */
+const formatMultiPoint = (value: string): string => {
+  const points = value
+    .replace(/\r\n?/g, '\n')
+    .split('\n')
+    .flatMap((line) => {
+      const trimmed = line.trim();
+      if (!trimmed) return [];
+      if (/^1[.、)](?!\d)/.test(trimmed)) {
+        const inlineParts = trimmed
+          .split(/(?:^|\s+|[；;])(?=\d+[.、)](?!\d))/)
+          .filter((part) => part.trim().length > 0);
+        if (inlineParts.length > 1) return inlineParts;
+      }
+      return [trimmed];
+    })
+    .map((line) =>
+      line
+        .trim()
+        .replace(/^([-*•]|\d+[.、)](?!\d))\s*/, '')
+        .replace(/[；;]+$/, '')
+        .trim()
+    )
+    .filter(Boolean);
+
+  if (points.length <= 1) return points[0] ?? '';
+  return points.map((point, index) => `${index + 1}. ${point}`).join('\n');
+};
 
 /**
  * Accept only a draft with every required field, never fabricated defaults.
@@ -68,14 +110,18 @@ export const parseCommitDraft = (answer: string): CommitMessageFields => {
   if (!value || typeof value !== 'object') throw new WorkflowBlockedError('agentFailed');
   const record = value as Record<string, unknown>;
   const draft = { tests: '' } as CommitMessageFields;
-  for (const field of ['reason', 'scope', 'solution', 'impact'] as const) {
+  for (const field of ['reason', 'scope', 'impact'] as const) {
     const item = record[field];
     if (typeof item !== 'string' || !oneLine(item)) throw new WorkflowBlockedError('agentFailed');
     draft[field] = oneLine(item);
   }
+  const solution = record.solution;
+  if (typeof solution !== 'string' || !formatMultiPoint(solution)) throw new WorkflowBlockedError('agentFailed');
+  draft.solution = formatMultiPoint(solution);
+
   const tests = record.tests ?? '';
   if (typeof tests !== 'string') throw new WorkflowBlockedError('agentFailed');
-  draft.tests = oneLine(tests);
+  draft.tests = formatMultiPoint(tests);
   const normalized = normalizeCommitMessageFields(draft);
   return { ...normalized, tests: dropCheckOnlyNotes(normalized.tests) };
 };
@@ -256,14 +302,14 @@ export const createWorkflowAgentService = (dependencies: Partial<AgentDependenci
             `Repository: ${repoPath}`,
             `Selected files: ${JSON.stringify(selectedPaths)}`,
             'Do not modify any files, run builds, stage, commit, push, or change branches.',
-            'Follow this exact five-line commit template. The JSON values are the text after each colon; do not include the outer labels in the values.',
+            'Follow this exact five-section commit template. The JSON values are the text after each colon; do not include the outer labels in the values.',
             COMMIT_MESSAGE_TEMPLATE,
-            'Keep every field brief and precise: one line, no lists, no file names or paths, no implementation detail, and nothing repeated from another field.',
-            'For 修改原因, use exactly 【BUG[x]】, 【REQ[x]】, or 【OPT】 followed by one short sentence. Use x when no PMS number exists.',
+            'Keep every field extremely brief and precise: no file names or paths, no low-level implementation details, no verbose prose, and nothing repeated across fields.',
+            'For 修改原因, one short line: exactly 【BUG[x]】, 【REQ[x]】, or 【OPT】 followed by one concise sentence (about 15-30 chars). Use x when no PMS number exists.',
             'For 修改范围, return only the one module where the main change is, as a single tag with nothing after it, even when the files touch several modules: 【计量】, not 【计量】【显示】 or 计量、显示. Use a listed module; if none applies, a short custom name beginning with $, such as 【$技能标签】.',
-            'For 修改方案, one sentence of at most about 30 characters stating what was changed, such as 修正状态字更新条件. No steps, code details or reasons.',
-            'For 影响评估, use exactly one of 【EEPROM】, 【DATAFLASH】, 【LEGAL】, 【兼容性】, 【效率】, 【其他】, or 【无影响】. For no impact, return only 【无影响】. Otherwise follow the tag with at most a short phrase naming what is affected, such as 【EEPROM】费率参数存储地址变更. No risk analysis or speculation.',
-            'For 测试步骤, write only functional self-tests seen in this conversation that exercise the changed behavior, such as a test on a meter, over the serial port, in the debugger, or a test case, in one short sentence with the result. Never mention compiling, building, static scans, lint or type checks: the commit workflow runs those itself. If there is no such test, return an empty string so the user can fill it in; never claim tests you have not observed.',
+            'For 修改方案, state concisely what was changed without code details or reasons. For a single change, write one short sentence of at most about 30 characters (such as 修正状态字更新条件). When there are multiple distinct points, separate each point onto its own numbered line with \\n (e.g. "1. 修正状态字更新条件\\n2. 补充越界保护"), at most 3-4 short points, never one long paragraph.',
+            'For 影响评估, use exactly one of 【EEPROM】, 【DATAFLASH】, 【LEGAL】, 【兼容性】, 【效率】, 【其他】, or 【无影响】. For no impact, return only 【无影响】. If EEPROM (EE) or DataFlash storage structure/layout (address, struct size, field order, NVM mapping) is affected, use 【EEPROM】 or 【DATAFLASH】 followed by a brief note of the storage structure change (e.g. 【EEPROM】费率参数结构体新增字段，升级需初始化 or 【DATAFLASH】曲线存储块布局调整). For other impacts, follow the tag with one brief phrase. No risk analysis or speculation.',
+            'For 测试步骤, write only functional self-tests seen in this conversation that exercise the changed behavior (such as on a meter, test bench, serial port, debugger, or unit/integration test case) with brief results. For a single test, write one short sentence; when there are multiple test points, separate each point onto its own numbered line with \\n (e.g. "1. 表计验证费率切换正常\\n2. 掉电上电抄读EE参数无异常"), never one long paragraph. Never mention compiling, building, static scans, lint or type checks: the commit workflow runs those itself. If there is no such test, return an empty string so the user can fill it in; never claim tests you have not observed.',
             'Return only a JSON object with the string fields reason, scope, solution, impact and tests. All but tests must be nonempty.',
             'Use the conversation language for the field content. Preserve any nonempty user draft fields, but remove duplicated outer template labels if present.',
             `User draft: ${JSON.stringify(fields)}`,

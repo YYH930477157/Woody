@@ -74,13 +74,15 @@ describe('existing conversation workflow agent', () => {
       })
     );
   });
-  it('asks for one main module, a short solution and impact, and no build results as test steps', async () => {
+  it('asks for one main module, EE/DataFlash storage impact, multi-point paragraphs, and no build results as test steps', async () => {
     const request = backend();
     const service = createWorkflowAgentService({ request: request as Request, capture: async () => new Map() });
     await service.generateMessage('chat', 'repo', ['a.cpp'], fields, '');
     const prompt = (request.mock.calls[1]?.[2] as { content?: string } | undefined)?.content ?? '';
     expect(prompt).toContain('only the one module where the main change is');
     expect(prompt).toContain('at most about 30 characters');
+    expect(prompt).toContain('EEPROM (EE) or DataFlash storage structure/layout');
+    expect(prompt).toContain('never one long paragraph');
     expect(prompt).toContain('No risk analysis or speculation');
     expect(prompt).toContain('Never mention compiling, building, static scans, lint or type checks');
     expect(prompt).toContain('return an empty string so the user can fill it in');
@@ -170,17 +172,33 @@ describe('existing conversation workflow agent', () => {
     expect(parseCommitDraft(JSON.stringify(withoutTests)).tests).toBe('');
     expect(parseCommitDraft(JSON.stringify({ ...fields, tests: '编译通过，静态扫描无告警。' })).tests).toBe('');
   });
-  it('keeps drafted fields on one line', () => {
+  it('separates multi-point solution and tests into numbered paragraphs while keeping decimals intact', () => {
     expect(
-      parseCommitDraft(JSON.stringify({ ...fields, solution: '- 修正状态字更新条件\n- 补充越界判断' })).solution
-    ).toBe('修正状态字更新条件；补充越界判断');
+      parseCommitDraft(
+        JSON.stringify({
+          ...fields,
+          solution: '- 修正状态字更新条件\n- 补充越界判断',
+          tests: '1. 烧录表计验证状态字正常；2. 掉电上电后复测正常',
+        })
+      )
+    ).toMatchObject({
+      solution: '1. 修正状态字更新条件\n2. 补充越界判断',
+      tests: '1. 烧录表计验证状态字正常\n2. 掉电上电后复测正常',
+    });
+
+    expect(parseCommitDraft(JSON.stringify({ ...fields, solution: '调整 3.3V 掉电检测阈值' })).solution).toBe(
+      '调整 3.3V 掉电检测阈值'
+    );
   });
-  it('drops build and scan results but keeps real self-tests', () => {
+  it('drops build and scan results across single-line and multi-point tests while keeping real self-tests', () => {
     expect(dropCheckOnlyNotes('编译通过，烧录到表计后费率切换正常')).toBe('烧录到表计后费率切换正常');
     expect(dropCheckOnlyNotes('台体验证冻结数据正确；编译成功')).toBe('台体验证冻结数据正确');
     expect(dropCheckOnlyNotes('Build passed, lint clean')).toBe('');
     expect(dropCheckOnlyNotes('构建并运行单元测试通过')).toBe('构建并运行单元测试通过');
     expect(dropCheckOnlyNotes('事件告警上报正常')).toBe('事件告警上报正常');
+    expect(dropCheckOnlyNotes('1. 编译通过，静态扫描无告警\n2. 烧录表计测试费率切换正常\n3. 掉电抄读EE正常')).toBe(
+      '1. 烧录表计测试费率切换正常\n2. 掉电抄读EE正常'
+    );
   });
   it('strips outer template labels when the model echoes the full template', () => {
     expect(

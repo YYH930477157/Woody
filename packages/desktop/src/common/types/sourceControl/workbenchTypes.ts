@@ -41,11 +41,22 @@ export type GitWorkbenchRef = {
   behind: number;
 };
 export type GitCommitFile = { path: string; oldPath?: string; status: string };
-export type GitCommitDetails = { hash: string; body: string; files: GitCommitFile[] };
+export type GitCommitDetails = {
+  hash: string;
+  body: string;
+  files: GitCommitFile[];
+  commit?: GitHistoryCommit;
+};
 export type GitCommitDiff = { patch: string; binary: boolean; truncated?: boolean };
 export type GitDiffAnchor = { kind: 'worktree' | 'index' | 'head' } | { kind: 'revision'; revision: string };
 export type GitDiffRequest = { file: string; from: GitDiffAnchor; to: GitDiffAnchor };
-export type GitFileHistoryQuery = { path: string; skip?: number; limit?: number };
+export type GitFileHistoryQuery = {
+  path: string;
+  skip?: number;
+  limit?: number;
+  contentText?: string;
+  caseSensitive?: boolean;
+};
 export type GitRevisionContent = {
   revision: string;
   path: string;
@@ -62,6 +73,7 @@ export type GitBlameLine = {
   committed: boolean;
   author?: string;
   authorTime?: number;
+  summary?: string;
   content: string;
 };
 

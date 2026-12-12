@@ -64,5 +64,7 @@ export const fileHistoryQuerySchema = z
     path: relativePathSchema.refine((value) => value.length > 0),
     skip: z.number().int().min(0).max(1_000_000).optional(),
     limit: z.number().int().min(1).max(500).optional(),
+    contentText: z.string().max(1024).optional(),
+    caseSensitive: z.boolean().optional(),
   })
   .strict();

@@ -9,6 +9,9 @@ import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HunkDiffViewer } from '@/renderer/pages/sourceGit/shared/HunkDiffViewer';
 import { CompactGitPanel } from '@/renderer/pages/sourceGit/shared/CompactGitPanel';
+import { FileInspectorView } from '@/renderer/pages/sourceGit/views/FileInspectorView';
+import { CommitsView } from '@/renderer/pages/sourceGit/views/CommitsView';
+import { WorkingCopyView } from '@/renderer/pages/sourceGit/views/WorkingCopyView';
 import { resetSourceGitNavStoreForTest, useSourceGitNav } from '@/renderer/pages/sourceGit/store';
 
 const mocks = vi.hoisted(() => ({
@@ -16,8 +19,16 @@ const mocks = vi.hoisted(() => ({
   toggleMaximized: vi.fn(),
   isMaximized: false,
   workingTreeStatus: vi.fn(),
+  workingTreeDiff: vi.fn(),
   refs: vi.fn(),
   operate: vi.fn(),
+  blame: vi.fn(),
+  details: vi.fn(),
+  diff: vi.fn(),
+  history: vi.fn(),
+  fileHistory: vi.fn(),
+  workflowDraft: vi.fn(),
+  getProjectConfig: vi.fn(),
   scmState: {
     projectId: 'p1',
     repositories: [
@@ -72,12 +83,36 @@ vi.mock('@renderer/pages/conversation/SourceControl/scmUiStore', () => ({
   useScmUi: () => ({ projectId: 'p1', selectedRepoId: 'r1' }),
 }));
 
+vi.mock('@/common', () => ({
+  ipcBridge: {
+    staticScan: {
+      getProjectConfig: { invoke: (...args: unknown[]) => mocks.getProjectConfig(...args) },
+      saveCommitChecks: { invoke: vi.fn() },
+      getMachineConfig: { invoke: vi.fn() },
+    },
+    sourceControl: {
+      workflowDraft: { invoke: (...args: unknown[]) => mocks.workflowDraft(...args) },
+      workflowPrepare: { invoke: vi.fn() },
+      workflowCommit: { invoke: vi.fn() },
+      workflowRetryPush: { invoke: vi.fn() },
+      workflowProgress: { on: () => () => {} },
+    },
+  },
+}));
+
 vi.mock('@/common/adapter/ipcBridge', () => ({
   gitWorkbench: {
     operationProgress: { on: () => () => {} },
     workingTreeStatus: { invoke: (...args: unknown[]) => mocks.workingTreeStatus(...args) },
+    workingTreeDiff: { invoke: (...args: unknown[]) => mocks.workingTreeDiff(...args) },
     refs: { invoke: (...args: unknown[]) => mocks.refs(...args) },
     operate: { invoke: (...args: unknown[]) => mocks.operate(...args) },
+    blame: { invoke: (...args: unknown[]) => mocks.blame(...args) },
+    details: { invoke: (...args: unknown[]) => mocks.details(...args) },
+    diff: { invoke: (...args: unknown[]) => mocks.diff(...args) },
+    history: { invoke: (...args: unknown[]) => mocks.history(...args) },
+    fileHistory: { invoke: (...args: unknown[]) => mocks.fileHistory(...args) },
+    readRevision: { invoke: vi.fn() },
     workingTreeStage: { invoke: vi.fn() },
     workingTreeUnstage: { invoke: vi.fn() },
     workingTreeDiscard: { invoke: vi.fn() },
@@ -243,5 +278,408 @@ describe('CompactGitPanel', () => {
         commitMode: 'woody',
       });
     });
+  });
+});
+
+describe('FileInspectorView blame tooltip & CommitsView commit jump', () => {
+  const scope = { projectId: 'p1', peId: 'pe1', relativePath: '' };
+  const oldHash = 'b'.repeat(40);
+  const headHash = 'a'.repeat(40);
+
+  beforeEach(() => {
+    mocks.blame.mockReset();
+    mocks.details.mockReset();
+    mocks.diff.mockReset();
+    mocks.history.mockReset();
+    mocks.fileHistory.mockReset().mockResolvedValue({ commits: [], hasMore: false, nextSkip: 0 });
+  });
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  it('shows commit message details on hovering blame commit ID and jumps on left-click', async () => {
+    const onLocateCommit = vi.fn();
+    mocks.blame.mockResolvedValue([
+      {
+        line: 1,
+        hash: oldHash,
+        committed: true,
+        author: 'Alice',
+        authorTime: 1700000000,
+        summary: 'fix: handle meter timeout',
+        content: 'int timeout = 10;',
+      },
+    ]);
+    mocks.details.mockResolvedValue({
+      hash: oldHash,
+      body: 'fix: handle meter timeout\n\nDetailed root cause explanation.',
+      files: [{ path: 'src/meter.c', status: 'M' }],
+    });
+
+    render(
+      <FileInspectorView
+        scope={scope}
+        filePath='src/meter.c'
+        mode='fileBlame'
+        onModeChange={() => {}}
+        onBack={() => {}}
+        onLocateCommit={onLocateCommit}
+        onOpenWorkingDiff={() => {}}
+      />
+    );
+
+    const commitBtn = await screen.findByTestId('sourcegit-blame-commit-1');
+    fireEvent.mouseEnter(commitBtn);
+
+    await waitFor(() => {
+      expect(mocks.details).toHaveBeenCalledWith({ scope, hash: oldHash });
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId('sourcegit-blame-tooltip')).toHaveTextContent('Detailed root cause explanation.');
+    });
+
+    fireEvent.click(commitBtn);
+    expect(onLocateCommit).toHaveBeenCalledWith(oldHash);
+  });
+
+  it('preserves highlightCommitHash and loads commit detail even when the commit is outside page 1', async () => {
+    mocks.history.mockResolvedValue({
+      commits: [
+        {
+          hash: headHash,
+          parents: [],
+          authorName: 'Bob',
+          authorEmail: 'bob@example.com',
+          authorDate: 1700000200,
+          committerName: 'Bob',
+          committerEmail: 'bob@example.com',
+          commitDate: 1700000200,
+          refs: ['HEAD', 'main'],
+          subject: 'feat: latest head commit',
+        },
+      ],
+      hasMore: true,
+      nextSkip: 1,
+      snapshot: 'snap-1',
+    });
+    mocks.details.mockResolvedValue({
+      hash: oldHash,
+      body: 'fix: deep historical commit\n\nFull historical message',
+      files: [{ path: 'src/legacy.c', status: 'M' }],
+      commit: {
+        hash: oldHash,
+        parents: [],
+        authorName: 'Alice',
+        authorEmail: 'alice@example.com',
+        authorDate: 1700000000,
+        committerName: 'Alice',
+        committerEmail: 'alice@example.com',
+        commitDate: 1700000000,
+        refs: [],
+        subject: 'fix: deep historical commit',
+      },
+    });
+    mocks.diff.mockResolvedValue({ patch: SAMPLE_PATCH, binary: false, truncated: false });
+
+    render(
+      <CommitsView
+        scope={scope}
+        revision={1}
+        head={headHash}
+        branch='main'
+        workingChangesCount={0}
+        conflictCount={0}
+        canRewrite
+        searchVisible={false}
+        highlightCommitHash={oldHash}
+        onClearRef={() => {}}
+        onOpenWorkingCopy={() => {}}
+        onInspectFile={() => {}}
+        onOpenCreateBranch={() => {}}
+        onOpenCreateTag={() => {}}
+        onOpenReset={() => {}}
+        onOpenReword={() => {}}
+        onRunCommitOperation={async () => {}}
+      />
+    );
+
+    await waitFor(() => {
+      expect(mocks.details).toHaveBeenCalledWith({ scope, hash: oldHash });
+    });
+    expect(await screen.findByTestId('sourcegit-commit-detail-sha')).toHaveTextContent(oldHash.slice(0, 10));
+    expect(await screen.findByTestId('sourcegit-outside-loaded-banner')).toBeInTheDocument();
+    expect((await screen.findAllByText('src/legacy.c')).length).toBeGreaterThan(0);
+
+    fireEvent.click(screen.getByText('sourceGit.commits.filterToCommit'));
+    await waitFor(() => {
+      expect(mocks.history).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          query: expect.objectContaining({ text: oldHash }),
+        })
+      );
+    });
+  });
+
+  it('searches blame file content with match navigation, case sensitivity, and matches-only filtering', async () => {
+    mocks.blame.mockResolvedValue([
+      {
+        line: 1,
+        hash: oldHash,
+        committed: true,
+        author: 'Alice',
+        authorTime: 1700000000,
+        summary: 'init',
+        content: 'const timeoutMs = 100;',
+      },
+      {
+        line: 2,
+        hash: oldHash,
+        committed: true,
+        author: 'Alice',
+        authorTime: 1700000000,
+        summary: 'init',
+        content: 'const unrelated = 200;',
+      },
+      {
+        line: 3,
+        hash: headHash,
+        committed: true,
+        author: 'Bob',
+        authorTime: 1700000100,
+        summary: 'update',
+        content: 'return TIMEOUT_MAX + timeoutMs;',
+      },
+    ]);
+
+    render(
+      <FileInspectorView
+        scope={scope}
+        filePath='src/meter.c'
+        mode='fileBlame'
+        onModeChange={() => {}}
+        onBack={() => {}}
+        onLocateCommit={() => {}}
+        onOpenWorkingDiff={() => {}}
+      />
+    );
+
+    await screen.findByTestId('sourcegit-blame-commit-1');
+
+    const input = screen.getByTestId('sourcegit-inspector-search-input');
+    fireEvent.change(input, { target: { value: 'timeout' } });
+
+    expect(screen.getByTestId('sourcegit-inspector-match-count')).toHaveTextContent('1 / 3');
+    expect(screen.getAllByTestId('sourcegit-search-active-match')).toHaveLength(1);
+    expect(screen.getAllByTestId('sourcegit-search-match')).toHaveLength(2);
+
+    fireEvent.click(screen.getByTestId('sourcegit-inspector-search-next'));
+    expect(screen.getByTestId('sourcegit-inspector-match-count')).toHaveTextContent('2 / 3');
+
+    fireEvent.click(screen.getByTestId('sourcegit-inspector-search-case'));
+    expect(screen.getByTestId('sourcegit-inspector-match-count')).toHaveTextContent('1 / 2');
+
+    fireEvent.click(screen.getByTestId('sourcegit-inspector-blame-filter-matches'));
+    expect(screen.queryByText('const unrelated = 200;')).not.toBeInTheDocument();
+    expect(screen.getByTestId('sourcegit-blame-commit-1')).toBeInTheDocument();
+    expect(screen.getByTestId('sourcegit-blame-commit-3')).toBeInTheDocument();
+  });
+
+  it('searches diff content in file history and supports filtering commits by content (-S)', async () => {
+    mocks.fileHistory.mockResolvedValue({
+      commits: [
+        {
+          hash: headHash,
+          parents: [],
+          authorName: 'Bob',
+          authorEmail: 'bob@example.com',
+          authorDate: 1700000200,
+          committerName: 'Bob',
+          committerEmail: 'bob@example.com',
+          commitDate: 1700000200,
+          refs: ['HEAD', 'main'],
+          subject: 'feat: update demo constant',
+        },
+      ],
+      hasMore: false,
+      nextSkip: 1,
+    });
+    mocks.diff.mockResolvedValue({ patch: SAMPLE_PATCH, binary: false, truncated: false });
+
+    render(
+      <FileInspectorView
+        scope={scope}
+        filePath='src/demo.ts'
+        mode='fileLog'
+        onModeChange={() => {}}
+        onBack={() => {}}
+        onLocateCommit={() => {}}
+        onOpenWorkingDiff={() => {}}
+      />
+    );
+
+    expect(await screen.findByText('feat: update demo constant')).toBeInTheDocument();
+    expect(await screen.findByText('const x = 2;')).toBeInTheDocument();
+
+    const input = screen.getByTestId('sourcegit-inspector-search-input');
+    fireEvent.change(input, { target: { value: 'const x' } });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('sourcegit-inspector-match-count')).toHaveTextContent('1 / 2');
+    });
+    fireEvent.click(screen.getByTestId('sourcegit-inspector-search-next'));
+    expect(screen.getByTestId('sourcegit-inspector-match-count')).toHaveTextContent('2 / 2');
+
+    fireEvent.click(screen.getByTestId('sourcegit-inspector-log-filter-history'));
+    await waitFor(() => {
+      expect(mocks.fileHistory).toHaveBeenLastCalledWith({
+        scope,
+        query: expect.objectContaining({
+          path: 'src/demo.ts',
+          contentText: 'const x',
+          caseSensitive: false,
+        }),
+      });
+    });
+  });
+});
+
+describe('WorkingCopyView multi-file selection & WoodyCommitBox multi-paragraph fields', () => {
+  const scope = { projectId: 'p1', peId: 'pe1', relativePath: '' };
+  const makeFile = (path: string, staged: boolean) => ({
+    path,
+    xy: staged ? 'M ' : ' M',
+    indexStatus: staged ? 'M' : '',
+    worktreeStatus: staged ? '' : 'M',
+    conflicted: false,
+    untracked: false,
+  });
+
+  beforeEach(() => {
+    mocks.workingTreeDiff.mockReset().mockResolvedValue({ patch: SAMPLE_PATCH, binary: false, truncated: false });
+    mocks.workflowDraft.mockReset();
+    mocks.getProjectConfig.mockReset().mockResolvedValue({
+      commitChecks: { scanners: [], compile: false, autoRepair: false },
+    });
+  });
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  it('stages or unstages only checked files and targets checked unstaged files in Woody Checked Commit', async () => {
+    const onStage = vi.fn().mockResolvedValue(undefined);
+    const onUnstage = vi.fn().mockResolvedValue(undefined);
+    mocks.workflowDraft.mockResolvedValue({
+      id: 'draft-1',
+      state: 'draft_ready',
+      repoPath: 'e:/repo',
+      branch: 'main',
+      selectedPaths: ['src/a.c', 'src/c.c'],
+      diagnostics: [],
+      messageFields: {
+        reason: '【BUG[x]】修复费率存储',
+        scope: '【费率】',
+        solution: '1. 费率结构体新增校验字\n2. 补充越界保护',
+        impact: '【EEPROM】费率结构体新增校验字',
+        tests: '1. 烧录表计验证费率切换正常\n2. 掉电抄读EE正常',
+      },
+    });
+
+    const { rerender } = render(
+      <WorkingCopyView
+        scope={scope}
+        repoId='r1'
+        repoPath='e:/repo'
+        conversationId='conv-1'
+        workingTree={{
+          head: 'a'.repeat(40),
+          branch: 'main',
+          upstream: 'origin/main',
+          ahead: 0,
+          behind: 0,
+          detached: false,
+          operation: null,
+          unstaged: [makeFile('src/a.c', false), makeFile('src/b.c', false), makeFile('src/c.c', false)],
+          staged: [],
+          conflicted: [],
+        }}
+        revision={1}
+        busy={false}
+        initialCommitMode='woody'
+        onStage={onStage}
+        onUnstage={onUnstage}
+        onDiscard={vi.fn().mockResolvedValue(undefined)}
+        onApplyHunk={vi.fn().mockResolvedValue(undefined)}
+        onStandardCommit={vi.fn().mockResolvedValue(undefined)}
+        onRefresh={vi.fn().mockResolvedValue(undefined)}
+        onInspectFile={vi.fn()}
+      />
+    );
+
+    // Check first and third unstaged files (skip second).
+    fireEvent.click(screen.getByTestId('sourcegit-unstaged-checkbox-0'));
+    fireEvent.click(screen.getByTestId('sourcegit-unstaged-checkbox-2'));
+
+    expect(screen.getByTestId('sourcegit-stage-selected')).toBeInTheDocument();
+    expect(screen.getByTestId('sourcegit-woody-target-scope')).toHaveTextContent('sourceGit.commitBox.targetChecked');
+
+    // Generate Woody draft -> should send ONLY the 2 checked files and render multi-line TextAreas.
+    fireEvent.click(screen.getByText('conversation.explorer.scm.commit.generate'));
+    await waitFor(() => {
+      expect(mocks.workflowDraft).toHaveBeenCalledWith(
+        expect.objectContaining({
+          selectedPaths: ['src/a.c', 'src/c.c'],
+        })
+      );
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId('sourcegit-woody-field-solution')).toHaveValue(
+        '1. 费率结构体新增校验字\n2. 补充越界保护'
+      );
+      expect(screen.getByTestId('sourcegit-woody-field-tests')).toHaveValue(
+        '1. 烧录表计验证费率切换正常\n2. 掉电抄读EE正常'
+      );
+    });
+
+    // Stage only the 2 checked files.
+    fireEvent.click(screen.getByTestId('sourcegit-stage-selected'));
+    expect(onStage).toHaveBeenCalledWith(['src/a.c', 'src/c.c']);
+
+    // Verify selective unstaging on staged files too.
+    rerender(
+      <WorkingCopyView
+        scope={scope}
+        repoId='r1'
+        repoPath='e:/repo'
+        conversationId='conv-1'
+        workingTree={{
+          head: 'a'.repeat(40),
+          branch: 'main',
+          upstream: 'origin/main',
+          ahead: 0,
+          behind: 0,
+          detached: false,
+          operation: null,
+          unstaged: [makeFile('src/b.c', false)],
+          staged: [makeFile('src/a.c', true), makeFile('src/c.c', true)],
+          conflicted: [],
+        }}
+        revision={2}
+        busy={false}
+        initialCommitMode='woody'
+        onStage={onStage}
+        onUnstage={onUnstage}
+        onDiscard={vi.fn().mockResolvedValue(undefined)}
+        onApplyHunk={vi.fn().mockResolvedValue(undefined)}
+        onStandardCommit={vi.fn().mockResolvedValue(undefined)}
+        onRefresh={vi.fn().mockResolvedValue(undefined)}
+        onInspectFile={vi.fn()}
+      />
+    );
+
+    fireEvent.click(screen.getByTestId('sourcegit-staged-checkbox-1'));
+    fireEvent.click(screen.getByTestId('sourcegit-unstage-selected'));
+    expect(onUnstage).toHaveBeenCalledWith(['src/c.c']);
   });
 });

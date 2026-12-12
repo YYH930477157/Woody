@@ -87,4 +87,34 @@ describe('git workflow model', () => {
     expect(scopeOf('技能标签')).toBe('【$技能标签】');
     expect(scopeOf('skills.py, models.py')).toBe('【$skills功能模块】');
   });
+
+  it('normalizes EE and DataFlash aliases in impact and formats multi-point solution/tests on separate lines', () => {
+    expect(normalizeCommitMessageFields({ ...validMessage, impact: '【EE】费率结构体新增校验字' }).impact).toBe(
+      '【EEPROM】费率结构体新增校验字'
+    );
+    expect(normalizeCommitMessageFields({ ...validMessage, impact: '【DataFlash】负荷曲线块头扩展' }).impact).toBe(
+      '【DATAFLASH】负荷曲线块头扩展'
+    );
+
+    expect(
+      formatCommitMessage({
+        ...validMessage,
+        solution: '1. 费率结构体新增校验字\n2. 补充掉电恢复初始化',
+        impact: '【EEPROM】费率结构体新增校验字',
+        tests: '1. 烧录表计验证费率切换正常\n2. 掉电上电后抄读EE参数无异常',
+      })
+    ).toBe(
+      [
+        '【修改原因】: 【BUG[x]】修复曲线状态字错误',
+        '【修改范围】: 【曲线】',
+        '【修改方案】:',
+        '1. 费率结构体新增校验字',
+        '2. 补充掉电恢复初始化',
+        '【影响评估】: 【EEPROM】费率结构体新增校验字',
+        '【测试步骤】:',
+        '1. 烧录表计验证费率切换正常',
+        '2. 掉电上电后抄读EE参数无异常',
+      ].join('\n')
+    );
+  });
 });

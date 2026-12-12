@@ -64,6 +64,8 @@ export const WorkingCopyView: React.FC<WorkingCopyViewProps> = ({
 }) => {
   const { t } = useTranslation();
   const [selected, setSelected] = useState<WorkingSelection | null>(null);
+  const [checkedUnstaged, setCheckedUnstaged] = useState<Set<string>>(() => new Set());
+  const [checkedStaged, setCheckedStaged] = useState<Set<string>>(() => new Set());
   const [diff, setDiff] = useState<GitCommitDiff | null>(null);
   const [loadingDiff, setLoadingDiff] = useState(false);
   const [diffError, setDiffError] = useState<string>();
@@ -139,13 +141,62 @@ export const WorkingCopyView: React.FC<WorkingCopyViewProps> = ({
     };
   }, [scopeKey, selected?.section, selected?.file.path, selected?.file.untracked, revision]);
 
+  // Prune checked paths whenever the underlying unstaged / staged lists change.
+  useEffect(() => {
+    const unstagedSet = new Set(unstaged.map((f) => f.path));
+    setCheckedUnstaged((prev) => {
+      if (prev.size === 0) return prev;
+      const next = new Set([...prev].filter((p) => unstagedSet.has(p)));
+      return next.size === prev.size ? prev : next;
+    });
+  }, [unstaged]);
+
+  useEffect(() => {
+    const stagedSet = new Set(staged.map((f) => f.path));
+    setCheckedStaged((prev) => {
+      if (prev.size === 0) return prev;
+      const next = new Set([...prev].filter((p) => stagedSet.has(p)));
+      return next.size === prev.size ? prev : next;
+    });
+  }, [staged]);
+
+  const handleStage = (paths: string[]) => {
+    setCheckedUnstaged((prev) => {
+      if (prev.size === 0) return prev;
+      const next = new Set(prev);
+      for (const p of paths) next.delete(p);
+      return next;
+    });
+    void onStage(paths);
+  };
+
+  const handleUnstage = (paths: string[]) => {
+    setCheckedStaged((prev) => {
+      if (prev.size === 0) return prev;
+      const next = new Set(prev);
+      for (const p of paths) next.delete(p);
+      return next;
+    });
+    void onUnstage(paths);
+  };
+
   const handleDiscard = (files: GitWorkingFile[]) => {
     const tracked = files.filter((f) => !f.untracked).map((f) => f.path);
     const untracked = files.filter((f) => f.untracked).map((f) => f.path);
+    setCheckedUnstaged((prev) => {
+      if (prev.size === 0) return prev;
+      const next = new Set(prev);
+      for (const f of files) next.delete(f.path);
+      return next;
+    });
     void onDiscard(tracked, untracked);
   };
 
   const stagedPaths = useMemo(() => staged.map((f) => f.path), [staged]);
+  const checkedUnstagedPaths = useMemo(
+    () => unstaged.filter((f) => checkedUnstaged.has(f.path)).map((f) => f.path),
+    [unstaged, checkedUnstaged]
+  );
   const allChangedPaths = useMemo(
     () => [...new Set([...staged.map((f) => f.path), ...unstaged.map((f) => f.path)])],
     [staged, unstaged]
@@ -159,10 +210,14 @@ export const WorkingCopyView: React.FC<WorkingCopyViewProps> = ({
           unstaged={unstaged}
           staged={staged}
           selected={selected}
+          checkedUnstaged={checkedUnstaged}
+          checkedStaged={checkedStaged}
           busy={busy || mergeBusy}
           onSelect={setSelected}
-          onStage={(paths) => void onStage(paths)}
-          onUnstage={(paths) => void onUnstage(paths)}
+          onChangeCheckedUnstaged={setCheckedUnstaged}
+          onChangeCheckedStaged={setCheckedStaged}
+          onStage={handleStage}
+          onUnstage={handleUnstage}
           onDiscard={handleDiscard}
           onInspectFile={onInspectFile}
         />
@@ -173,6 +228,7 @@ export const WorkingCopyView: React.FC<WorkingCopyViewProps> = ({
           branch={workingTree?.branch ?? null}
           head={workingTree?.head ?? null}
           stagedPaths={stagedPaths}
+          checkedUnstagedPaths={checkedUnstagedPaths}
           allChangedPaths={allChangedPaths}
           conversationId={conversationId}
           busy={busy || mergeBusy}

@@ -142,3 +142,18 @@
   height: 100%;
   padding: 24px;
 }
+
+.searchMatch {
+  background: color-mix(in srgb, rgb(var(--warning-6)) 32%, transparent);
+  color: inherit;
+  border-radius: 2px;
+  padding: 0;
+}
+
+.searchMatchActive {
+  background: color-mix(in srgb, rgb(var(--orange-6)) 65%, transparent);
+  color: var(--text-primary);
+  border-radius: 2px;
+  padding: 0;
+  outline: 1px solid rgb(var(--orange-6));
+}

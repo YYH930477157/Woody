@@ -102,3 +102,98 @@
   white-space: pre;
   color: var(--text-primary);
 }
+
+.blameTooltipContent {
+  max-width: 360px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: inherit;
+}
+
+.blameTooltipHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid color-mix(in srgb, currentColor 22%, transparent);
+}
+
+.blameTooltipSha {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-weight: 600;
+}
+
+.blameTooltipMeta {
+  opacity: 0.82;
+}
+
+.blameTooltipMessage {
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 220px;
+  overflow-y: auto;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.blameTooltipFooter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 11px;
+  opacity: 0.75;
+  padding-top: 2px;
+}
+
+.searchBar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border-base);
+  background: var(--bg-1);
+  flex-shrink: 0;
+  flex-wrap: wrap;
+}
+
+.searchInputWrap {
+  width: 280px;
+  max-width: 100%;
+  flex: 1 1 200px;
+}
+
+.matchCount {
+  font-size: 12px;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  min-width: 44px;
+  text-align: center;
+}
+
+.matchCountEmpty {
+  color: var(--danger);
+}
+
+.blameRowActiveMatch {
+  background: color-mix(in srgb, rgb(var(--warning-6)) 12%, var(--bg-1));
+}
+
+.searchMatch {
+  background: color-mix(in srgb, rgb(var(--warning-6)) 32%, transparent);
+  color: inherit;
+  border-radius: 2px;
+  padding: 0;
+}
+
+.searchMatchActive {
+  background: color-mix(in srgb, rgb(var(--orange-6)) 65%, transparent);
+  color: var(--text-primary);
+  border-radius: 2px;
+  padding: 0;
+  outline: 1px solid rgb(var(--orange-6));
+}

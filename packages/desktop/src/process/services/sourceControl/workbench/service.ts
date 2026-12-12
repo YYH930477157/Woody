@@ -123,7 +123,7 @@ export function createGitWorkbenchService(options: GitWorkbenchOptions) {
       hashSchema.parse(hash);
       const root = await rootFor(scope);
       const [message, changed] = await Promise.all([
-        git(root, ['show', '-s', '--format=%B', hash, '--']),
+        git(root, ['show', '-s', '--decorate=full', `--format=${LOG_FORMAT}%B`, hash, '--']),
         git(root, [
           'diff-tree',
           '--root',
@@ -138,7 +138,15 @@ export function createGitWorkbenchService(options: GitWorkbenchOptions) {
           '--',
         ]),
       ]);
-      return { hash, body: message.stdout.replace(/\r?\n$/, ''), files: parseFiles(changed.stdout) };
+      const sepIdx = message.stdout.indexOf('\x01');
+      const commit = sepIdx >= 0 ? parseHistory(message.stdout.slice(0, sepIdx + 1))[0] : undefined;
+      const rawBody = sepIdx >= 0 ? message.stdout.slice(sepIdx + 1) : message.stdout;
+      return {
+        hash,
+        body: rawBody.replace(/\r?\n$/, ''),
+        files: parseFiles(changed.stdout),
+        ...(commit ? { commit } : {}),
+      };
     },
     async diff(scope: GitWorkbenchScope, hash: string, file: string): Promise<GitCommitDiff> {
       hashSchema.parse(hash);
@@ -197,22 +205,23 @@ export function createGitWorkbenchService(options: GitWorkbenchOptions) {
       const limit = input.limit ?? 100;
       const empty = (await git(root, ['show-ref', '--head'], true)).code === 1;
       if (empty) return { commits: [], hasMore: false, nextSkip: skip };
-      const rows = parseHistory(
-        (
-          await git(root, [
-            'log',
-            '--follow',
-            '--topo-order',
-            '--decorate=full',
-            `--format=${LOG_FORMAT}`,
-            `--max-count=${limit + 1}`,
-            `--skip=${skip}`,
-            'HEAD',
-            '--',
-            input.path,
-          ])
-        ).stdout
-      );
+      const args = [
+        'log',
+        '--follow',
+        '--topo-order',
+        '--decorate=full',
+        `--format=${LOG_FORMAT}`,
+        `--max-count=${limit + 1}`,
+        `--skip=${skip}`,
+      ];
+      if (input.contentText) {
+        args.push(`-S${input.contentText}`);
+        if (!input.caseSensitive) {
+          args.push('--regexp-ignore-case');
+        }
+      }
+      args.push('HEAD', '--', input.path);
+      const rows = parseHistory((await git(root, args)).stdout);
       return {
         commits: rows.slice(0, limit),
         hasMore: rows.length > limit,

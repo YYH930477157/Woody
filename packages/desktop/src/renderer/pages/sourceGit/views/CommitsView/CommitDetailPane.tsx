@@ -22,7 +22,10 @@ import styles from './CommitsView.module.css';
 
 export type CommitDetailPaneProps = {
   scope: GitWorkbenchScope;
+  commitHash: string | null;
   commit: GitHistoryCommit | null;
+  outsideLoadedList?: boolean;
+  onLocateInList?: (hash: string) => void;
   onJumpToCommit: (hash: string) => void;
   onInspectFile: (filePath: string, mode: 'fileLog' | 'fileBlame') => void;
 };
@@ -38,7 +41,15 @@ const statusColor = (status: string): string => {
  * Lower detail pane of the SourceGit Commits view:
  * 2 focused tabs — `Information` (metadata, clickable parents, full body) and `Changes` (file list + diff + File Log/Blame jumps).
  */
-export const CommitDetailPane: React.FC<CommitDetailPaneProps> = ({ scope, commit, onJumpToCommit, onInspectFile }) => {
+export const CommitDetailPane: React.FC<CommitDetailPaneProps> = ({
+  scope,
+  commitHash,
+  commit,
+  outsideLoadedList = false,
+  onLocateInList,
+  onJumpToCommit,
+  onInspectFile,
+}) => {
   const { t } = useTranslation();
   const [activeTab, setActiveTab] = useState<'changes' | 'info'>('changes');
   const [details, setDetails] = useState<GitCommitDetails | null>(null);
@@ -50,19 +61,24 @@ export const CommitDetailPane: React.FC<CommitDetailPaneProps> = ({ scope, commi
   const [diffError, setDiffError] = useState<string>();
 
   const scopeKey = `${scope.projectId}:${scope.peId}:${scope.relativePath}`;
+  const effectiveHash = commit?.hash ?? commitHash;
+  const resolvedCommit = commit ?? details?.commit ?? null;
 
   useEffect(() => {
-    if (!commit) {
+    if (!effectiveHash) {
       setDetails(null);
       setSelectedFile('');
       setDiff(null);
       return;
     }
     let cancelled = false;
+    setDetails(null);
+    setSelectedFile('');
+    setDiff(null);
     setLoadingDetails(true);
     setDetailsError(undefined);
     void gitWorkbench.details
-      .invoke({ scope, hash: commit.hash })
+      .invoke({ scope, hash: effectiveHash })
       .then((res) => {
         if (cancelled) return;
         setDetails(res);
@@ -78,10 +94,10 @@ export const CommitDetailPane: React.FC<CommitDetailPaneProps> = ({ scope, commi
     return () => {
       cancelled = true;
     };
-  }, [scopeKey, commit?.hash]);
+  }, [scopeKey, effectiveHash]);
 
   useEffect(() => {
-    if (!commit || !selectedFile) {
+    if (!effectiveHash || !selectedFile) {
       setDiff(null);
       return;
     }
@@ -89,7 +105,7 @@ export const CommitDetailPane: React.FC<CommitDetailPaneProps> = ({ scope, commi
     setLoadingDiff(true);
     setDiffError(undefined);
     void gitWorkbench.diff
-      .invoke({ scope, hash: commit.hash, file: selectedFile })
+      .invoke({ scope, hash: effectiveHash, file: selectedFile })
       .then((res) => {
         if (!cancelled) setDiff(res);
       })
@@ -102,9 +118,9 @@ export const CommitDetailPane: React.FC<CommitDetailPaneProps> = ({ scope, commi
     return () => {
       cancelled = true;
     };
-  }, [scopeKey, commit?.hash, selectedFile]);
+  }, [scopeKey, effectiveHash, selectedFile]);
 
-  if (!commit) {
+  if (!effectiveHash) {
     return (
       <div className={styles.detailPane}>
         <div className='flex-1 flex items-center justify-center'>
@@ -115,17 +131,19 @@ export const CommitDetailPane: React.FC<CommitDetailPaneProps> = ({ scope, commi
   }
 
   const handleCopySha = () => {
-    void copyText(commit.hash).then(() => Message.success(t('sourceGit.commits.shaCopied')));
+    void copyText(effectiveHash).then(() => Message.success(t('sourceGit.commits.shaCopied')));
   };
+
+  const commitSubject = resolvedCommit?.subject || details?.body?.split(/\r?\n/)[0] || '';
 
   return (
     <div className={styles.detailPane} data-testid='sourcegit-commit-detail'>
-      <div className='shrink-0 flex items-center justify-between px-10px border-b border-solid border-[var(--border-base)] bg-2'>
+      <div className='shrink-0 flex items-center justify-between gap-12px px-10px border-b border-solid border-[var(--border-base)] bg-2'>
         <Tabs
           activeTab={activeTab}
           type='text'
           size='small'
-          className='[&_.arco-tabs-header-nav::before]:hidden'
+          className='shrink-0 [&_.arco-tabs-header-nav::before]:hidden'
           onChange={(k) => setActiveTab(k as 'changes' | 'info')}
         >
           <Tabs.TabPane
@@ -135,8 +153,15 @@ export const CommitDetailPane: React.FC<CommitDetailPaneProps> = ({ scope, commi
           <Tabs.TabPane key='info' title={t('sourceGit.commits.tabs.info')} />
         </Tabs>
 
-        <div className='flex items-center gap-6px text-12px text-t-secondary'>
-          <code className='text-11px'>{commit.hash.slice(0, 10)}</code>
+        <div className='flex items-center gap-8px min-w-0 text-12px text-t-secondary'>
+          {commitSubject && (
+            <span className='truncate text-t-primary font-500 max-w-360px' title={commitSubject}>
+              {commitSubject}
+            </span>
+          )}
+          <code className='text-11px shrink-0' data-testid='sourcegit-commit-detail-sha'>
+            {effectiveHash.slice(0, 10)}
+          </code>
           <Tooltip content={t('sourceGit.commits.menu.copySha')} mini>
             <Button
               size='mini'
@@ -149,6 +174,20 @@ export const CommitDetailPane: React.FC<CommitDetailPaneProps> = ({ scope, commi
         </div>
       </div>
 
+      {outsideLoadedList && onLocateInList && (
+        <div
+          className='shrink-0 flex items-center justify-between gap-8px px-12px py-4px text-12px bg-fill-1 border-b border-solid border-[var(--border-base)] text-t-secondary'
+          data-testid='sourcegit-outside-loaded-banner'
+        >
+          <span className='truncate'>
+            {t('sourceGit.commits.outsideLoadedPage')} · <code>{effectiveHash.slice(0, 10)}</code>
+          </span>
+          <Button size='mini' type='text' onClick={() => onLocateInList(effectiveHash)}>
+            {t('sourceGit.commits.filterToCommit')}
+          </Button>
+        </div>
+      )}
+
       {loadingDetails ? (
         <div className='flex-1 flex items-center justify-center'>
           <Spin />
@@ -159,24 +198,29 @@ export const CommitDetailPane: React.FC<CommitDetailPaneProps> = ({ scope, commi
         <div className='flex-1 min-h-0 overflow-y-auto p-14px flex flex-col gap-10px text-12px'>
           <div className='grid grid-cols-[100px_1fr] gap-y-6px gap-x-12px'>
             <span className='text-t-tertiary'>{t('sourceGit.commits.info.sha')}</span>
-            <code className='text-t-primary break-all'>{commit.hash}</code>
+            <code className='text-t-primary break-all'>{effectiveHash}</code>
 
-            <span className='text-t-tertiary'>{t('sourceGit.commits.info.author')}</span>
-            <span className='text-t-primary'>
-              {commit.authorName} &lt;{commit.authorEmail}&gt; · {new Date(commit.authorDate * 1000).toLocaleString()}
-            </span>
+            {resolvedCommit && (
+              <>
+                <span className='text-t-tertiary'>{t('sourceGit.commits.info.author')}</span>
+                <span className='text-t-primary'>
+                  {resolvedCommit.authorName} &lt;{resolvedCommit.authorEmail}&gt; ·{' '}
+                  {new Date(resolvedCommit.authorDate * 1000).toLocaleString()}
+                </span>
 
-            <span className='text-t-tertiary'>{t('sourceGit.commits.info.committer')}</span>
-            <span className='text-t-primary'>
-              {commit.committerName} &lt;{commit.committerEmail}&gt; ·{' '}
-              {new Date(commit.commitDate * 1000).toLocaleString()}
-            </span>
+                <span className='text-t-tertiary'>{t('sourceGit.commits.info.committer')}</span>
+                <span className='text-t-primary'>
+                  {resolvedCommit.committerName} &lt;{resolvedCommit.committerEmail}&gt; ·{' '}
+                  {new Date(resolvedCommit.commitDate * 1000).toLocaleString()}
+                </span>
+              </>
+            )}
 
-            {commit.parents.length > 0 && (
+            {resolvedCommit && resolvedCommit.parents.length > 0 && (
               <>
                 <span className='text-t-tertiary'>{t('sourceGit.commits.info.parents')}</span>
                 <div className='flex flex-wrap gap-6px'>
-                  {commit.parents.map((parent) => (
+                  {resolvedCommit.parents.map((parent) => (
                     <Button key={parent} size='mini' type='text' onClick={() => onJumpToCommit(parent)}>
                       <code>{parent.slice(0, 10)}</code>
                     </Button>
@@ -185,11 +229,11 @@ export const CommitDetailPane: React.FC<CommitDetailPaneProps> = ({ scope, commi
               </>
             )}
 
-            {commit.refs.length > 0 && (
+            {resolvedCommit && resolvedCommit.refs.length > 0 && (
               <>
                 <span className='text-t-tertiary'>{t('sourceGit.commits.info.refs')}</span>
                 <div className='flex flex-wrap gap-4px'>
-                  {commit.refs.map((ref) => (
+                  {resolvedCommit.refs.map((ref) => (
                     <Tag key={ref} size='small' color='arcoblue'>
                       {ref}
                     </Tag>
@@ -200,7 +244,7 @@ export const CommitDetailPane: React.FC<CommitDetailPaneProps> = ({ scope, commi
           </div>
 
           <pre className='m-0 p-10px rd-6px bg-2 border border-solid border-[var(--border-base)] text-t-primary whitespace-pre-wrap break-words font-sans text-13px leading-relaxed'>
-            {details?.body || commit.subject}
+            {details?.body || resolvedCommit?.subject || ''}
           </pre>
         </div>
       ) : (

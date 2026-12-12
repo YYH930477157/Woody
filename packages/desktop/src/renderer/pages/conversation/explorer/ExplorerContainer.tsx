@@ -781,6 +781,13 @@ export const ExplorerContainer: React.FC<ExplorerContainerProps> = ({
           peNames={searchPeNames}
           onRevealHit={handleRevealHit}
           onAddHit={activeConversationId ? handleAddHit : undefined}
+          onRename={handleRename}
+          onDelete={handleDelete}
+          onRevealInFolder={handleRevealInFolder}
+          onCopyRelativePath={handleCopyRelativePath}
+          onCopyAbsolutePath={handleCopyAbsolutePath}
+          getGitMenuCaps={getGitMenuCaps}
+          onGitInspect={handleGitInspect}
         >
           <ExplorerPanel
             projectId={projectId}

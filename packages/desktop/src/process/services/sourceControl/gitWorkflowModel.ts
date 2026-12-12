@@ -124,12 +124,24 @@ const normalizeScope = (value: string): string => {
   return moduleRoot ? `【$${moduleRoot}功能模块】` : '【$自定义功能模块】';
 };
 
+const IMPACT_TAG_ALIASES: Record<string, string> = {
+  EE: 'EEPROM',
+  EEPROM: 'EEPROM',
+  DF: 'DATAFLASH',
+  DATAFLASH: 'DATAFLASH',
+  LEGAL: 'LEGAL',
+};
+
 const normalizeImpact = (value: string): string => {
   const normalized = normalizeField('impact', value);
   if (!normalized) return '';
   const match = normalized.match(/^【([^】]+)】\s*(.*)$/);
-  if (match && COMMIT_IMPACT_OPTIONS.has(match[1])) {
-    return match[1] === '无影响' ? '【无影响】' : `【${match[1]}】${match[2].trim()}`;
+  if (match) {
+    const rawTag = match[1].trim();
+    const canonical = IMPACT_TAG_ALIASES[rawTag.toUpperCase()] ?? rawTag;
+    if (COMMIT_IMPACT_OPTIONS.has(canonical)) {
+      return canonical === '无影响' ? '【无影响】' : `【${canonical}】${match[2].trim()}`;
+    }
   }
   if (normalized.includes('无影响')) return '【无影响】';
   return `【其他】${normalized}`;
@@ -158,16 +170,19 @@ export const validateCommitMessage = (fields: CommitMessageFields): CommitMessag
   return { ok: true };
 };
 
+const formatCommitSection = (label: string, value: string): string =>
+  value.includes('\n') ? `【${label}】:\n${value}` : `【${label}】: ${value}`;
+
 export const formatCommitMessage = (fields: CommitMessageFields): string => {
   const normalized = normalizeCommitMessageFields(fields);
   const lines = [
-    `【修改原因】: ${normalized.reason}`,
-    `【修改范围】: ${normalized.scope}`,
-    `【修改方案】: ${normalized.solution}`,
-    `【影响评估】: ${normalized.impact}`,
-    `【测试步骤】: ${normalized.tests}`,
+    formatCommitSection('修改原因', normalized.reason),
+    formatCommitSection('修改范围', normalized.scope),
+    formatCommitSection('修改方案', normalized.solution),
+    formatCommitSection('影响评估', normalized.impact),
+    formatCommitSection('测试步骤', normalized.tests),
   ];
-  if (normalized.largeChangeNote) lines.push(`【强制推送】: ${normalized.largeChangeNote}`);
+  if (normalized.largeChangeNote) lines.push(formatCommitSection('强制推送', normalized.largeChangeNote));
   return lines.join('\n');
 };
 export class WorkflowBlockedError extends Error {

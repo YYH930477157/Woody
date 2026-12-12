@@ -100,8 +100,11 @@ export const CommitsView: React.FC<CommitsViewProps> = ({
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string>();
   const [selectedHash, setSelectedHash] = useState<string | null>(highlightCommitHash ?? null);
+  const [pinnedHash, setPinnedHash] = useState<string | null>(highlightCommitHash ?? null);
   const rowRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const lastScrolledHashRef = useRef<string | undefined>(undefined);
+  const pinnedHashRef = useRef<string | null>(highlightCommitHash ?? null);
+  pinnedHashRef.current = pinnedHash;
 
   const scopeKey = `${scope.projectId}:${scope.peId}:${scope.relativePath}`;
 
@@ -113,18 +116,23 @@ export const CommitsView: React.FC<CommitsViewProps> = ({
 
   useEffect(() => {
     if (highlightCommitHash) {
+      setPinnedHash(highlightCommitHash);
       setSelectedHash(highlightCommitHash);
+      lastScrolledHashRef.current = undefined;
+    } else {
+      setPinnedHash(null);
     }
   }, [highlightCommitHash]);
 
   useEffect(() => {
-    if (!highlightCommitHash || lastScrolledHashRef.current === highlightCommitHash) return;
-    const rowEl = rowRefs.current[highlightCommitHash];
+    const targetHash = pinnedHash ?? highlightCommitHash;
+    if (!targetHash || lastScrolledHashRef.current === targetHash) return;
+    const rowEl = rowRefs.current[targetHash];
     if (rowEl) {
       rowEl.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
-      lastScrolledHashRef.current = highlightCommitHash;
+      lastScrolledHashRef.current = targetHash;
     }
-  }, [highlightCommitHash, commits]);
+  }, [pinnedHash, highlightCommitHash, commits]);
 
   const loadPage = useCallback(
     async (append: boolean, skip = 0, existingSnapshot?: string) => {
@@ -151,10 +159,9 @@ export const CommitsView: React.FC<CommitsViewProps> = ({
         setNextSkip(page.nextSkip);
         setSnapshot(page.snapshot);
         if (!append) {
+          const pinned = pinnedHashRef.current;
           setSelectedHash((prev) => {
-            if (highlightCommitHash && page.commits.some((c) => c.hash === highlightCommitHash)) {
-              return highlightCommitHash;
-            }
+            if (pinned) return pinned;
             if (prev && page.commits.some((c) => c.hash === prev)) return prev;
             return page.commits[0]?.hash ?? null;
           });
@@ -166,16 +173,7 @@ export const CommitsView: React.FC<CommitsViewProps> = ({
         setLoadingMore(false);
       }
     },
-    [
-      scopeKey,
-      activeRef,
-      filter.text,
-      filter.author,
-      filter.path,
-      filter.firstParent,
-      filter.noMerges,
-      highlightCommitHash,
-    ]
+    [scopeKey, activeRef, filter.text, filter.author, filter.path, filter.firstParent, filter.noMerges]
   );
 
   useEffect(() => {
@@ -253,9 +251,16 @@ export const CommitsView: React.FC<CommitsViewProps> = ({
         visible={searchVisible}
         filter={filter}
         activeRef={activeRef}
-        onChange={setFilter}
-        onClearRef={onClearRef}
+        onChange={(next) => {
+          setPinnedHash(null);
+          setFilter(next);
+        }}
+        onClearRef={() => {
+          setPinnedHash(null);
+          onClearRef();
+        }}
         onResetAll={() => {
+          setPinnedHash(null);
           setFilter(EMPTY_FILTER);
           onClearRef();
         }}
@@ -338,9 +343,15 @@ export const CommitsView: React.FC<CommitsViewProps> = ({
                       tabIndex={0}
                       className={classNames(styles.row, isSelected && styles.rowSelected)}
                       data-testid={`sourcegit-commit-row-${commit.hash.slice(0, 7)}`}
-                      onClick={() => setSelectedHash(commit.hash)}
+                      onClick={() => {
+                        setPinnedHash(null);
+                        setSelectedHash(commit.hash);
+                      }}
                       onKeyDown={(event) => {
-                        if (event.key === 'Enter') setSelectedHash(commit.hash);
+                        if (event.key === 'Enter') {
+                          setPinnedHash(null);
+                          setSelectedHash(commit.hash);
+                        }
                       }}
                     >
                       <div className={styles.subjectCell}>
@@ -387,8 +398,20 @@ export const CommitsView: React.FC<CommitsViewProps> = ({
 
       <CommitDetailPane
         scope={scope}
+        commitHash={selectedHash}
         commit={selectedCommit}
-        onJumpToCommit={(hash) => setSelectedHash(hash)}
+        outsideLoadedList={Boolean(selectedHash && !loading && !selectedCommit)}
+        onLocateInList={(hash) => {
+          setPinnedHash(hash);
+          setSelectedHash(hash);
+          onClearRef();
+          setFilter({ ...EMPTY_FILTER, text: hash });
+        }}
+        onJumpToCommit={(hash) => {
+          setPinnedHash(hash);
+          setSelectedHash(hash);
+          lastScrolledHashRef.current = undefined;
+        }}
         onInspectFile={onInspectFile}
       />
     </div>

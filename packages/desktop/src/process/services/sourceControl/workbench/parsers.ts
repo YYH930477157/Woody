@@ -98,25 +98,41 @@ export function parseFiles(output: string): GitCommitFile[] {
 /** Parse line-porcelain without losing tabs or arbitrary UTF-8 content. */
 export function parseBlame(output: string): GitBlameLine[] {
   const lines: GitBlameLine[] = [];
+  const metaByHash = new Map<string, { author?: string; authorTime?: number; summary?: string }>();
   const records = output.split('\n');
   for (let index = 0; index < records.length; ) {
-    const header = /^([0-9a-f]{40}) \d+ (\d+)(?: \d+)?$/.exec(records[index++] ?? '');
+    const header = /^([0-9a-f]{40}) \d+ (\d+)(?: \d+)?$/.exec((records[index++] ?? '').replace(/\r$/, ''));
     if (!header) continue;
+    const hash = header[1];
     let author: string | undefined;
     let authorTime: number | undefined;
+    let summary: string | undefined;
     while (index < records.length && !records[index].startsWith('\t')) {
-      const field = records[index++];
+      const field = records[index++].replace(/\r$/, '');
       if (field.startsWith('author ')) author = field.slice(7);
       else if (field.startsWith('author-time ')) authorTime = Number(field.slice(12));
+      else if (field.startsWith('summary ')) summary = field.slice(8);
     }
     if (index >= records.length) break;
     const content = records[index++].slice(1);
+    const cached = metaByHash.get(hash);
+    const resolvedAuthor = author ?? cached?.author;
+    const resolvedAuthorTime = authorTime ?? cached?.authorTime;
+    const resolvedSummary = summary ?? cached?.summary;
+    if (resolvedAuthor !== undefined || resolvedAuthorTime !== undefined || resolvedSummary !== undefined) {
+      metaByHash.set(hash, {
+        author: resolvedAuthor,
+        authorTime: resolvedAuthorTime,
+        summary: resolvedSummary,
+      });
+    }
     lines.push({
       line: Number(header[2]),
-      hash: header[1],
-      committed: !/^0+$/.test(header[1]),
-      author,
-      authorTime,
+      hash,
+      committed: !/^0+$/.test(hash),
+      author: resolvedAuthor,
+      authorTime: resolvedAuthorTime,
+      summary: resolvedSummary,
       content,
     });
   }

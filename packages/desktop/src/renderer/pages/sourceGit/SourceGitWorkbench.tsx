@@ -169,6 +169,7 @@ export const SourceGitWorkbench: React.FC<SourceGitWorkbenchProps> = ({
   const handleLocateCommit = useCallback((hash: string) => {
     setHighlightCommitHash(hash);
     setActiveRefFilter(undefined);
+    setPathFilter('');
     setActiveView('commits');
   }, []);
 
@@ -427,7 +428,10 @@ export const SourceGitWorkbench: React.FC<SourceGitWorkbenchProps> = ({
             activeView={activeView}
             onSelectView={(v) => setActiveView(v)}
             activeRefFilter={activeRefFilter}
-            onSelectRefFilter={setActiveRefFilter}
+            onSelectRefFilter={(refName) => {
+              setHighlightCommitHash(undefined);
+              setActiveRefFilter(refName);
+            }}
             refs={repo.refs}
             worktrees={repo.worktrees}
             changesCount={changesCount}

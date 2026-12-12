@@ -21,11 +21,13 @@
  *     is active. Preview is a deferred feature — no action wired here yet.
  */
 
-import { Button, Input, Select } from '@arco-design/web-react';
-import { Plus, Search } from '@renderer/components/icons';
+import { Button, Dropdown, Input, Menu, Select } from '@arco-design/web-react';
+import { MoreOne, Plus, Search } from '@renderer/components/icons';
 import React, { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { isElectronDesktop } from '@/renderer/utils/platform';
+import { explorerContextMenuSections, type ExplorerMenuCaps, type ExplorerMenuItemKey } from '../explorerModel';
 import FileTypeIcon from '../fileIcon/FileTypeIcon';
 import { useFileSearch } from './useFileSearch';
 import {
@@ -47,11 +49,36 @@ export type SearchPanelProps = {
   onRevealHit: (hit: SearchHit) => void;
   /** Explicit add-to-chat for a hit. Omit to hide the action (no active conversation). */
   onAddHit?: (hit: SearchHit) => void;
+  /** Context-menu actions matching the file tree so users can act directly on search hits. */
+  onRename?: (peId: string, rel: string, name: string) => void;
+  onDelete?: (peId: string, rel: string, name: string) => void;
+  onRevealInFolder?: (peId: string, rel: string) => void;
+  onCopyRelativePath?: (peId: string, rel: string, name: string) => void;
+  onCopyAbsolutePath?: (peId: string, rel: string) => void;
+  getGitMenuCaps?: (
+    peId: string,
+    rel: string,
+    isFile: boolean
+  ) => { fileLog: boolean; fileBlame: boolean; fileDiff: boolean; folderLog: boolean };
+  onGitInspect?: (kind: 'fileLog' | 'fileBlame' | 'fileDiff' | 'folderLog', peId: string, rel: string) => void;
   /** The Explorer tree — kept mounted underneath; shown only while the query is empty. */
   children: React.ReactNode;
 };
 
-export const SearchPanel: React.FC<SearchPanelProps> = ({ roots, peNames, onRevealHit, onAddHit, children }) => {
+export const SearchPanel: React.FC<SearchPanelProps> = ({
+  roots,
+  peNames,
+  onRevealHit,
+  onAddHit,
+  onRename,
+  onDelete,
+  onRevealInFolder,
+  onCopyRelativePath,
+  onCopyAbsolutePath,
+  getGitMenuCaps,
+  onGitInspect,
+  children,
+}) => {
   const { t } = useTranslation();
   const [query, setQuery] = useState('');
   const [scope, setScope] = useState('');
@@ -163,48 +190,158 @@ export const SearchPanel: React.FC<SearchPanelProps> = ({ roots, peNames, onReve
           {showEmpty && (
             <div className='px-8px py-6px text-t-secondary text-13px'>{t('conversation.explorer.search.empty')}</div>
           )}
-          {rows.map((hit) => (
-            <div
-              key={searchHitKey(hit)}
-              role='button'
-              tabIndex={0}
-              onClick={() => handleReveal(hit)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
-                  handleReveal(hit);
-                }
-              }}
-              className='group flex items-center gap-4px px-8px py-3px rd-4px cursor-pointer hover:bg-2 min-w-0'
-              title={hit.relative_path}
-            >
-              <FileTypeIcon node={{ name: hit.name, relativePath: hit.relative_path, isFile: true }} />
-              {/* File names/paths are code-like: keep LTR under an RTL document. */}
-              <span dir='ltr' className='overflow-hidden text-ellipsis whitespace-nowrap flex-shrink-0 max-w-[45%]'>
-                {hit.name}
-              </span>
-              <span
-                dir='ltr'
-                className='overflow-hidden text-ellipsis whitespace-nowrap text-t-tertiary text-12px flex-1 min-w-0'
+          {rows.map((hit) => {
+            const desktop = isElectronDesktop();
+            const gitCaps =
+              desktop && onGitInspect && getGitMenuCaps
+                ? getGitMenuCaps(hit.pe_id, hit.relative_path, true)
+                : undefined;
+            const menuCaps: ExplorerMenuCaps = {
+              addToChat: Boolean(onAddHit),
+              gitFileLog: Boolean(gitCaps?.fileLog),
+              gitFileBlame: Boolean(gitCaps?.fileBlame),
+              gitFileDiff: Boolean(gitCaps?.fileDiff),
+              gitFolderLog: false,
+              revealInFolder: Boolean(onRevealInFolder) && desktop,
+              copyRelativePath: Boolean(onCopyRelativePath),
+              copyAbsolutePath: Boolean(onCopyAbsolutePath) && desktop,
+              newFile: false,
+              newDir: false,
+              rename: Boolean(onRename),
+              delete: Boolean(onDelete),
+              remove: false,
+            };
+            const menuSections = explorerContextMenuSections(menuCaps);
+
+            const onClickMenuItem = (menuKey: string, event: { stopPropagation?: () => void }) => {
+              event?.stopPropagation?.();
+              if (menuKey === 'addToChat') onAddHit?.(hit);
+              else if (menuKey === 'gitFileLog') onGitInspect?.('fileLog', hit.pe_id, hit.relative_path);
+              else if (menuKey === 'gitFileBlame') onGitInspect?.('fileBlame', hit.pe_id, hit.relative_path);
+              else if (menuKey === 'gitFileDiff') onGitInspect?.('fileDiff', hit.pe_id, hit.relative_path);
+              else if (menuKey === 'revealInFolder') onRevealInFolder?.(hit.pe_id, hit.relative_path);
+              else if (menuKey === 'copyRelativePath') onCopyRelativePath?.(hit.pe_id, hit.relative_path, hit.name);
+              else if (menuKey === 'copyAbsolutePath') onCopyAbsolutePath?.(hit.pe_id, hit.relative_path);
+              else if (menuKey === 'rename') onRename?.(hit.pe_id, hit.relative_path, hit.name);
+              else if (menuKey === 'delete') onDelete?.(hit.pe_id, hit.relative_path, hit.name);
+            };
+
+            const renderMenuItem = (key: ExplorerMenuItemKey): React.ReactNode => {
+              switch (key) {
+                case 'addToChat':
+                  return <Menu.Item key='addToChat'>{t('conversation.explorer.contextMenu.addToChat')}</Menu.Item>;
+                case 'gitFileLog':
+                  return <Menu.Item key='gitFileLog'>{t('sourceGit.explorerMenu.fileLog')}</Menu.Item>;
+                case 'gitFileBlame':
+                  return <Menu.Item key='gitFileBlame'>{t('sourceGit.explorerMenu.fileBlame')}</Menu.Item>;
+                case 'gitFileDiff':
+                  return <Menu.Item key='gitFileDiff'>{t('sourceGit.explorerMenu.fileDiff')}</Menu.Item>;
+                case 'revealInFolder':
+                  return (
+                    <Menu.Item key='revealInFolder'>{t('conversation.workspace.contextMenu.openLocation')}</Menu.Item>
+                  );
+                case 'copyRelativePath':
+                  return (
+                    <Menu.Item key='copyRelativePath'>
+                      {t('conversation.explorer.contextMenu.copyRelativePath')}
+                    </Menu.Item>
+                  );
+                case 'copyAbsolutePath':
+                  return (
+                    <Menu.Item key='copyAbsolutePath'>
+                      {t('conversation.explorer.contextMenu.copyAbsolutePath')}
+                    </Menu.Item>
+                  );
+                case 'rename':
+                  return <Menu.Item key='rename'>{t('conversation.explorer.contextMenu.rename')}</Menu.Item>;
+                case 'delete':
+                  return <Menu.Item key='delete'>{t('common.delete')}</Menu.Item>;
+                default:
+                  return null;
+              }
+            };
+
+            const renderMenu = () => (
+              <Menu className='explorer-context-menu' onClickMenuItem={onClickMenuItem}>
+                {menuSections.flatMap((keys, section) => {
+                  const items = keys.map(renderMenuItem);
+                  if (section === 0) return items;
+                  return [
+                    <div
+                      key={`sep-${section}`}
+                      className='explorer-context-menu-divider'
+                      role='separator'
+                      aria-hidden='true'
+                    />,
+                    ...items,
+                  ];
+                })}
+              </Menu>
+            );
+
+            const row = (
+              <div
+                key={searchHitKey(hit)}
+                role='button'
+                tabIndex={0}
+                onClick={() => handleReveal(hit)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    handleReveal(hit);
+                  }
+                }}
+                className='group flex items-center gap-4px px-8px py-3px rd-4px cursor-pointer hover:bg-2 min-w-0'
+                title={hit.relative_path}
               >
-                {peLabeledPath(hit.pe_id, hit.relative_path, peNames)}
-              </span>
-              {onAddHit && (
-                <Button
-                  type='text'
-                  size='mini'
-                  className='flex-shrink-0 opacity-0 group-hover:opacity-100'
-                  icon={<Plus theme='outline' size='14' />}
-                  aria-label={t('conversation.explorer.contextMenu.addToChat')}
-                  title={t('conversation.explorer.contextMenu.addToChat')}
-                  onClick={(e) => {
-                    e.stopPropagation(); // explicit action — must not trigger row reveal
-                    onAddHit(hit);
-                  }}
-                />
-              )}
-            </div>
-          ))}
+                <FileTypeIcon node={{ name: hit.name, relativePath: hit.relative_path, isFile: true }} />
+                {/* File names/paths are code-like: keep LTR under an RTL document. */}
+                <span dir='ltr' className='overflow-hidden text-ellipsis whitespace-nowrap flex-shrink-0 max-w-[45%]'>
+                  {hit.name}
+                </span>
+                <span
+                  dir='ltr'
+                  className='overflow-hidden text-ellipsis whitespace-nowrap text-t-tertiary text-12px flex-1 min-w-0'
+                >
+                  {peLabeledPath(hit.pe_id, hit.relative_path, peNames)}
+                </span>
+                {onAddHit && (
+                  <Button
+                    type='text'
+                    size='mini'
+                    className='flex-shrink-0 opacity-0 group-hover:opacity-100'
+                    icon={<Plus theme='outline' size='14' />}
+                    aria-label={t('conversation.explorer.contextMenu.addToChat')}
+                    title={t('conversation.explorer.contextMenu.addToChat')}
+                    onClick={(e) => {
+                      e.stopPropagation(); // explicit action — must not trigger row reveal
+                      onAddHit(hit);
+                    }}
+                  />
+                )}
+                {!desktop && menuSections.length > 0 && (
+                  <span onClick={(event) => event.stopPropagation()} onContextMenu={(event) => event.stopPropagation()}>
+                    <Dropdown trigger='click' position='br' droplist={renderMenu()}>
+                      <Button
+                        type='text'
+                        size='mini'
+                        className='flex-shrink-0'
+                        aria-label={t('common.more')}
+                        icon={<MoreOne theme='outline' size='16' />}
+                      />
+                    </Dropdown>
+                  </span>
+                )}
+              </div>
+            );
+
+            if (menuSections.length === 0) return row;
+            return (
+              <Dropdown key={searchHitKey(hit)} trigger='contextMenu' position='bl' droplist={renderMenu()}>
+                {row}
+              </Dropdown>
+            );
+          })}
           {owned && view.limitReached && (
             <div className='px-8px py-6px text-t-tertiary text-12px'>
               {t('conversation.explorer.search.limitReached', { count: view.total })}

@@ -4,14 +4,16 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useCallback, useEffect, useState } from 'react';
-import { Alert, Button, Empty, Message, Radio, Spin, Tooltip } from '@arco-design/web-react';
-import { ArrowLeft, FileDiff, GitCommit, History, LinkOut, User } from '@renderer/components/icons';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Alert, Button, Empty, Input, Message, Radio, Spin, Tooltip } from '@arco-design/web-react';
+import type { RefInputType } from '@arco-design/web-react/es/Input/interface';
+import { ArrowLeft, Down, FileDiff, GitCommit, History, LinkOut, Search, Up, User } from '@renderer/components/icons';
 import classNames from 'classnames';
 import { useTranslation } from 'react-i18next';
 import { gitWorkbench } from '@/common/adapter/ipcBridge';
 import type {
   GitBlameLine,
+  GitCommitDetails,
   GitCommitDiff,
   GitHistoryCommit,
   GitWorkbenchScope,
@@ -19,6 +21,7 @@ import type {
 import { usePreviewContext } from '@renderer/pages/conversation/Preview';
 import { getFileTypeInfo } from '@renderer/utils/file/fileType';
 import { HunkDiffViewer } from '../../shared/HunkDiffViewer';
+import { findTextMatches, renderHighlightedText, type TextMatchRange } from '../../shared/textSearch';
 import styles from './FileInspectorView.module.css';
 
 export type FileInspectorMode = 'fileLog' | 'fileBlame';
@@ -67,8 +70,133 @@ export const FileInspectorView: React.FC<FileInspectorViewProps> = ({
   const [blameLines, setBlameLines] = useState<GitBlameLine[]>([]);
   const [loadingBlame, setLoadingBlame] = useState(false);
   const [blameError, setBlameError] = useState<string>();
+  const [blameCommitDetails, setBlameCommitDetails] = useState<Record<string, GitCommitDetails>>({});
+  const inFlightDetailsRef = useRef<Set<string>>(new Set());
+
+  // Content search state (shared across Blame and File History)
+  const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedHistoryQuery, setDebouncedHistoryQuery] = useState('');
+  const [caseSensitive, setCaseSensitive] = useState(false);
+  const [matchesOnlyInBlame, setMatchesOnlyInBlame] = useState(false);
+  const [filterHistoryByContent, setFilterHistoryByContent] = useState(false);
+  const [activeMatchIndex, setActiveMatchIndex] = useState(0);
+  const [diffMatchCount, setDiffMatchCount] = useState(0);
+  const searchInputRef = useRef<RefInputType | null>(null);
+  const activeBlameMatchElRef = useRef<HTMLElement | null>(null);
 
   const scopeKey = `${scope.projectId}:${scope.peId}:${scope.relativePath}`;
+
+  useEffect(() => {
+    setBlameCommitDetails({});
+    inFlightDetailsRef.current.clear();
+  }, [scopeKey]);
+
+  useEffect(() => {
+    if (!searchQuery) {
+      setDebouncedHistoryQuery('');
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setDebouncedHistoryQuery(searchQuery);
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [searchQuery]);
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f') {
+        event.preventDefault();
+        searchInputRef.current?.focus();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
+
+  const blameSearch = useMemo(() => {
+    const rangesByLine = new Map<number, { matches: TextMatchRange[]; offset: number }>();
+    let total = 0;
+    if (!searchQuery) {
+      return { visibleLines: blameLines, rangesByLine, total: 0 };
+    }
+    const matchedLines: GitBlameLine[] = [];
+    for (const line of blameLines) {
+      const matches = findTextMatches(line.content, searchQuery, caseSensitive);
+      if (matches.length > 0) {
+        rangesByLine.set(line.line, { matches, offset: total });
+        total += matches.length;
+        matchedLines.push(line);
+      }
+    }
+    return {
+      visibleLines: matchesOnlyInBlame ? matchedLines : blameLines,
+      rangesByLine,
+      total,
+    };
+  }, [blameLines, searchQuery, caseSensitive, matchesOnlyInBlame]);
+
+  const totalMatches = mode === 'fileBlame' ? blameSearch.total : diffMatchCount;
+  const clampedActiveIndex = totalMatches > 0 ? ((activeMatchIndex % totalMatches) + totalMatches) % totalMatches : -1;
+
+  useEffect(() => {
+    setActiveMatchIndex(0);
+  }, [searchQuery, caseSensitive, mode, filePath, selectedCommit?.hash]);
+
+  useEffect(() => {
+    if (mode !== 'fileBlame' || !searchQuery || blameSearch.total === 0) return;
+    activeBlameMatchElRef.current?.scrollIntoView?.({ block: 'center', inline: 'nearest', behavior: 'smooth' });
+  }, [mode, searchQuery, blameSearch.total, activeMatchIndex, matchesOnlyInBlame]);
+
+  const stepMatch = useCallback(
+    (delta: number) => {
+      if (totalMatches === 0) return;
+      setActiveMatchIndex((prev) => (((prev + delta) % totalMatches) + totalMatches) % totalMatches);
+    },
+    [totalMatches]
+  );
+
+  const ensureBlameCommitDetails = useCallback(
+    (hash: string) => {
+      if (!hash || inFlightDetailsRef.current.has(hash) || blameCommitDetails[hash]) return;
+      inFlightDetailsRef.current.add(hash);
+      void gitWorkbench.details
+        .invoke({ scope, hash })
+        .then((details) => {
+          setBlameCommitDetails((prev) => (prev[hash] ? prev : { ...prev, [hash]: details }));
+        })
+        .catch(() => {
+          inFlightDetailsRef.current.delete(hash);
+        });
+    },
+    [scopeKey, blameCommitDetails]
+  );
+
+  const renderBlameCommitTooltip = (line: GitBlameLine) => {
+    const detail = blameCommitDetails[line.hash];
+    const messageText = detail?.body?.trim() || line.summary?.trim();
+    const authorText = detail?.commit?.authorName || line.author;
+    const timeSec = detail?.commit?.authorDate ?? line.authorTime;
+    const filesCount = detail?.files.length;
+    return (
+      <div className={styles.blameTooltipContent} data-testid='sourcegit-blame-tooltip'>
+        <div className={styles.blameTooltipHeader}>
+          <code className={styles.blameTooltipSha}>{line.hash.slice(0, 10)}</code>
+          {authorText && <span className={styles.blameTooltipMeta}>{authorText}</span>}
+          {timeSec ? (
+            <span className={styles.blameTooltipMeta}>{new Date(timeSec * 1000).toLocaleString()}</span>
+          ) : null}
+        </div>
+        {messageText && <div className={styles.blameTooltipMessage}>{messageText}</div>}
+        <div className={styles.blameTooltipFooter}>
+          {filesCount !== undefined && <span>{t('sourceGit.inspector.blameFilesChanged', { count: filesCount })}</span>}
+          <span>{t('sourceGit.inspector.blameClickHint')}</span>
+        </div>
+      </div>
+    );
+  };
+
+  const historyContentFilter =
+    filterHistoryByContent && debouncedHistoryQuery.length > 0 ? debouncedHistoryQuery : undefined;
 
   const loadFileLog = useCallback(
     async (append: boolean, skip = 0) => {
@@ -77,7 +205,12 @@ export const FileInspectorView: React.FC<FileInspectorViewProps> = ({
       try {
         const page = await gitWorkbench.fileHistory.invoke({
           scope,
-          query: { path: filePath, skip, limit: PAGE_SIZE },
+          query: {
+            path: filePath,
+            skip,
+            limit: PAGE_SIZE,
+            ...(historyContentFilter ? { contentText: historyContentFilter, caseSensitive } : {}),
+          },
         });
         setCommits((prev) => (append ? [...prev, ...page.commits] : page.commits));
         setHasMore(page.hasMore);
@@ -91,7 +224,7 @@ export const FileInspectorView: React.FC<FileInspectorViewProps> = ({
         setLoadingLog(false);
       }
     },
-    [scopeKey, filePath]
+    [scopeKey, filePath, historyContentFilter, caseSensitive]
   );
 
   useEffect(() => {
@@ -210,6 +343,111 @@ export const FileInspectorView: React.FC<FileInspectorViewProps> = ({
         </div>
       </div>
 
+      <div className={styles.searchBar} data-testid='sourcegit-inspector-search-bar'>
+        <div className={styles.searchInputWrap}>
+          <Input
+            ref={searchInputRef}
+            size='mini'
+            allowClear
+            prefix={<Search size='12' />}
+            value={searchQuery}
+            onChange={setSearchQuery}
+            placeholder={
+              mode === 'fileBlame'
+                ? t('sourceGit.inspector.searchBlamePlaceholder')
+                : t('sourceGit.inspector.searchLogPlaceholder')
+            }
+            data-testid='sourcegit-inspector-search-input'
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') {
+                event.preventDefault();
+                stepMatch(event.shiftKey ? -1 : 1);
+              } else if (event.key === 'Escape') {
+                setSearchQuery('');
+              }
+            }}
+          />
+        </div>
+
+        {searchQuery && (
+          <span
+            className={classNames(styles.matchCount, totalMatches === 0 && styles.matchCountEmpty)}
+            data-testid='sourcegit-inspector-match-count'
+          >
+            {totalMatches > 0
+              ? `${clampedActiveIndex + 1} / ${totalMatches}`
+              : t('sourceGit.inspector.noSearchMatches')}
+          </span>
+        )}
+
+        <div className='flex items-center gap-2px shrink-0'>
+          <Tooltip content={t('sourceGit.inspector.prevMatch')} mini>
+            <Button
+              size='mini'
+              type='text'
+              disabled={totalMatches === 0}
+              icon={<Up size='12' />}
+              aria-label={t('sourceGit.inspector.prevMatch')}
+              data-testid='sourcegit-inspector-search-prev'
+              onClick={() => stepMatch(-1)}
+            />
+          </Tooltip>
+          <Tooltip content={t('sourceGit.inspector.nextMatch')} mini>
+            <Button
+              size='mini'
+              type='text'
+              disabled={totalMatches === 0}
+              icon={<Down size='12' />}
+              aria-label={t('sourceGit.inspector.nextMatch')}
+              data-testid='sourcegit-inspector-search-next'
+              onClick={() => stepMatch(1)}
+            />
+          </Tooltip>
+          <Tooltip content={t('sourceGit.inspector.caseSensitive')} mini>
+            <Button
+              size='mini'
+              type={caseSensitive ? 'primary' : 'text'}
+              className='!px-6px font-mono text-11px'
+              aria-label={t('sourceGit.inspector.caseSensitive')}
+              data-testid='sourcegit-inspector-search-case'
+              onClick={() => setCaseSensitive((prev) => !prev)}
+            >
+              Aa
+            </Button>
+          </Tooltip>
+        </div>
+
+        {mode === 'fileBlame' ? (
+          <Tooltip content={t('sourceGit.inspector.matchesOnlyTip')} mini>
+            <Button
+              size='mini'
+              type={matchesOnlyInBlame ? 'primary' : 'outline'}
+              data-testid='sourcegit-inspector-blame-filter-matches'
+              onClick={() => setMatchesOnlyInBlame((prev) => !prev)}
+            >
+              {t('sourceGit.inspector.matchesOnly')}
+            </Button>
+          </Tooltip>
+        ) : (
+          <Tooltip content={t('sourceGit.inspector.filterHistoryByContentTip')} mini>
+            <Button
+              size='mini'
+              type={filterHistoryByContent ? 'primary' : 'outline'}
+              data-testid='sourcegit-inspector-log-filter-history'
+              onClick={() => {
+                setFilterHistoryByContent((prev) => {
+                  const next = !prev;
+                  if (next) setDebouncedHistoryQuery(searchQuery);
+                  return next;
+                });
+              }}
+            >
+              {t('sourceGit.inspector.filterHistoryByContent')}
+            </Button>
+          </Tooltip>
+        )}
+      </div>
+
       {mode === 'fileLog' ? (
         <div className={styles.logSplit} data-testid='sourcegit-file-log-view'>
           <div className={styles.commitList}>
@@ -219,7 +457,11 @@ export const FileInspectorView: React.FC<FileInspectorViewProps> = ({
                 <Spin />
               </div>
             ) : commits.length === 0 ? (
-              <Empty description={t('sourceGit.inspector.noHistory')} />
+              <Empty
+                description={
+                  historyContentFilter ? t('sourceGit.inspector.noMatchingHistory') : t('sourceGit.inspector.noHistory')
+                }
+              />
             ) : (
               <>
                 {commits.map((commit) => {
@@ -293,6 +535,10 @@ export const FileInspectorView: React.FC<FileInspectorViewProps> = ({
               truncated={commitDiff?.truncated}
               loading={loadingDiff}
               hunkMode='readonly'
+              searchQuery={searchQuery}
+              searchCaseSensitive={caseSensitive}
+              activeMatchIndex={activeMatchIndex}
+              onSearchMatchCountChange={setDiffMatchCount}
             />
           </div>
         </div>
@@ -310,26 +556,44 @@ export const FileInspectorView: React.FC<FileInspectorViewProps> = ({
             <div className='h-full flex items-center justify-center'>
               <Empty description={t('sourceGit.inspector.noBlame')} />
             </div>
+          ) : blameSearch.visibleLines.length === 0 ? (
+            <div className='h-full flex items-center justify-center'>
+              <Empty description={t('sourceGit.inspector.noSearchMatches')} />
+            </div>
           ) : (
-            blameLines.map((line, idx) => {
-              const prevHash = idx > 0 ? blameLines[idx - 1].hash : null;
+            blameSearch.visibleLines.map((line, idx) => {
+              const prevHash = idx > 0 ? blameSearch.visibleLines[idx - 1].hash : null;
               const isNewGroup = prevHash !== line.hash;
+              const hit = blameSearch.rangesByLine.get(line.line);
+              const hasActiveMatch =
+                hit !== undefined &&
+                clampedActiveIndex >= hit.offset &&
+                clampedActiveIndex < hit.offset + hit.matches.length;
               return (
                 <div
                   key={line.line}
-                  className={classNames(styles.blameRow, isNewGroup && idx > 0 && styles.blameGroupStart)}
+                  className={classNames(
+                    styles.blameRow,
+                    isNewGroup && idx > 0 && styles.blameGroupStart,
+                    hasActiveMatch && styles.blameRowActiveMatch
+                  )}
                 >
                   <span className={styles.blameCell}>
                     {isNewGroup ? (
                       line.committed ? (
-                        <Button
-                          size='mini'
-                          type='text'
-                          className='!p-0 !h-auto font-mono text-11px'
-                          onClick={() => onLocateCommit(line.hash)}
-                        >
-                          {line.hash.slice(0, 7)}
-                        </Button>
+                        <Tooltip position='right' content={renderBlameCommitTooltip(line)}>
+                          <Button
+                            size='mini'
+                            type='text'
+                            className='!p-0 !h-auto font-mono text-11px'
+                            data-testid={`sourcegit-blame-commit-${line.line}`}
+                            onMouseEnter={() => ensureBlameCommitDetails(line.hash)}
+                            onFocus={() => ensureBlameCommitDetails(line.hash)}
+                            onClick={() => onLocateCommit(line.hash)}
+                          >
+                            {line.hash.slice(0, 7)}
+                          </Button>
+                        </Tooltip>
                       ) : (
                         <span className='text-11px text-warning'>{t('sourceGit.inspector.uncommitted')}</span>
                       )
@@ -349,7 +613,20 @@ export const FileInspectorView: React.FC<FileInspectorViewProps> = ({
                   >
                     {line.line}
                   </span>
-                  <span className={styles.blameCode}>{line.content}</span>
+                  <span className={styles.blameCode}>
+                    {hit
+                      ? renderHighlightedText(
+                          line.content,
+                          hit.matches,
+                          hit.offset,
+                          clampedActiveIndex,
+                          { match: styles.searchMatch, active: styles.searchMatchActive },
+                          (el) => {
+                            if (el) activeBlameMatchElRef.current = el;
+                          }
+                        )
+                      : line.content}
+                  </span>
                 </div>
               );
             })

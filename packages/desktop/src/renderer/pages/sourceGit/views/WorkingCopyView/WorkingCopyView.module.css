@@ -74,6 +74,10 @@
   font-weight: 500;
 }
 
+.fileRowChecked {
+  background: color-mix(in srgb, rgb(var(--primary-6)) 8%, transparent);
+}
+
 .statusBadge {
   width: 16px;
   text-align: center;
