@@ -108,6 +108,74 @@ describe('project runtime', () => {
     expect(result.phase).toBe('succeeded');
     expect(result.summary).toContain('13');
   });
+  it('caps CBM_WORKERS safely by default and honors configured workers, excludeLibraries, and excludePaths', async () => {
+    fs.writeFileSync(
+      path.join(root, 'fixture.cjs'),
+      `const fs=require('node:fs'); const path=require('node:path'); if(process.argv.includes('index_repository')) { fs.writeFileSync(path.join(process.cwd(),'env-seen.json'), JSON.stringify({ workers: process.env.CBM_WORKERS, single: process.env.CBM_INDEX_SINGLE_THREAD, cbm: fs.readFileSync(path.join(process.cwd(),'.cbmignore'),'utf8') })); } console.log(JSON.stringify({isError:false,structuredContent:{nodes:13,folders:[]}}));`
+    );
+    const service = runtime();
+    await service.save(repo, config);
+    await service.start(repo);
+    expect((await finished(service)).phase).toBe('succeeded');
+    const autoSeen = JSON.parse(fs.readFileSync(path.join(repo, 'env-seen.json'), 'utf8'));
+    expect(Number(autoSeen.workers)).toBeGreaterThanOrEqual(1);
+    expect(Number(autoSeen.workers)).toBeLessThanOrEqual(4);
+    expect(autoSeen.single).toBeUndefined();
+
+    await service.save(repo, {
+      version: 1,
+      enabled: true,
+      mode: 'full',
+      workers: 1,
+      excludeLibraries: true,
+      excludePaths: ['software/project', 'source/custom_chip'],
+    });
+    expect((await service.get(repo)).config).toEqual({
+      version: 1,
+      enabled: true,
+      mode: 'full',
+      workers: 1,
+      excludeLibraries: true,
+      excludePaths: ['software/project', 'source/custom_chip'],
+    });
+    await service.start(repo);
+    expect((await finished(service)).phase).toBe('succeeded');
+    const singleSeen = JSON.parse(fs.readFileSync(path.join(repo, 'env-seen.json'), 'utf8'));
+    expect(singleSeen.workers).toBe('1');
+    expect(singleSeen.single).toBe('1');
+    expect(singleSeen.cbm).toContain('/software/project/');
+    expect(singleSeen.cbm).toContain('/source/custom_chip/');
+
+    await expect(service.save(repo, { ...config, workers: 0 })).rejects.toThrow(/Invalid codebase-memory/i);
+    await expect(service.save(repo, { ...config, excludePaths: ['../outside'] })).rejects.toThrow(
+      /Invalid codebase-memory/i
+    );
+    await expect(service.save(repo, { ...config, includePaths: ['../outside'] })).rejects.toThrow(
+      /Invalid codebase-memory/i
+    );
+  });
+  it('lists classified project directories and persists includePaths overrides', async () => {
+    fs.mkdirSync(path.join(repo, 'software', 'project'), { recursive: true });
+    fs.mkdirSync(path.join(repo, 'source', 'app'), { recursive: true });
+    fs.mkdirSync(path.join(repo, 'source', 'Driver_STM32'), { recursive: true });
+    const service = runtime();
+    const dirs = await service.listDirs(repo);
+    expect(dirs).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ path: 'software/project', autoExcluded: true, autoReason: 'project' }),
+        expect.objectContaining({ path: 'source/Driver_STM32', autoExcluded: true, autoReason: 'driver' }),
+        expect.objectContaining({ path: 'source/app', autoExcluded: false }),
+      ])
+    );
+    await service.save(repo, {
+      version: 1,
+      enabled: true,
+      mode: 'full',
+      excludeLibraries: true,
+      includePaths: ['source/Driver_STM32'],
+    });
+    expect((await service.get(repo)).config.includePaths).toEqual(['source/Driver_STM32']);
+  });
   it('restores source-only overlays after successful native indexing', async () => {
     execFileSync('git', ['-C', repo, 'init', '-q'], { windowsHide: true });
     const excludePath = path.join(repo, '.git', 'info', 'exclude');

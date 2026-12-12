@@ -190,6 +190,80 @@ describe('existing conversation workflow agent', () => {
       '调整 3.3V 掉电检测阈值'
     );
   });
+  it('extracts draft JSON even when surrounded by tool narration, prose, or raw newlines inside strings', () => {
+    const narrated = [
+      '我先查看一下这几个文件的具体改动。',
+      '```json',
+      '{',
+      '  "reason": "【BUG[x]】修复费率存储异常",',
+      '  "scope": "【费率】",',
+      '  "solution": "1. 修正费率结构体对齐',
+      '2. 补充掉电校验",',
+      '  "impact": "【EEPROM】费率结构体新增校验字",',
+      '  "tests": ""',
+      '}',
+      '```',
+      '以上为提交说明草稿。',
+    ].join('\n');
+
+    expect(parseCommitDraft(narrated)).toEqual({
+      reason: '【BUG[x]】修复费率存储异常',
+      scope: '【费率】',
+      solution: '1. 修正费率结构体对齐\n2. 补充掉电校验',
+      impact: '【EEPROM】费率结构体新增校验字',
+      tests: '',
+    });
+  });
+  it('falls back to parsing the 5-section Chinese template if the model replies without JSON', () => {
+    const templateReply = [
+      '好的，草稿如下：',
+      '【修改原因】: 【REQ[42]】支持曲线分段存储',
+      '【修改范围】: 【曲线】',
+      '【修改方案】:',
+      '1. 调整曲线存储块头结构',
+      '2. 补充初始化清零逻辑',
+      '【影响评估】: 【DATAFLASH】曲线存储块头扩展 4 字节',
+      '【测试步骤】: 烧录表计抄读曲线数据正常',
+    ].join('\n');
+
+    expect(parseCommitDraft(templateReply)).toEqual({
+      reason: '【REQ[42]】支持曲线分段存储',
+      scope: '【曲线】',
+      solution: '1. 调整曲线存储块头结构\n2. 补充初始化清零逻辑',
+      impact: '【DATAFLASH】曲线存储块头扩展 4 字节',
+      tests: '烧录表计抄读曲线数据正常',
+    });
+  });
+  it('retries briefly when runtime reports idle before the assistant message is persisted and includes diff context', async () => {
+    const request = vi
+      .fn()
+      .mockResolvedValueOnce(runtime(false, null))
+      .mockResolvedValueOnce({ turn_id: 'workflow-turn', msg_id: 'request-message' })
+      .mockResolvedValueOnce(runtime(false, null))
+      .mockResolvedValueOnce({
+        items: [{ id: 'request-message', type: 'text', position: 'right', hidden: true, content: {} }],
+        has_more_after: false,
+      })
+      .mockResolvedValueOnce(runtime(false, 'workflow-turn'))
+      .mockResolvedValueOnce({
+        items: [
+          { id: 'request-message', type: 'text', position: 'right', hidden: true, content: {} },
+          { id: 'answer', type: 'text', position: 'left', content: { content: JSON.stringify(fields) } },
+        ],
+        has_more_after: false,
+      });
+    const wait = vi.fn(async (): Promise<void> => {});
+    const service = createWorkflowAgentService({
+      request: request as Request,
+      capture: async () => new Map(),
+      readDiff: async () => 'Diff:\n+int v = 1;',
+      wait,
+    });
+    await expect(service.generateMessage('chat', 'repo', ['a.cpp'], fields, '')).resolves.toEqual(fields);
+    expect(wait).toHaveBeenCalledWith(1000);
+    const prompt = (request.mock.calls[1]?.[2] as { content?: string } | undefined)?.content ?? '';
+    expect(prompt).toContain('Selected changes summary:\nDiff:\n+int v = 1;');
+  });
   it('drops build and scan results across single-line and multi-point tests while keeping real self-tests', () => {
     expect(dropCheckOnlyNotes('编译通过，烧录到表计后费率切换正常')).toBe('烧录到表计后费率切换正常');
     expect(dropCheckOnlyNotes('台体验证冻结数据正确；编译成功')).toBe('台体验证冻结数据正确');

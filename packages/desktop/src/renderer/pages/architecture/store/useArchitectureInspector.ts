@@ -139,6 +139,24 @@ export function useArchitectureInspector(repoPath: string, active: boolean) {
     [i18n?.language, loadAll, repoPath, runAction, status?.config]
   );
 
+  const replaceConfig = useCallback(
+    (nextConfig: CodebaseMemoryConfig, autoStart = false) =>
+      runAction('config', async () => {
+        const payload: CodebaseMemoryConfig = { ...nextConfig, version: 1 };
+        const saved = await ipcBridge.codebaseMemory.save.invoke({ repoPath, config: payload });
+        if (!mountedRef.current) return;
+        setStatus(saved);
+        if (autoStart && payload.enabled && saved.available && saved.phase !== 'running') {
+          const started = await ipcBridge.codebaseMemory.start.invoke({ repoPath, language: i18n?.language });
+          if (mountedRef.current) setStatus(started);
+          if (started.phase !== 'running') await loadAll(true);
+        } else {
+          await loadAll(true);
+        }
+      }),
+    [i18n?.language, loadAll, repoPath, runAction]
+  );
+
   const syncIndex = useCallback(
     (bypassPrecheck = false) =>
       runAction('sync', async () => {
@@ -265,6 +283,7 @@ export function useArchitectureInspector(repoPath: string, active: boolean) {
     error,
     reload: () => loadAll(false),
     updateConfig,
+    replaceConfig,
     syncIndex,
     cancelIndex,
     includeFolder,

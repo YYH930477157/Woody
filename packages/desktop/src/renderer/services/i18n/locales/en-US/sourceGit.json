@@ -149,6 +149,8 @@
     "targetStaged": "Target: {{count}} staged files",
     "targetChecked": "Target: {{count}} selected unstaged files",
     "targetAllChanged": "Target: all {{count}} changed files",
+    "draftModel": "Draft agent/model: {{target}}",
+    "draftModelMissing": "Open a conversation first to generate commit message drafts",
     "commit": "Commit",
     "amendCommit": "Amend Commit",
     "commitAndPush": "Commit & Push",

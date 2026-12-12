@@ -4,13 +4,23 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
-const { detectGit, prepareSourceOnlyOverlay } =
+const { detectGit, listProjectDirectories, prepareSourceOnlyOverlay } =
   require('../../../resources/bundled-mcp/codebase-memory/lib/sourceFilter.cjs') as {
     detectGit(root: string): { topLevel: string; infoExclude: string } | null;
+    listProjectDirectories(
+      root: string,
+      options?: { maxDepth?: number; limit?: number; excludeLibraries?: boolean }
+    ): Array<{ path: string; depth: number; autoExcluded: boolean; autoReason?: string }>;
     prepareSourceOnlyOverlay(
       root: string,
       owner?: { indexLock?: string; indexToken?: string },
-      options?: { cFamily?: boolean; mode?: 'fast' | 'moderate' | 'full' }
+      options?: {
+        cFamily?: boolean;
+        mode?: 'fast' | 'moderate' | 'full';
+        excludeLibraries?: boolean;
+        excludePaths?: string[];
+        includePaths?: string[];
+      }
     ): {
       gitTrackedOnly: boolean;
       cSourcesOnly: boolean;
@@ -198,6 +208,131 @@ describe('source-only index overlay', () => {
 
     it('leaves the file types of other projects alone', () => {
       expect(ignored('', 'full', ['src/app.py', 'src/view.ts', 'src/native.h'], false)).toEqual([]);
+    });
+
+    it('skips software/project, chip drivers under source/, and third-party libraries by default while keeping business code', () => {
+      const root = makeRoot();
+      const dirs = [
+        'software/project',
+        'Software/Project',
+        'source/Driver_STM32',
+        'source/drv/fm33',
+        'source/ThirdParty/FreeRTOS',
+        'source/third_party/lwip',
+        'source/Custom_SDK',
+        'source/app',
+        'app/billing',
+        'drv/uart',
+      ];
+      for (const dir of dirs) fs.mkdirSync(path.join(root, dir), { recursive: true });
+      const overlay = prepareSourceOnlyOverlay(
+        root,
+        {},
+        { cFamily: true, mode: 'full', excludePaths: ['source/custom_sdk'] }
+      );
+      try {
+        git(root, 'init', '-q');
+        const args = ['-c', `core.excludesFile=${path.join(root, '.cbmignore')}`, 'check-ignore', '--no-index'];
+        const isIgnored = (file: string) => {
+          try {
+            git(root, ...args, file);
+            return true;
+          } catch {
+            return false;
+          }
+        };
+
+        // Excluded by default business-code filter + custom excludePaths
+        for (const excluded of [
+          'software/project/keil.c',
+          'Software/Project/ide.c',
+          'source/Driver_STM32/stm32_hal.c',
+          'source/drv/fm33/uart.c',
+          'source/ThirdParty/FreeRTOS/tasks.c',
+          'source/third_party/lwip/tcp.c',
+          'source/Custom_SDK/sdk.c',
+          'drv/uart/uart.c',
+          'thirdparty/lib/a.c',
+        ]) {
+          expect(isIgnored(excluded), `expected ${excluded} to be excluded`).toBe(true);
+        }
+
+        // Business code stays indexed
+        for (const kept of ['source/app/meter.c', 'source/app/meter.h', 'app/billing/bill.c', 'utils/crc.c']) {
+          expect(isIgnored(kept), `expected ${kept} to be indexed`).toBe(false);
+        }
+      } finally {
+        overlay.cleanup();
+      }
+    });
+
+    it('allows including driver and library folders when excludeLibraries is explicitly disabled', () => {
+      const root = makeRoot();
+      const overlay = prepareSourceOnlyOverlay(root, {}, { cFamily: true, mode: 'full', excludeLibraries: false });
+      try {
+        git(root, 'init', '-q');
+        const args = ['-c', `core.excludesFile=${path.join(root, '.cbmignore')}`, 'check-ignore', '--no-index'];
+        expect(() => git(root, ...args, 'drv/uart.c')).toThrow();
+        expect(() => git(root, ...args, 'source/driver/stm32.c')).toThrow();
+      } finally {
+        overlay.cleanup();
+      }
+    });
+
+    it('lists project directories with auto-exclusion reasons and honors explicit includePaths', () => {
+      const root = makeRoot();
+      for (const dir of [
+        'software/project',
+        'source/app',
+        'source/Driver_STM32',
+        'source/drv/uart',
+        'source/drv/spi',
+        'source/ThirdParty/FreeRTOS',
+        'build',
+      ]) {
+        fs.mkdirSync(path.join(root, dir), { recursive: true });
+      }
+
+      const listed = listProjectDirectories(root, { excludeLibraries: true });
+      const byPath = new Map(listed.map((item) => [item.path, item]));
+      expect(byPath.get('software/project')).toMatchObject({ autoExcluded: true, autoReason: 'project' });
+      expect(byPath.get('source/Driver_STM32')).toMatchObject({ autoExcluded: true, autoReason: 'driver' });
+      expect(byPath.get('source/ThirdParty')).toMatchObject({ autoExcluded: true, autoReason: 'thirdparty' });
+      expect(byPath.get('build')).toMatchObject({ autoExcluded: true, autoReason: 'build' });
+      expect(byPath.get('source/app')).toMatchObject({ autoExcluded: false });
+
+      const overlay = prepareSourceOnlyOverlay(
+        root,
+        {},
+        {
+          cFamily: true,
+          mode: 'full',
+          excludeLibraries: true,
+          includePaths: ['source/driver_stm32', 'source/drv/uart'],
+        }
+      );
+      try {
+        git(root, 'init', '-q');
+        const args = ['-c', `core.excludesFile=${path.join(root, '.cbmignore')}`, 'check-ignore', '--no-index'];
+        const isIgnored = (file: string) => {
+          try {
+            git(root, ...args, file);
+            return true;
+          } catch {
+            return false;
+          }
+        };
+
+        // Force-included C files are indexed while keeping C-only filter and excluded siblings intact
+        expect(isIgnored('source/Driver_STM32/stm32.c')).toBe(false);
+        expect(isIgnored('source/Driver_STM32/notes.txt')).toBe(true);
+        expect(isIgnored('source/drv/uart/uart.c')).toBe(false);
+        expect(isIgnored('source/drv/spi/spi.c')).toBe(true);
+        expect(isIgnored('source/app/meter.c')).toBe(false);
+        expect(isIgnored('software/project/keil.c')).toBe(true);
+      } finally {
+        overlay.cleanup();
+      }
     });
   });
 

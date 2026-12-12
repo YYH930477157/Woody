@@ -3,6 +3,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import type {
   CodebaseMemoryConfig,
+  CodebaseMemoryDirectoryItem,
   CodebaseMemoryFileSnippet,
   CodebaseMemoryInspection,
   CodebaseMemoryStatus,
@@ -60,6 +61,8 @@ export type CodebaseMemoryService = {
   saveExpertPack(repoPath: string, manifest: ExpertPackManifest): Promise<ExpertPacksState>;
   /** State of each expert's feature card, and the detected modules; can write missing briefs first. */
   moduleCards(repoPath: string, options?: ModuleCardsRequest): Promise<ModuleCards>;
+  /** List project directories up to depth 3 with auto-exclusion hints for the exclusion config modal. */
+  listDirs(repoPath: string): Promise<CodebaseMemoryDirectoryItem[]>;
   /** Full structured inspection payload for the native Architecture Workbench. */
   inspect(repoPath: string): Promise<CodebaseMemoryInspection>;
   /** Search indexed symbols and return callers, callees, and a source snippet. */

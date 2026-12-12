@@ -113,5 +113,53 @@ export function useCodebaseMemory(repoPath: string, visible: boolean, refreshTok
       if (mounted.current && revision.current === request) setBusy(undefined);
     }
   };
-  return { status, draft, dirty, loading, busy, error: readError ?? error, readFailed, updateDraft, run, reload: read };
+  /** Save a full config snapshot (used by the visual scan-scope modal) and optionally start indexing. */
+  const saveConfig = async (nextConfig: CodebaseMemoryConfig, startAfterSave = false): Promise<boolean> => {
+    if (actionPending.current || !status) return false;
+    if (readFailed || status.phase === 'running') return false;
+    actionPending.current = true;
+    const request = ++revision.current;
+    setBusy(startAfterSave ? 'start' : 'save');
+    setError(undefined);
+    try {
+      const saved = await ipcBridge.codebaseMemory.save.invoke({
+        repoPath,
+        config: { ...nextConfig, version: 1 },
+      });
+      if (!mounted.current || revision.current !== request) return false;
+      setStatus(saved);
+      edited.current = false;
+      setDirty(false);
+      setDraft(saved.config);
+      if (startAfterSave && saved.config.enabled && saved.available && saved.phase !== 'running') {
+        const started = await ipcBridge.codebaseMemory.start.invoke({
+          repoPath,
+          bypassPrecheck: false,
+          language: i18n?.language,
+        });
+        if (!mounted.current || revision.current !== request) return false;
+        setStatus(started);
+      }
+      return true;
+    } catch (cause) {
+      if (mounted.current && revision.current === request) setError(errorMessage(cause));
+      return false;
+    } finally {
+      actionPending.current = false;
+      if (mounted.current && revision.current === request) setBusy(undefined);
+    }
+  };
+  return {
+    status,
+    draft,
+    dirty,
+    loading,
+    busy,
+    error: readError ?? error,
+    readFailed,
+    updateDraft,
+    run,
+    saveConfig,
+    reload: read,
+  };
 }

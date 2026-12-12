@@ -128,8 +128,13 @@ export function useSourceGitRepo(
     }
   }, [scopeKey]);
 
+  // Reset any previous repository's operation banner only when switching repositories;
+  // external SCM status refreshes (e.g. from refreshRepo right after Pull/Push) must NOT dismiss errors.
   useEffect(() => {
     setLastOutcome(null);
+  }, [scopeKey]);
+
+  useEffect(() => {
     void refresh();
   }, [refresh, externalTrigger]);
 
@@ -151,6 +156,7 @@ export function useSourceGitRepo(
       if (operationId) activeOpIdRef.current = operationId;
       setBusy(true);
       setProgress(null);
+      setLastOutcome(null);
       try {
         const outcome = await gitWorkbench.operate.invoke({ scope, request, operationId });
         if (mountedRef.current) {

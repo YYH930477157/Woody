@@ -29,6 +29,7 @@ const api = vi.hoisted(() => ({
   inspect: vi.fn(),
   inspectSymbol: vi.fn(),
   readFileSnippet: vi.fn(),
+  listDirs: vi.fn(),
 }));
 
 vi.mock('@/common', () => ({
@@ -197,6 +198,8 @@ beforeEach(() => {
   api.saveExperts.mockResolvedValue({ file: 'D:/meter/.woody/experts.json', saved: null, cards: [], business: false });
   api.moduleCards.mockResolvedValue({ modules: [], experts: [] });
   api.start.mockResolvedValue(readyStatus);
+  api.save.mockImplementation(async ({ repoPath, config }) => ({ ...readyStatus, repoPath, config }));
+  api.listDirs.mockResolvedValue([]);
 });
 
 afterEach(() => {
@@ -270,5 +273,34 @@ describe('ArchitectureWorkbench', () => {
     );
     expect(await screen.findByText('secondList_run')).toBeInTheDocument();
     expect(screen.getAllByText('NVM_Write').length).toBeGreaterThan(0);
+  });
+
+  it('opens the visual scan-scope modal from the workbench toolbar and replaces saved exclusions cleanly', async () => {
+    api.get.mockResolvedValue({
+      ...readyStatus,
+      config: { version: 1, enabled: true, mode: 'full', workers: 2, excludePaths: ['source/old_lib'] },
+    });
+    api.listDirs.mockResolvedValue([
+      { path: 'source', depth: 1, autoExcluded: false },
+      { path: 'source/old_lib', depth: 2, autoExcluded: false },
+      { path: 'source/thirdparty', depth: 2, autoExcluded: true, autoReason: 'thirdparty' },
+    ]);
+
+    render(<ArchitectureWorkbench repoPath='D:/meter' />);
+    await screen.findByTestId('arch-health-view');
+
+    fireEvent.click(screen.getByTestId('arch-scope-config-btn'));
+    expect(await screen.findByTestId('codebase-dir-row-source/old_lib')).toBeInTheDocument();
+
+    // Re-check source/old_lib to clear it from excludePaths
+    fireEvent.click(screen.getByTestId('codebase-dir-check-source/old_lib'));
+    fireEvent.click(screen.getByTestId('codebase-scope-save'));
+
+    await waitFor(() =>
+      expect(api.save).toHaveBeenCalledWith({
+        repoPath: 'D:/meter',
+        config: { version: 1, enabled: true, mode: 'full', workers: 2 },
+      })
+    );
   });
 });

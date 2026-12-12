@@ -171,16 +171,313 @@ const INDEXER_SKIPPED_FILTERED = [
 // list keeps out anyway.
 const C_FAMILY_INDEXED = new Set(['obj']);
 
+/**
+ * Business-code-only default exclusions for C/C++ firmware projects:
+ * skip root `software/project`, chip/MCU driver libraries (under `source/` or root),
+ * and third-party libraries (under `source/` or root), including common case variants
+ * because codebase-memory-mcp matches `.cbmignore` case-sensitively.
+ */
+const BUSINESS_ONLY_C_RULES = [
+  // IDE / project folders at root or nested
+  '/software/project/',
+  '/Software/Project/',
+  '/Software/project/',
+  '/software/Project/',
+  '**/software/project/',
+  '**/Software/Project/',
+  // Third-party & external libraries (root, source/, or nested)
+  '**/third_party/',
+  '**/thirdparty/',
+  '**/third-party/',
+  '**/3rdparty/',
+  '**/3rd_party/',
+  '**/3rd-party/',
+  '**/3rd/',
+  '**/ThirdParty/',
+  '**/Third_Party/',
+  '**/Third-Party/',
+  '**/3rdParty/',
+  '**/3rd_Party/',
+  '**/THIRDPARTY/',
+  '**/THIRD_PARTY/',
+  '**/3RDPARTY/',
+  '**/vendor/',
+  '**/Vendor/',
+  '**/vendored/',
+  '**/external/',
+  '**/External/',
+  '**/externals/',
+  '**/Externals/',
+  // Embedded chip / MCU driver, HAL, BSP, CMSIS, RTOS & SDK libraries
+  '**/drv/',
+  '**/Drv/',
+  '**/DRV/',
+  '**/driver/',
+  '**/Driver/',
+  '**/DRIVER/',
+  '**/drivers/',
+  '**/Drivers/',
+  '**/DRIVERS/',
+  '**/driverlib/',
+  '**/DriverLib/',
+  '**/driver_lib/',
+  '**/Driver_Lib/',
+  '**/drvlib/',
+  '**/DrvLib/',
+  '**/drv_lib/',
+  '**/hal/',
+  '**/Hal/',
+  '**/HAL/',
+  '**/bsp/',
+  '**/Bsp/',
+  '**/BSP/',
+  '**/cmsis/',
+  '**/CMSIS/',
+  '**/mcu/',
+  '**/Mcu/',
+  '**/MCU/',
+  '**/chip/',
+  '**/Chip/',
+  '**/CHIP/',
+  '**/chips/',
+  '**/Chips/',
+  '**/periph/',
+  '**/Periph/',
+  '**/stdperiph/',
+  '**/StdPeriph/',
+  '**/std_periph/',
+  '**/Std_Periph/',
+  '**/fwlib/',
+  '**/FWLib/',
+  '**/FWLIB/',
+  '**/stddriver/',
+  '**/StdDriver/',
+  '**/libraries/',
+  '**/Libraries/',
+  '**/freertos/',
+  '**/FreeRTOS/',
+  '**/lwip/',
+  '**/lwIP/',
+  '**/mbedtls/',
+  '**/mbedTLS/',
+  '/source/lib/',
+  '/source/libs/',
+  '/Source/Lib/',
+  '/Source/Libs/',
+  '/source/device/',
+  '/Source/Device/',
+  '/source/startup/',
+  '/Source/Startup/',
+];
+
+const SOURCE_LIBRARY_DIR_PATTERN =
+  /^(?:drv|driver|drivers|driverlib|driver_lib|drvlib|drv_lib|hal|bsp|cmsis|mcu|chip|chips|periph|stdperiph|std_periph|stddriver|fwlib|device|startup|sdk|lib|libs|libraries|third[_-]?party|thirdparty|3rd[_-]?party|3rdparty|3rd|vendor|vendored|external|externals|freertos|lwip|mbedtls)(?:$|[_-])/i;
+const GLOBAL_LIBRARY_DIR_PATTERN =
+  /^(?:third[_-]?party|thirdparty|3rd[_-]?party|3rdparty|vendor|vendored|cmsis|freertos|lwip|mbedtls)$/i;
+const GLOBAL_DRIVER_DIR_PATTERN = /^(?:drv|driver|drivers|driverlib|driver_lib|hal|bsp|stdperiph|fwlib|stddriver)$/i;
+
+function normalizeRelativeExclude(value) {
+  if (typeof value !== 'string') return '';
+  return value
+    .trim()
+    .replace(/\\/g, '/')
+    .replace(/^\/+|\/+$/g, '');
+}
+
+/**
+ * Resolve exact on-disk casing for excluded directories up to 3 levels deep so
+ * case-sensitive `.cbmignore` matching catches e.g. `Software/Project`, `Source/Driver_STM32`,
+ * or `source/ThirdParty_Lib` on Windows.
+ */
+function discoverExactExcludedDirs(root, { excludeLibraries = false, excludePaths = [] } = {}) {
+  const exactRules = new Set();
+  const normalizedUserExcludes = excludePaths.map(normalizeRelativeExclude).filter(Boolean);
+  const lowerUserExcludes = new Set(normalizedUserExcludes.map((item) => item.toLowerCase()));
+
+  for (const item of normalizedUserExcludes) {
+    exactRules.add(`/${item}/`);
+  }
+
+  const queue = [{ abs: root, rel: '', depth: 0 }];
+  for (let visited = 0; queue.length > 0 && visited < 400; visited++) {
+    const current = queue.shift();
+    if (current.depth >= 3) continue;
+    let entries;
+    try {
+      entries = fs.readdirSync(current.abs, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      if (!entry.isDirectory() || entry.name.startsWith('.')) continue;
+      const rel = current.rel ? `${current.rel}/${entry.name}` : entry.name;
+      const relLower = rel.toLowerCase();
+
+      if (lowerUserExcludes.has(relLower)) {
+        exactRules.add(`/${rel}/`);
+        continue;
+      }
+
+      if (excludeLibraries) {
+        if (relLower === 'software/project' || relLower.endsWith('/software/project')) {
+          exactRules.add(`/${rel}/`);
+          continue;
+        }
+        const underSource = relLower.startsWith('source/') || /^[^/]+\/source\//.test(relLower);
+        if (
+          (underSource && SOURCE_LIBRARY_DIR_PATTERN.test(entry.name)) ||
+          GLOBAL_LIBRARY_DIR_PATTERN.test(entry.name) ||
+          GLOBAL_DRIVER_DIR_PATTERN.test(entry.name)
+        ) {
+          exactRules.add(`/${rel}/`);
+          continue;
+        }
+      }
+
+      if (current.depth + 1 < 3) {
+        queue.push({ abs: path.join(current.abs, entry.name), rel, depth: current.depth + 1 });
+      }
+    }
+  }
+  return [...exactRules];
+}
+
+const BUILD_OR_TEST_DIR_PATTERN =
+  /^(?:build|dist|out|target|tmp|temp|generated|gen|scripts|tools|test|tests|__tests__|fixtures|testdata|test_data|e2e|integration|node_modules|venv|\.venv)$/i;
+const THIRDPARTY_DIR_PATTERN =
+  /^(?:third[_-]?party|thirdparty|3rd[_-]?party|3rdparty|3rd|vendor|vendored|external|externals|freertos|lwip|mbedtls|cmsis)(?:$|[_-])/i;
+const DRIVER_DIR_PATTERN =
+  /^(?:drv|driver|drivers|driverlib|driver_lib|drvlib|drv_lib|hal|bsp|mcu|chip|chips|periph|stdperiph|std_periph|stddriver|fwlib|device|startup|sdk|lib|libs|libraries)(?:$|[_-])/i;
+
+function classifyAutoExcludedDir(relPath, entryName, { excludeLibraries = true } = {}) {
+  const relLower = relPath.toLowerCase();
+  if (BUILD_OR_TEST_DIR_PATTERN.test(entryName)) return 'build';
+  if (!excludeLibraries) return undefined;
+  if (relLower === 'software/project' || relLower.endsWith('/software/project')) return 'project';
+  const underSource = relLower.startsWith('source/') || /^[^/]+\/source\//.test(relLower);
+  if (THIRDPARTY_DIR_PATTERN.test(entryName) && (underSource || GLOBAL_LIBRARY_DIR_PATTERN.test(entryName))) {
+    return 'thirdparty';
+  }
+  if (underSource && DRIVER_DIR_PATTERN.test(entryName)) return 'driver';
+  if (GLOBAL_DRIVER_DIR_PATTERN.test(entryName)) return 'driver';
+  return undefined;
+}
+
+/**
+ * List real project directories up to depth 3 so the Architecture UI can let users
+ * visually check/uncheck which folders to skip or include.
+ */
+function listProjectDirectories(root, { maxDepth = 3, limit = 300, excludeLibraries = true } = {}) {
+  const items = [];
+  const walk = (absDir, relPrefix, depth) => {
+    if (depth > maxDepth || items.length >= limit) return;
+    let entries;
+    try {
+      entries = fs.readdirSync(absDir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    const dirs = entries
+      .filter((entry) => entry.isDirectory() && !entry.name.startsWith('.') && entry.name !== 'node_modules')
+      .sort((a, b) => a.name.localeCompare(b.name));
+    for (const entry of dirs) {
+      if (items.length >= limit) break;
+      const rel = relPrefix ? `${relPrefix}/${entry.name}` : entry.name;
+      const autoReason = classifyAutoExcludedDir(rel, entry.name, { excludeLibraries });
+      items.push({
+        path: rel,
+        depth,
+        autoExcluded: Boolean(autoReason),
+        ...(autoReason ? { autoReason } : {}),
+      });
+      if (depth < maxDepth) {
+        walk(path.join(absDir, entry.name), rel, depth + 1);
+      }
+    }
+  };
+  walk(root, '', 1);
+  return items;
+}
+
+/**
+ * Build `.cbmignore` re-include rules for explicit user-included directories.
+ * Only un-ignores (and re-masks siblings with `/*`) ancestor segments that are
+ * themselves excluded, so non-excluded siblings and C-family file filters stay intact.
+ */
+function buildIncludeDirRules(root, includePaths, { excludeLibraries = false, excludePaths = [] } = {}) {
+  const normalized = (Array.isArray(includePaths) ? includePaths : []).map(normalizeRelativeExclude).filter(Boolean);
+  if (normalized.length === 0) return [];
+
+  const lowerUserExcludes = new Set(
+    (Array.isArray(excludePaths) ? excludePaths : [])
+      .map(normalizeRelativeExclude)
+      .filter(Boolean)
+      .map((p) => p.toLowerCase())
+  );
+  const lowerIncludes = new Set(normalized.map((p) => p.toLowerCase()));
+
+  // Resolve exact on-disk casing and process shallower includes before deeper ones.
+  const resolvedList = normalized
+    .map((rel) => {
+      const segments = rel.split('/');
+      const resolvedSegments = [];
+      let cursor = root;
+      for (const seg of segments) {
+        let actual = seg;
+        try {
+          const entries = fs.readdirSync(cursor, { withFileTypes: true });
+          const match = entries.find((e) => e.isDirectory() && e.name.toLowerCase() === seg.toLowerCase());
+          if (match) actual = match.name;
+        } catch {
+          // Keep normalized segment when unreadable.
+        }
+        resolvedSegments.push(actual);
+        cursor = path.join(cursor, actual);
+      }
+      return resolvedSegments;
+    })
+    .sort((a, b) => a.length - b.length);
+
+  const ancestorRules = [];
+  const targetRules = [];
+  for (const resolvedSegments of resolvedList) {
+    let ancestryBlocked = false;
+    for (let i = 0; i < resolvedSegments.length - 1; i++) {
+      const seg = resolvedSegments[i];
+      const parent = resolvedSegments.slice(0, i + 1).join('/');
+      const parentLower = parent.toLowerCase();
+      const parentIncluded = lowerIncludes.has(parentLower);
+      const parentExcluded =
+        !parentIncluded &&
+        (ancestryBlocked ||
+          lowerUserExcludes.has(parentLower) ||
+          Boolean(classifyAutoExcludedDir(parent, seg, { excludeLibraries })));
+      if (parentExcluded) {
+        ancestorRules.push(`!/${parent}/`);
+        ancestorRules.push(`/${parent}/*`);
+        ancestryBlocked = true;
+      } else if (parentIncluded) {
+        ancestryBlocked = false;
+      }
+    }
+    const exactRel = resolvedSegments.join('/');
+    targetRules.push(`!/${exactRel}/`);
+  }
+  return [...new Set([...ancestorRules, ...targetRules])];
+}
+
 /** Rules that keep only C and C++ sources and headers, with the indexer's folder skips for `mode`. */
-function cFamilyRules(mode) {
+function cFamilyRules(mode, options = {}) {
   const skipped = (
     mode === 'full' ? INDEXER_SKIPPED_ALWAYS : [...INDEXER_SKIPPED_ALWAYS, ...INDEXER_SKIPPED_FILTERED]
   ).filter((name) => !C_FAMILY_INDEXED.has(name));
+  const excludeLibraries = options.excludeLibraries !== false;
   return [
     '*',
     '!*/',
     ...C_FAMILY_EXTENSIONS.map((extension) => `!*.${extension}`),
     ...skipped.map((name) => `**/${name}/`),
+    ...(excludeLibraries ? BUSINESS_ONLY_C_RULES : []),
   ];
 }
 
@@ -452,12 +749,18 @@ function prepareSourceOnlyOverlay(root, indexOwner = {}, options = {}) {
   try {
     if (git) install(git.infoExclude, ['*'], false);
     // Prepended: the user's own lines come after and can still include a folder or a file type.
-    const rules = options.cFamily
+    const excludeLibraries = options.cFamily ? options.excludeLibraries !== false : options.excludeLibraries === true;
+    const excludePaths = Array.isArray(options.excludePaths) ? options.excludePaths : [];
+    const includePaths = Array.isArray(options.includePaths) ? options.includePaths : [];
+    const dynamicExcludes = discoverExactExcludedDirs(root, { excludeLibraries, excludePaths });
+    const includeRules = buildIncludeDirRules(root, includePaths, { excludeLibraries, excludePaths });
+    const baseRules = options.cFamily
       ? [
-          ...cFamilyRules(options.mode),
+          ...cFamilyRules(options.mode, { excludeLibraries }),
           ...SOURCE_ONLY_RULES.filter((rule) => !C_FAMILY_INDEXED.has(rule.replace(/^\*\*\/|\/$/g, ''))),
         ]
-      : SOURCE_ONLY_RULES;
+      : [...SOURCE_ONLY_RULES, ...(excludeLibraries ? BUSINESS_ONLY_C_RULES : [])];
+    const rules = [...new Set([...baseRules, ...dynamicExcludes, ...includeRules])];
     install(path.join(root, '.cbmignore'), rules, true);
   } catch (error) {
     for (const layer of [...layers].reverse()) restoreLayer(layer);
@@ -482,11 +785,14 @@ function prepareSourceOnlyOverlay(root, indexOwner = {}, options = {}) {
 }
 
 module.exports = {
+  BUSINESS_ONLY_C_RULES,
   C_FAMILY_EXTENSIONS,
   MARKER_END,
   MARKER_START,
   SOURCE_ONLY_RULES,
   cFamilyRules,
   detectGit,
+  discoverExactExcludedDirs,
+  listProjectDirectories,
   prepareSourceOnlyOverlay,
 };

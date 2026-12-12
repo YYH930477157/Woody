@@ -1,4 +1,6 @@
+import { execFile } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
+import { promisify } from 'node:util';
 
 import { httpRequest } from '@/common/adapter/httpBridge';
 import type { CommitMessageFields } from '@/common/types/sourceControl/gitWorkflowTypes';
@@ -6,6 +8,42 @@ import type { TConversationRuntimeSummary } from '@/common/config/storage';
 import type { CommitWorkflowRepair } from './commitWorkflowService';
 import { COMMIT_MESSAGE_TEMPLATE, normalizeCommitMessageFields, WorkflowBlockedError } from './gitWorkflowModel';
 import { captureWorktree, changedWorktreePaths } from './worktreeGuard';
+
+const execFileAsync = promisify(execFile);
+const MAX_DIFF_CONTEXT_CHARS = 12_000;
+
+const readSelectedGitDiff = async (repoPath: string, selectedPaths: string[]): Promise<string> => {
+  if (!repoPath || selectedPaths.length === 0) return '';
+  const runGit = async (args: string[]): Promise<string> => {
+    try {
+      const { stdout } = await execFileAsync('git', args, {
+        cwd: repoPath,
+        encoding: 'utf8',
+        timeout: 5_000,
+        maxBuffer: 256 * 1024,
+        windowsHide: true,
+      });
+      return stdout;
+    } catch {
+      return '';
+    }
+  };
+  const [statusOut, diffHead] = await Promise.all([
+    runGit(['status', '--short', '--', ...selectedPaths]),
+    runGit(['diff', 'HEAD', '--no-ext-diff', '--no-textconv', '--', ...selectedPaths]),
+  ]);
+  const diffOut = diffHead || (await runGit(['diff', '--no-ext-diff', '--no-textconv', '--', ...selectedPaths]));
+  const combined = [
+    statusOut.trim() ? `Status:\n${statusOut.trim()}` : '',
+    diffOut.trim() ? `Diff:\n${diffOut.trim()}` : '',
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+  if (!combined) return '';
+  return combined.length > MAX_DIFF_CONTEXT_CHARS
+    ? `${combined.slice(0, MAX_DIFF_CONTEXT_CHARS)}\n...(diff truncated)`
+    : combined;
+};
 
 type Conversation = { runtime?: TConversationRuntimeSummary };
 type Message = {
@@ -26,6 +64,7 @@ type Request = <T>(method: string, path: string, body?: unknown) => Promise<T>;
 type AgentDependencies = {
   request: Request;
   capture: typeof captureWorktree;
+  readDiff: (repoPath: string, selectedPaths: string[]) => Promise<string>;
   wait: (ms: number) => Promise<void>;
   timeoutMs: number;
 };
@@ -92,35 +131,179 @@ const formatMultiPoint = (value: string): string => {
   return points.map((point, index) => `${index + 1}. ${point}`).join('\n');
 };
 
+/** Escape unescaped control chars (e.g. raw newlines) inside JSON double-quoted string literals. */
+const escapeControlCharsInJsonStrings = (input: string): string => {
+  let out = '';
+  let inString = false;
+  let escaped = false;
+  for (let i = 0; i < input.length; i += 1) {
+    const ch = input[i];
+    if (inString) {
+      if (escaped) {
+        out += ch;
+        escaped = false;
+      } else if (ch === '\\') {
+        out += ch;
+        escaped = true;
+      } else if (ch === '"') {
+        out += ch;
+        inString = false;
+      } else if (ch === '\n') {
+        out += '\\n';
+      } else if (ch === '\r') {
+        // Drop CR inside JSON string literals.
+      } else if (ch === '\t') {
+        out += '\\t';
+      } else {
+        out += ch;
+      }
+    } else {
+      if (ch === '"') inString = true;
+      out += ch;
+    }
+  }
+  return out;
+};
+
+const tryParseJsonRecord = (raw: string): Record<string, unknown> | null => {
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith('{') || !trimmed.endsWith('}')) return null;
+  for (const candidate of [trimmed, escapeControlCharsInJsonStrings(trimmed)]) {
+    try {
+      const parsed: unknown = JSON.parse(candidate);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        return parsed as Record<string, unknown>;
+      }
+    } catch {
+      // Try next fallback.
+    }
+  }
+  return null;
+};
+
+/** Extract top-level balanced `{ ... }` slices from text, ignoring braces inside quoted strings. */
+const extractBalancedJsonObjects = (text: string): string[] => {
+  const results: string[] = [];
+  let depth = 0;
+  let start = -1;
+  let inString = false;
+  let escaped = false;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === '\\') escaped = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+    } else if (ch === '{') {
+      if (depth === 0) start = i;
+      depth += 1;
+    } else if (ch === '}' && depth > 0) {
+      depth -= 1;
+      if (depth === 0 && start >= 0) {
+        results.push(text.slice(start, i + 1));
+        start = -1;
+      }
+    }
+  }
+  return results;
+};
+
+const DRAFT_KEYS = ['reason', 'scope', 'solution', 'impact', 'tests'] as const;
+
+const hasDraftShape = (record: Record<string, unknown>): boolean =>
+  DRAFT_KEYS.filter((key) => key in record).length >= 2;
+
+const TEMPLATE_SECTION_MAP: Record<
+  string,
+  keyof Pick<CommitMessageFields, 'reason' | 'scope' | 'solution' | 'impact' | 'tests'>
+> = {
+  修改原因: 'reason',
+  修改范围: 'scope',
+  修改方案: 'solution',
+  影响评估: 'impact',
+  测试步骤: 'tests',
+};
+
+/** Fallback when a model replies directly using the 5-section Chinese template instead of JSON. */
+const tryParseTemplateSections = (answer: string): Record<string, unknown> | null => {
+  const matches = [...answer.matchAll(/【(修改原因|修改范围|修改方案|影响评估|测试步骤)】\s*[:：]\s*/g)];
+  if (matches.length < 4) return null;
+  const record: Record<string, string> = {};
+  for (let i = 0; i < matches.length; i += 1) {
+    const current = matches[i];
+    const label = current[1];
+    const field = TEMPLATE_SECTION_MAP[label];
+    if (!field || current.index === undefined) continue;
+    const valueStart = current.index + current[0].length;
+    const valueEnd =
+      i + 1 < matches.length && matches[i + 1].index !== undefined ? matches[i + 1].index! : answer.length;
+    record[field] = answer.slice(valueStart, valueEnd).trim();
+  }
+  return hasDraftShape(record) ? record : null;
+};
+
+const extractDraftRecord = (answer: string): Record<string, unknown> | null => {
+  const stripped = answer
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/, '');
+  const direct = tryParseJsonRecord(stripped);
+  if (direct) return direct;
+
+  // Prefer the last fenced JSON block (earlier messages may contain tool-use narration).
+  const fencedMatches = [...answer.matchAll(/```(?:json)?\s*([\s\S]*?)```/gi)];
+  for (let i = fencedMatches.length - 1; i >= 0; i -= 1) {
+    const parsed = tryParseJsonRecord(fencedMatches[i][1] ?? '');
+    if (parsed && hasDraftShape(parsed)) return parsed;
+  }
+
+  // Fallback: scan for balanced JSON objects inside prose, preferring the last commit-draft object.
+  const objects = extractBalancedJsonObjects(answer);
+  for (let i = objects.length - 1; i >= 0; i -= 1) {
+    const parsed = tryParseJsonRecord(objects[i]);
+    if (parsed && hasDraftShape(parsed)) return parsed;
+  }
+
+  // Fallback: model replied directly in the 5-section Chinese template.
+  return tryParseTemplateSections(answer);
+};
+
 /**
  * Accept only a draft with every required field, never fabricated defaults.
  * Test steps may be empty: only the user knows the self-test they ran.
  */
 export const parseCommitDraft = (answer: string): CommitMessageFields => {
-  const text = answer
-    .trim()
-    .replace(/^```(?:json)?\s*/i, '')
-    .replace(/\s*```$/, '');
-  let value: unknown;
-  try {
-    value = JSON.parse(text) as unknown;
-  } catch {
-    throw new WorkflowBlockedError('agentFailed', 'The commit draft is not valid JSON');
+  const trimmed = answer.trim();
+  if (!trimmed) {
+    throw new WorkflowBlockedError('agentFailed', 'The agent returned an empty draft response');
   }
-  if (!value || typeof value !== 'object') throw new WorkflowBlockedError('agentFailed');
-  const record = value as Record<string, unknown>;
+  const record = extractDraftRecord(trimmed);
+  if (!record) {
+    const preview = trimmed.replace(/\s+/g, ' ').slice(0, 240);
+    throw new WorkflowBlockedError('agentFailed', `The commit draft is not valid JSON: ${preview}`);
+  }
   const draft = { tests: '' } as CommitMessageFields;
   for (const field of ['reason', 'scope', 'impact'] as const) {
     const item = record[field];
-    if (typeof item !== 'string' || !oneLine(item)) throw new WorkflowBlockedError('agentFailed');
+    if (typeof item !== 'string' || !oneLine(item)) {
+      throw new WorkflowBlockedError('agentFailed', `Missing or empty commit draft field: ${field}`);
+    }
     draft[field] = oneLine(item);
   }
   const solution = record.solution;
-  if (typeof solution !== 'string' || !formatMultiPoint(solution)) throw new WorkflowBlockedError('agentFailed');
+  if (typeof solution !== 'string' || !formatMultiPoint(solution)) {
+    throw new WorkflowBlockedError('agentFailed', 'Missing or empty commit draft field: solution');
+  }
   draft.solution = formatMultiPoint(solution);
 
   const tests = record.tests ?? '';
-  if (typeof tests !== 'string') throw new WorkflowBlockedError('agentFailed');
+  if (typeof tests !== 'string') {
+    throw new WorkflowBlockedError('agentFailed', 'Invalid commit draft field type: tests');
+  }
   draft.tests = formatMultiPoint(tests);
   const normalized = normalizeCommitMessageFields(draft);
   return { ...normalized, tests: dropCheckOnlyNotes(normalized.tests) };
@@ -147,6 +330,7 @@ export const createWorkflowAgentService = (dependencies: Partial<AgentDependenci
   const {
     request = httpRequest,
     capture = captureWorktree,
+    readDiff = readSelectedGitDiff,
     wait = (ms: number) => delay(ms),
     timeoutMs = 600_000,
   } = dependencies;
@@ -236,6 +420,7 @@ export const createWorkflowAgentService = (dependencies: Partial<AgentDependenci
       if (!turnId || !sent.msg_id) throw new WorkflowBlockedError('agentFailed');
       onTurnAccepted?.(turnId);
       const deadline = Date.now() + timeoutMs;
+      let emptyIdlePolls = 0;
       while (Date.now() < deadline) {
         await assertBoundary();
         const current = await boundedRequest<Conversation>('GET', base);
@@ -244,8 +429,15 @@ export const createWorkflowAgentService = (dependencies: Partial<AgentDependenci
         if (runtime.turn_id && runtime.turn_id !== turnId) throw new WorkflowBlockedError('conversationBusy');
         if (!runtime.is_processing && runtime.can_send_message) {
           const answer = await readAnswer(base, sent.msg_id);
-          await assertBoundary();
-          return answer;
+          if (answer.trim()) {
+            await assertBoundary();
+            return answer;
+          }
+          emptyIdlePolls += 1;
+          if (emptyIdlePolls >= 5) {
+            await assertBoundary();
+            return answer;
+          }
         }
         await wait(1000);
       }
@@ -291,14 +483,15 @@ export const createWorkflowAgentService = (dependencies: Partial<AgentDependenci
       fields: CommitMessageFields,
       verification: string,
       onTurnAccepted?: (turnId: string) => void
-    ): Promise<CommitMessageFields> =>
-      parseCommitDraft(
+    ): Promise<CommitMessageFields> => {
+      const diffContext = await readDiff(repoPath, selectedPaths).catch(() => '');
+      return parseCommitDraft(
         await run(
           conversationId,
           repoPath,
           selectedPaths,
           [
-            'Draft a commit message based on this conversation and the selected changes.',
+            'Draft a concise commit message based on this conversation and the selected changes.',
             `Repository: ${repoPath}`,
             `Selected files: ${JSON.stringify(selectedPaths)}`,
             'Do not modify any files, run builds, stage, commit, push, or change branches.',
@@ -310,14 +503,16 @@ export const createWorkflowAgentService = (dependencies: Partial<AgentDependenci
             'For 修改方案, state concisely what was changed without code details or reasons. For a single change, write one short sentence of at most about 30 characters (such as 修正状态字更新条件). When there are multiple distinct points, separate each point onto its own numbered line with \\n (e.g. "1. 修正状态字更新条件\\n2. 补充越界保护"), at most 3-4 short points, never one long paragraph.',
             'For 影响评估, use exactly one of 【EEPROM】, 【DATAFLASH】, 【LEGAL】, 【兼容性】, 【效率】, 【其他】, or 【无影响】. For no impact, return only 【无影响】. If EEPROM (EE) or DataFlash storage structure/layout (address, struct size, field order, NVM mapping) is affected, use 【EEPROM】 or 【DATAFLASH】 followed by a brief note of the storage structure change (e.g. 【EEPROM】费率参数结构体新增字段，升级需初始化 or 【DATAFLASH】曲线存储块布局调整). For other impacts, follow the tag with one brief phrase. No risk analysis or speculation.',
             'For 测试步骤, write only functional self-tests seen in this conversation that exercise the changed behavior (such as on a meter, test bench, serial port, debugger, or unit/integration test case) with brief results. For a single test, write one short sentence; when there are multiple test points, separate each point onto its own numbered line with \\n (e.g. "1. 表计验证费率切换正常\\n2. 掉电上电抄读EE参数无异常"), never one long paragraph. Never mention compiling, building, static scans, lint or type checks: the commit workflow runs those itself. If there is no such test, return an empty string so the user can fill it in; never claim tests you have not observed.',
-            'Return only a JSON object with the string fields reason, scope, solution, impact and tests. All but tests must be nonempty.',
+            'Return ONLY a valid JSON object (use \\n inside strings for line breaks, no surrounding prose) with the string fields reason, scope, solution, impact and tests. All but tests must be nonempty.',
             'Use the conversation language for the field content. Preserve any nonempty user draft fields, but remove duplicated outer template labels if present.',
             `User draft: ${JSON.stringify(fields)}`,
+            ...(diffContext ? [`Selected changes summary:\n${diffContext}`] : []),
             ...(verification ? [`Workflow checks (context only, not test steps): ${verification}`] : []),
           ].join('\n'),
           false,
           onTurnAccepted
         )
-      ),
+      );
+    },
   };
 };

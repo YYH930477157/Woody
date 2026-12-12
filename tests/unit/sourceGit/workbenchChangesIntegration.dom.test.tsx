@@ -45,6 +45,8 @@ vi.mock('@renderer/pages/conversation/SourceControl/scmTransport', () => ({
   initScmRuntime: vi.fn(),
 }));
 
+const scmMock = vi.hoisted(() => ({ statusSeq: 1 }));
+
 vi.mock('@renderer/pages/conversation/SourceControl/scmStore', () => ({
   openScmProject: vi.fn(),
   setSelectedRepo: vi.fn(),
@@ -61,7 +63,7 @@ vi.mock('@renderer/pages/conversation/SourceControl/scmStore', () => ({
         head: { name: 'main', detached: false },
       },
     ],
-    statuses: {},
+    statuses: { 'repo-1': { seq: scmMock.statusSeq, resources: [] } },
     loadState: 'ready',
     discoveryFailures: [],
     selectedRepoId: 'repo-1',
@@ -273,5 +275,46 @@ describe('SourceGitWorkbench integration', () => {
       });
     });
     expect(await screen.findByText('conversation.explorer.scm.commit.generate')).toBeInTheDocument();
+  });
+
+  it('keeps pull failure banner visible across subsequent SCM status refreshes until closed', async () => {
+    scmMock.statusSeq = 1;
+    api.operate.mockImplementation(async ({ request }: { request: { kind: string } }) => {
+      if (request.kind === 'remote.list') {
+        return {
+          state: 'complete',
+          output: '',
+          data: { remotes: [{ name: 'origin', fetchUrl: 'https://x/r.git', pushUrl: 'https://x/r.git' }] },
+        };
+      }
+      if (request.kind === 'stash.list') return { state: 'complete', output: '', data: { stashes: [] } };
+      if (request.kind === 'worktree.list') return { state: 'complete', output: '', data: { worktrees: [] } };
+      if (request.kind === 'pull') {
+        return { state: 'error', output: 'fatal: Not possible to fast-forward, aborting.' };
+      }
+      return { state: 'complete', output: '', data: {} };
+    });
+
+    const { rerender } = render(<SourceGitWorkbench projectId='proj-1' repoPaths={{ 'pe-1': 'e:/repo' }} />);
+    await screen.findByTestId(`sourcegit-commit-row-${HEAD_SHA.slice(0, 7)}`);
+
+    // Open Pull menu and trigger ff-only pull
+    fireEvent.click(screen.getByTestId('sourcegit-btn-pull'));
+    fireEvent.click(await screen.findByText('sourceGit.toolbar.pullFfOnly'));
+
+    expect(await screen.findByTestId('sourcegit-operation-outcome')).toHaveTextContent(
+      'fatal: Not possible to fast-forward, aborting.'
+    );
+
+    // Simulate async refreshRepo() bumping scm statusSeq ~1s later
+    scmMock.statusSeq = 2;
+    rerender(<SourceGitWorkbench projectId='proj-1' repoPaths={{ 'pe-1': 'e:/repo' }} />);
+
+    // Error banner must remain visible rather than auto-dismissing
+    await waitFor(() => {
+      expect(screen.getByTestId('sourcegit-operation-outcome')).toHaveTextContent(
+        'fatal: Not possible to fast-forward, aborting.'
+      );
+    });
   });
 });

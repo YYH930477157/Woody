@@ -1,6 +1,7 @@
 import { bridge } from '@/common/platform/bridge';
 import type {
   CodebaseMemoryConfig,
+  CodebaseMemoryDirectoryItem,
   CodebaseMemoryFileSnippet,
   CodebaseMemoryInspection,
   CodebaseMemorySession,
@@ -60,6 +61,7 @@ export const codebaseMemory = {
     'codebase-memory.save-expert-pack'
   ),
   moduleCards: provider<ModuleCards, ProjectRequest & ModuleCardsRequest>('codebase-memory.module-cards'),
+  listDirs: provider<CodebaseMemoryDirectoryItem[], ProjectRequest>('codebase-memory.list-dirs'),
   inspect: provider<CodebaseMemoryInspection, ProjectRequest>('codebase-memory.inspect'),
   inspectSymbol: provider<CodebaseMemorySymbolInspection, ProjectRequest & { query: string }>(
     'codebase-memory.inspect-symbol'

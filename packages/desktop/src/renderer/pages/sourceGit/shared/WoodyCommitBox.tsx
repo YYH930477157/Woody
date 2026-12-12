@@ -10,6 +10,7 @@ import { Magic, ShieldCheck } from '@renderer/components/icons';
 import { useTranslation } from 'react-i18next';
 import { ipcBridge } from '@/common';
 import { gitWorkbench } from '@/common/adapter/ipcBridge';
+import type { TChatConversation } from '@/common/config/storage';
 import type {
   CommitMessageFields,
   GitWorkflowSession,
@@ -48,6 +49,18 @@ const EMPTY_FIELDS: CommitMessageFields = {
 };
 
 const FIELD_KEYS = ['reason', 'scope', 'solution', 'impact', 'tests'] as const;
+
+const describeDraftConversation = (conv: TChatConversation): string => {
+  const modelName =
+    'model' in conv && conv.model?.use_model
+      ? conv.model.use_model
+      : conv.type === 'acp' || conv.type === 'antigravity'
+        ? conv.extra.current_model_id || conv.extra.backend
+        : conv.type === 'codex'
+          ? conv.extra.codexModel || 'codex'
+          : conv.type;
+  return [conv.name?.trim(), modelName?.trim()].filter(Boolean).join(' · ');
+};
 
 const isWorkflowBusy = (state: GitWorkflowState): boolean =>
   state !== 'idle' &&
@@ -101,6 +114,7 @@ export const WoodyCommitBox: React.FC<WoodyCommitBoxProps> = ({
   const [wfDiagnostics, setWfDiagnostics] = useState<StaticScanDiagnostic[]>([]);
   const [wfOutput, setWfOutput] = useState('');
   const [draftReady, setDraftReady] = useState(false);
+  const [draftModelLabel, setDraftModelLabel] = useState<string>('');
   const activeReqRef = useRef<string | undefined>(undefined);
 
   const scopeKey = `${scope.projectId}:${scope.peId}:${scope.relativePath}`;
@@ -143,6 +157,27 @@ export const WoodyCommitBox: React.FC<WoodyCommitBoxProps> = ({
       cancelled = true;
     };
   }, [mode, repoPath]);
+
+  // Resolve the active conversation's name and model so the user knows which model drafts the commit message.
+  useEffect(() => {
+    if (mode !== 'woody' || !conversationId) {
+      setDraftModelLabel('');
+      return;
+    }
+    const getConv = ipcBridge.conversation?.get?.invoke;
+    if (!getConv) return;
+    let cancelled = false;
+    void getConv({ id: conversationId })
+      .then((conv) => {
+        if (!cancelled && conv) setDraftModelLabel(describeDraftConversation(conv));
+      })
+      .catch(() => {
+        if (!cancelled) setDraftModelLabel('');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [mode, conversationId]);
 
   const applySession = (session: GitWorkflowSession) => {
     setWfSessionId(session.id);
@@ -382,8 +417,19 @@ export const WoodyCommitBox: React.FC<WoodyCommitBoxProps> = ({
         </>
       ) : (
         <div className='flex flex-col gap-6px max-h-380px overflow-y-auto'>
-          <div className='text-11px text-t-tertiary' data-testid='sourcegit-woody-target-scope'>
-            {targetScopeLabel}
+          <div className='flex flex-col gap-2px text-11px text-t-tertiary'>
+            <div data-testid='sourcegit-woody-target-scope'>{targetScopeLabel}</div>
+            {conversationId ? (
+              draftModelLabel ? (
+                <div className='truncate' title={draftModelLabel} data-testid='sourcegit-woody-draft-model'>
+                  {t('sourceGit.commitBox.draftModel', { target: draftModelLabel })}
+                </div>
+              ) : null
+            ) : (
+              <div className='text-warning' data-testid='sourcegit-woody-draft-model-missing'>
+                {t('sourceGit.commitBox.draftModelMissing')}
+              </div>
+            )}
           </div>
           <div className='flex flex-wrap items-center gap-10px'>
             {(['clang-tidy', 'pc-lint'] as const).map((tool) => (

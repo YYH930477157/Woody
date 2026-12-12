@@ -36,6 +36,7 @@ export function initCodebaseMemoryBridge(): void {
   codebaseMemory.moduleCards.provider(({ repoPath, refresh, ids, language }) =>
     service.moduleCards(repoPath, { refresh: refresh === true, ids, language })
   );
+  codebaseMemory.listDirs.provider(({ repoPath }) => service.listDirs(repoPath));
   codebaseMemory.inspect.provider(({ repoPath }) => service.inspect(repoPath));
   codebaseMemory.inspectSymbol.provider(({ repoPath, query }) => service.inspectSymbol(repoPath, query));
   codebaseMemory.readFileSnippet.provider(({ repoPath, relativePath, highlightRanges }) =>

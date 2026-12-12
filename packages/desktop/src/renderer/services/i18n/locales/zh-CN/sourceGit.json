@@ -149,6 +149,8 @@
     "targetStaged": "本次提交/检查范围：已暂存 {{count}} 个文件",
     "targetChecked": "本次提交/检查范围：已勾选 {{count}} 个未暂存文件",
     "targetAllChanged": "本次提交/检查范围：全部 {{count}} 个变更文件",
+    "draftModel": "草稿生成使用对话/模型：{{target}}",
+    "draftModelMissing": "未关联活跃对话，请先打开一个对话再生成提交说明",
     "commit": "提交",
     "amendCommit": "修改上次提交",
     "commitAndPush": "提交并推送",

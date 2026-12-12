@@ -958,6 +958,41 @@
       "moderate": "Moderate",
       "full": "Full"
     },
+    "workers": "Indexing workers (CPU cap)",
+    "workerOptions": {
+      "auto": "Auto low-load (up to 4 cores, recommended)",
+      "one": "1 core (lowest memory)",
+      "two": "2 cores (low load)",
+      "four": "4 cores (balanced)",
+      "eight": "8 cores (high performance)"
+    },
+    "excludeLibraries": "Business code only (skip drivers & third-party libs)",
+    "excludeLibrariesHint": "Automatically skips software/project, driver/chip libraries (e.g. source/driver, drv, hal, cmsis), and third-party libraries.",
+    "openScopeModal": "Configure scan & excluded folders",
+    "scopeModal": {
+      "title": "Configure Scan Scope & Excluded Folders",
+      "summary": "Scanning {{included}} folders · Skipping {{skipped}} folders",
+      "saveAndIndex": "Save & Re-index",
+      "directoryListTitle": "Project directories (checked = scan, unchecked = skip)",
+      "filterPlaceholder": "Filter directories…",
+      "noDirs": "No matching directories",
+      "statusIncluded": "Scanning",
+      "statusForceIncluded": "Force included",
+      "statusManualSkipped": "Skipped",
+      "statusAutoSkipped": "Default skip",
+      "statusInheritedSkipped": "Skipped via parent",
+      "reasons": {
+        "project": "Auto skip · Project",
+        "driver": "Auto skip · Driver / Chip",
+        "thirdparty": "Auto skip · Third-party",
+        "build": "Auto skip · Build / Test"
+      },
+      "customAddLabel": "Add deeper or custom excluded directory",
+      "customPlaceholder": "e.g. source/vendor_sdk/chip_a",
+      "customAddBtn": "Add"
+    },
+    "excludePaths": "Extra excluded folders (one per line)",
+    "excludePathsPlaceholder": "software/project\nsource/drivers\nsource/thirdparty",
     "start": "Initialize / update index",
     "unsaved": "Save configuration before indexing.",
     "newConversationHint": "New project conversations load the architecture tools and skill when enabled. Explicit tool or skill exclusions are respected. Open a new conversation after saving.",
@@ -989,8 +1024,8 @@
       "permissionDenied": "Part of this folder is not readable by the current Windows account (access denied).",
       "missingBinary": "The bundled codebase-memory executable is missing from this installation.",
       "launcherMissing": "PowerShell 7 was not found and the direct launch also failed.",
-      "timeout": "The indexer did not finish before the timeout — a large project or a locked file can stall it.",
-      "workerCrash": "The index worker crashed (0xC0000005). If the folder is encrypted for this app, the worker was parsing ciphertext — fix the whitelist first.",
+      "timeout": "The indexer did not finish before the timeout — try lowering workers to 1–2 cores and excluding driver/third-party folders.",
+      "workerCrash": "The index worker crashed or ran out of memory. Try lowering workers to 1–2 cores and keeping business-code-only exclusions enabled; if encrypted, check the encryption whitelist.",
       "unknown": "The index failed for a reason Woody could not classify; the diagnostics report has the native output."
     },
     "skipped": {
@@ -1044,6 +1079,7 @@
       "startIndex": "Build index",
       "resync": "Resync index",
       "syncWithDrift": "Sync index ({{count}})",
+      "scopeConfigBtn": "Scan Scope",
       "legacyLens": "Legacy CBM Lens",
       "pipelineRunning": "Indexing repository, refreshing architecture map and feature cards…",
       "notIndexedYet": "Index this repository to inspect coverage, tasks, dependencies, and call chains.",

@@ -958,6 +958,41 @@
       "moderate": "适中",
       "full": "完整"
     },
+    "workers": "索引并发线程（防卡死 / 控内存）",
+    "workerOptions": {
+      "auto": "自动低负载（上限 4 核，推荐）",
+      "one": "1 核（最省内存 / 稳定优先）",
+      "two": "2 核（低负载）",
+      "four": "4 核（均衡）",
+      "eight": "8 核（高性能）"
+    },
+    "excludeLibraries": "仅扫描业务代码（自动排除驱动与第三方库）",
+    "excludeLibrariesHint": "默认跳过根目录 software/project、source 及根目录下的驱动/芯片库（driver/drv/hal/bsp/cmsis 等）与第三方库（thirdparty/3rdparty 等）。",
+    "openScopeModal": "可视化配置扫描 / 跳过目录",
+    "scopeModal": {
+      "title": "配置扫描范围与跳过目录",
+      "summary": "将扫描 {{included}} 个目录 · 跳过 {{skipped}} 个目录",
+      "saveAndIndex": "保存并立即索引",
+      "directoryListTitle": "项目目录（勾选 = 纳入扫描，取消勾选 = 跳过）",
+      "filterPlaceholder": "按目录路径筛选…",
+      "noDirs": "未找到匹配目录",
+      "statusIncluded": "纳入扫描",
+      "statusForceIncluded": "强制纳入",
+      "statusManualSkipped": "手动跳过",
+      "statusAutoSkipped": "默认跳过",
+      "statusInheritedSkipped": "随父目录跳过",
+      "reasons": {
+        "project": "默认跳过 · 项目目录",
+        "driver": "默认跳过 · 驱动/芯片库",
+        "thirdparty": "默认跳过 · 第三方库",
+        "build": "默认跳过 · 构建/测试"
+      },
+      "customAddLabel": "手动添加更深层或自定义跳过目录",
+      "customPlaceholder": "例如：source/vendor_sdk/chip_a",
+      "customAddBtn": "添加跳过"
+    },
+    "excludePaths": "自定义排除目录（每行一个相对路径）",
+    "excludePathsPlaceholder": "software/project\nsource/drivers\nsource/thirdparty",
     "start": "初始化 / 更新索引",
     "unsaved": "请先保存配置，再运行索引。",
     "newConversationHint": "启用后，新建项目会话会加载架构工具和技能；会尊重你明确取消的工具或技能。保存后请新建会话。",
@@ -989,8 +1024,8 @@
       "permissionDenied": "文件夹里有当前 Windows 账户读不了的条目（拒绝访问）。",
       "missingBinary": "安装包里缺少内置的 codebase-memory 索引程序，请用完整安装包重装。",
       "launcherMissing": "没找到 PowerShell 7，直接用索引程序启动也失败了。",
-      "timeout": "索引在超时前没有跑完——项目太大或有文件被占用都会卡住。",
-      "workerCrash": "索引工作进程崩溃了（0xC0000005 访问越界）。如果这个文件夹对 Woody 是密文，工作进程是在解析密文时崩的——请先解决加密白名单。",
+      "timeout": "索引在超时前没有跑完——建议把并发线程调低到 1~2 核并排除驱动/第三方库目录后再试。",
+      "workerCrash": "索引工作进程崩溃或超出内存预算。建议把并发线程降到 1~2 核并保持勾选“仅扫描业务代码”；若目录加密，请先解决加密白名单。",
       "unknown": "索引失败，但 Woody 没能归类原因；诊断报告里有原生程序的完整输出。"
     },
     "skipped": {
@@ -1044,6 +1079,7 @@
       "startIndex": "开始建立索引",
       "resync": "重新同步索引",
       "syncWithDrift": "增量同步索引 ({{count}})",
+      "scopeConfigBtn": "扫描与排除",
       "legacyLens": "旧版 CBM Lens",
       "pipelineRunning": "正在执行索引流水线：解析图谱 → 更新 architecture.md → 刷新专家卡片…",
       "notIndexedYet": "完成代码索引后，即可在此核对覆盖率、调度流、模块依赖与调用链。",

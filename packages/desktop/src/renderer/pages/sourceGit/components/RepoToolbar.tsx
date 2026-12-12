@@ -337,7 +337,12 @@ export const RepoToolbar: React.FC<RepoToolbarProps> = ({
           banner
           closable
           onClose={onClearOutcome}
-          content={<span className='text-12px whitespace-pre-wrap'>{outcomeText(lastOutcome, t)}</span>}
+          data-testid='sourcegit-operation-outcome'
+          content={
+            <div className='text-12px whitespace-pre-wrap break-words select-text max-h-160px overflow-y-auto'>
+              {outcomeText(lastOutcome, t)}
+            </div>
+          }
         />
       )}
     </div>

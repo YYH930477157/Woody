@@ -29,6 +29,7 @@ const mocks = vi.hoisted(() => ({
   fileHistory: vi.fn(),
   workflowDraft: vi.fn(),
   getProjectConfig: vi.fn(),
+  getConversation: vi.fn(),
   scmState: {
     projectId: 'p1',
     repositories: [
@@ -96,6 +97,9 @@ vi.mock('@/common', () => ({
       workflowCommit: { invoke: vi.fn() },
       workflowRetryPush: { invoke: vi.fn() },
       workflowProgress: { on: () => () => {} },
+    },
+    conversation: {
+      get: { invoke: (...args: unknown[]) => mocks.getConversation(...args) },
     },
   },
 }));
@@ -561,6 +565,13 @@ describe('WorkingCopyView multi-file selection & WoodyCommitBox multi-paragraph 
     mocks.getProjectConfig.mockReset().mockResolvedValue({
       commitChecks: { scanners: [], compile: false, autoRepair: false },
     });
+    mocks.getConversation.mockReset().mockResolvedValue({
+      id: 'conv-1',
+      name: '电表总管',
+      type: 'aionrs',
+      model: { use_model: 'claude-sonnet-4' },
+      extra: { workspace: 'e:/repo' },
+    });
   });
 
   afterEach(() => {
@@ -623,6 +634,7 @@ describe('WorkingCopyView multi-file selection & WoodyCommitBox multi-paragraph 
 
     expect(screen.getByTestId('sourcegit-stage-selected')).toBeInTheDocument();
     expect(screen.getByTestId('sourcegit-woody-target-scope')).toHaveTextContent('sourceGit.commitBox.targetChecked');
+    expect(await screen.findByTestId('sourcegit-woody-draft-model')).toBeInTheDocument();
 
     // Generate Woody draft -> should send ONLY the 2 checked files and render multi-line TextAreas.
     fireEvent.click(screen.getByText('conversation.explorer.scm.commit.generate'));

@@ -6,8 +6,9 @@
 
 import React, { useEffect, useState } from 'react';
 import { Alert, Button, Dropdown, Empty, Menu, Modal, Select, Spin, Switch, Tabs, Tag } from '@arco-design/web-react';
-import { FileCode, LinkOut, MoreOne, Refresh } from '@renderer/components/icons';
+import { FileCode, LinkOut, MoreOne, Refresh, SettingTwo } from '@renderer/components/icons';
 import { useTranslation } from 'react-i18next';
+import { ExcludeFoldersModal } from '@renderer/pages/conversation/CodebaseMemory/ExcludeFoldersModal';
 import { useArchitectureInspector, useArchitectureNav, type ArchitectureWorkbenchTab } from './store';
 import { DependencyView, HealthView, SymbolView, TaskFlowView } from './views';
 import styles from './ArchitectureWorkbench.module.css';
@@ -32,6 +33,7 @@ export const ArchitectureWorkbench: React.FC<ArchitectureWorkbenchProps> = ({ re
   const [symbolQuery, setSymbolQuery] = useState<string | undefined>(undefined);
   const [fileFocus, setFileFocus] = useState<string | undefined>(undefined);
   const [jsonOpen, setJsonOpen] = useState(false);
+  const [scopeOpen, setScopeOpen] = useState(false);
 
   // Follow targeted navigation requests from the right sidebar or other views.
   useEffect(() => {
@@ -140,6 +142,15 @@ export const ArchitectureWorkbench: React.FC<ArchitectureWorkbenchProps> = ({ re
                 { value: 'full', label: t('conversation.codebaseMemory.modes.full') },
               ]}
             />
+            <Button
+              size='small'
+              icon={<SettingTwo size='13' />}
+              disabled={Boolean(busy) || isRunning || !status}
+              data-testid='arch-scope-config-btn'
+              onClick={() => setScopeOpen(true)}
+            >
+              {t('conversation.codebaseMemory.workbench.scopeConfigBtn')}
+            </Button>
             {isRunning ? (
               <Button size='small' loading={busy === 'cancel'} onClick={() => void inspector.cancelIndex()}>
                 {t('common.cancel')}
@@ -254,15 +265,24 @@ export const ArchitectureWorkbench: React.FC<ArchitectureWorkbenchProps> = ({ re
         ) : !isIndexed && tab !== 'deps' ? (
           <div className='flex-1 flex flex-col items-center justify-center gap-12px p-24px'>
             <Empty description={t('conversation.codebaseMemory.workbench.notIndexedYet')} />
-            <Button
-              type='primary'
-              icon={<Refresh size='14' />}
-              loading={busy === 'sync'}
-              disabled={!status?.available || isRunning}
-              onClick={() => void inspector.syncIndex(false)}
-            >
-              {t('conversation.codebaseMemory.workbench.startIndex')}
-            </Button>
+            <div className='flex items-center gap-8px'>
+              <Button
+                icon={<SettingTwo size='14' />}
+                disabled={Boolean(busy) || isRunning || !status}
+                onClick={() => setScopeOpen(true)}
+              >
+                {t('conversation.codebaseMemory.openScopeModal')}
+              </Button>
+              <Button
+                type='primary'
+                icon={<Refresh size='14' />}
+                loading={busy === 'sync'}
+                disabled={!status?.available || isRunning}
+                onClick={() => void inspector.syncIndex(false)}
+              >
+                {t('conversation.codebaseMemory.workbench.startIndex')}
+              </Button>
+            </div>
           </div>
         ) : inspection ? (
           <>
@@ -318,6 +338,18 @@ export const ArchitectureWorkbench: React.FC<ArchitectureWorkbenchProps> = ({ re
           )}
         </pre>
       </Modal>
+      <ExcludeFoldersModal
+        visible={scopeOpen}
+        repoPath={repoPath}
+        config={status?.config ?? { version: 1, enabled: false, mode: 'full' }}
+        saving={busy === 'config'}
+        canStartIndex={Boolean(status?.available && !isRunning)}
+        onCancel={() => setScopeOpen(false)}
+        onSave={async (nextConfig, startIndex) => {
+          const ok = await inspector.replaceConfig(nextConfig, startIndex);
+          if (ok) setScopeOpen(false);
+        }}
+      />
     </div>
   );
 };

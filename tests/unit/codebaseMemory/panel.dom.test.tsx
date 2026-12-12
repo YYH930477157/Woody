@@ -18,6 +18,7 @@ const api = vi.hoisted(() => ({
   resetExperts: vi.fn(),
   openExpertsFile: vi.fn(),
   moduleCards: vi.fn(),
+  listDirs: vi.fn(),
 }));
 vi.mock('@/common', () => ({
   ipcBridge: { codebaseMemory: Object.fromEntries(Object.entries(api).map(([key, invoke]) => [key, { invoke }])) },
@@ -51,6 +52,7 @@ beforeEach(() => {
   api.cancel.mockResolvedValue(status('D:/one', { phase: 'cancelled' }));
   api.experts.mockResolvedValue({ file: 'D:/one/.woody/experts.json', saved: null, cards: [] });
   api.moduleCards.mockResolvedValue({ modules: [], experts: [] });
+  api.listDirs.mockResolvedValue([]);
 });
 afterEach(() => {
   cleanup();
@@ -161,6 +163,92 @@ describe('project architecture panel', () => {
     expect(api.save).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'common.save' }));
     await waitFor(() => expect(screen.getByRole('button', { name: key('start') })).not.toBeDisabled());
+  });
+  it('saves custom excludePaths and excludeLibraries settings from the panel', async () => {
+    render(<CodebaseMemoryPanel repoPaths={{ one: 'D:/one' }} />);
+    const excludeInput = await screen.findByTestId('codebase-exclude-paths');
+    fireEvent.change(excludeInput, { target: { value: 'software/project\nsource/drivers\n' } });
+    fireEvent.click(screen.getByTestId('codebase-exclude-libraries'));
+    fireEvent.click(screen.getByRole('button', { name: 'common.save' }));
+    await waitFor(() =>
+      expect(api.save).toHaveBeenCalledWith({
+        repoPath: 'D:/one',
+        config: expect.objectContaining({
+          excludeLibraries: false,
+          excludePaths: ['software/project', 'source/drivers'],
+        }),
+      })
+    );
+  });
+  it('configures excluded and force-included folders visually via ExcludeFoldersModal', async () => {
+    api.listDirs.mockResolvedValue([
+      { path: 'software', depth: 1, autoExcluded: false },
+      { path: 'software/project', depth: 2, autoExcluded: true, autoReason: 'project' },
+      { path: 'source', depth: 1, autoExcluded: false },
+      { path: 'source/app', depth: 2, autoExcluded: false },
+      { path: 'source/Driver_STM32', depth: 2, autoExcluded: true, autoReason: 'driver' },
+    ]);
+    render(<CodebaseMemoryPanel repoPaths={{ one: 'D:/one' }} />);
+    const openBtn = await screen.findByTestId('codebase-open-scope-modal');
+    await waitFor(() => expect(openBtn).not.toBeDisabled());
+    fireEvent.click(openBtn);
+
+    // Wait for visual directory rows to appear
+    expect(await screen.findByTestId('codebase-dir-row-source/app')).toBeInTheDocument();
+    expect(screen.getByTestId('codebase-dir-row-source/Driver_STM32')).toBeInTheDocument();
+
+    // Uncheck source/app (manual exclude) and check auto-skipped source/Driver_STM32 (force include)
+    fireEvent.click(screen.getByTestId('codebase-dir-check-source/app'));
+    fireEvent.click(screen.getByTestId('codebase-dir-check-source/Driver_STM32'));
+
+    // Add a custom deeper excluded folder
+    const customInput = screen.getByTestId('codebase-scope-custom-input');
+    fireEvent.change(customInput.querySelector('input') ?? customInput, { target: { value: 'source/vendor/chip' } });
+    fireEvent.click(screen.getByTestId('codebase-scope-custom-add'));
+
+    fireEvent.click(screen.getByTestId('codebase-scope-save-and-index'));
+    await waitFor(() =>
+      expect(api.save).toHaveBeenCalledWith({
+        repoPath: 'D:/one',
+        config: expect.objectContaining({
+          version: 1,
+          enabled: true,
+          excludePaths: ['source/app', 'source/vendor/chip'],
+          includePaths: ['source/Driver_STM32'],
+        }),
+      })
+    );
+    await waitFor(() =>
+      expect(api.start).toHaveBeenCalledWith({
+        repoPath: 'D:/one',
+        bypassPrecheck: false,
+        language: 'zh-CN',
+      })
+    );
+  });
+  it('does not flicker or reset unsaved directory toggles when the panel polls status every 2s', async () => {
+    vi.useFakeTimers();
+    api.listDirs.mockResolvedValue([
+      { path: 'app', depth: 1, autoExcluded: false },
+      { path: 'app/billing', depth: 2, autoExcluded: false },
+    ]);
+    render(<CodebaseMemoryPanel repoPaths={{ one: 'D:/one' }} />);
+    await act(async () => {});
+    fireEvent.click(screen.getByTestId('codebase-open-scope-modal'));
+    await act(async () => {});
+
+    expect(api.listDirs).toHaveBeenCalledTimes(1);
+    const checkbox = screen.getByTestId('codebase-dir-check-app/billing');
+    fireEvent.click(checkbox);
+
+    // Trigger multiple 2s background status polls while the modal stays open
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(4500);
+    });
+
+    // Directory list must not reload or wipe the user's checkbox toggle
+    expect(api.listDirs).toHaveBeenCalledTimes(1);
+    expect(checkbox.querySelector('input')).not.toBeChecked();
   });
   it('shows missing bundled executable and prevents indexing', async () => {
     api.get.mockResolvedValue(status('D:/one', { available: false }));

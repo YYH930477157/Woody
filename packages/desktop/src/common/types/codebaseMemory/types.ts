@@ -10,6 +10,25 @@ export type CodebaseMemoryConfig = {
   version: 1;
   enabled: boolean;
   mode: 'fast' | 'moderate' | 'full';
+  /** Max concurrent indexing workers passed via CBM_WORKERS (omit for safe auto cap <= 4). */
+  workers?: number;
+  /** When true (default for C/C++ projects), skip IDE project folders, chip drivers, and third-party libraries. */
+  excludeLibraries?: boolean;
+  /** Additional project-relative directories excluded from indexing (e.g. `software/project`, `source/drivers`). */
+  excludePaths?: string[];
+  /** Explicit project-relative directories force-included even if matched by default library/driver exclusions. */
+  includePaths?: string[];
+};
+
+export type CodebaseMemoryDirectoryItem = {
+  /** Project-relative POSIX path, e.g. `source/driver` or `software/project`. */
+  path: string;
+  /** Nesting depth (1 = top-level directory). */
+  depth: number;
+  /** Whether default business-code-only rules auto-exclude this folder. */
+  autoExcluded: boolean;
+  /** Category explaining why default rules auto-exclude this folder. */
+  autoReason?: 'project' | 'driver' | 'thirdparty' | 'build';
 };
 
 /** Why an index run failed, as classified by the shared runtime. */

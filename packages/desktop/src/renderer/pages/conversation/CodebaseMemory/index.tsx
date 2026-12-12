@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import { Alert, Button, Collapse, Select, Spin, Switch, Tag } from '@arco-design/web-react';
-import { FullScreen } from '@renderer/components/icons';
+import { Alert, Button, Checkbox, Collapse, Input, Select, Spin, Switch, Tag } from '@arco-design/web-react';
+import { FullScreen, SettingTwo } from '@renderer/components/icons';
 import { useTranslation } from 'react-i18next';
 import type { CodebaseMemoryDiagnosis } from '@/common/types/codebaseMemory/types';
 import { getArchitectureHostSnapshot, requestArchitectureNavigation } from '@renderer/pages/architecture';
 import { useOptionalPreviewContext } from '@renderer/pages/conversation/Preview/context/PreviewContext';
 import ArchitectureFile from './ArchitectureFile';
+import { ExcludeFoldersModal } from './ExcludeFoldersModal';
 import ModuleList from './ModuleList';
 import SkippedFolders from './SkippedFolders';
 import { useCodebaseMemory } from './useCodebaseMemory';
@@ -37,7 +38,8 @@ function FolderMemory({
   const { t } = useTranslation();
   const preview = useOptionalPreviewContext();
   const state = useCodebaseMemory(repoPath, visible, refreshToken);
-  const { status, draft, dirty, loading, busy, error, readFailed, updateDraft, run } = state;
+  const { status, draft, dirty, loading, busy, error, readFailed, updateDraft, run, saveConfig } = state;
+  const [scopeModalOpen, setScopeModalOpen] = useState(false);
   const indexed = Boolean(status?.config.enabled && status.phase === 'succeeded');
   // Follows every index and generation: both rewrite the status.
   const moduleList = useModuleList(repoPath, visible && indexed, status?.updatedAt);
@@ -65,6 +67,11 @@ function FolderMemory({
         : status?.error);
   const running = status?.phase === 'running';
   const locked = loading || Boolean(busy) || readFailed || !status;
+  const [excludeText, setExcludeText] = useState('');
+  const savedExcludeKey = (draft.excludePaths ?? []).join('\n');
+  useEffect(() => {
+    if (!dirty) setExcludeText(savedExcludeKey);
+  }, [savedExcludeKey, dirty]);
   const [copied, setCopied] = useState(false);
   const copyDiagnostics = async () => {
     if (!status) return;
@@ -154,6 +161,72 @@ function FolderMemory({
             { value: 'moderate', label: t('conversation.codebaseMemory.modes.moderate') },
             { value: 'full', label: t('conversation.codebaseMemory.modes.full') },
           ]}
+        />
+      </div>
+      <div className='flex flex-col gap-6px'>
+        <span>{t('conversation.codebaseMemory.workers')}</span>
+        <Select
+          aria-label={t('conversation.codebaseMemory.workers')}
+          value={draft.workers ?? 0}
+          disabled={locked || running}
+          onChange={(value: number) => {
+            const { workers: _prev, ...rest } = draft;
+            updateDraft(value > 0 ? { ...rest, workers: value } : rest);
+          }}
+          options={[
+            { value: 0, label: t('conversation.codebaseMemory.workerOptions.auto') },
+            { value: 1, label: t('conversation.codebaseMemory.workerOptions.one') },
+            { value: 2, label: t('conversation.codebaseMemory.workerOptions.two') },
+            { value: 4, label: t('conversation.codebaseMemory.workerOptions.four') },
+            { value: 8, label: t('conversation.codebaseMemory.workerOptions.eight') },
+          ]}
+        />
+      </div>
+      <div className='flex flex-col gap-4px'>
+        <Checkbox
+          checked={draft.excludeLibraries !== false}
+          disabled={locked || running}
+          data-testid='codebase-exclude-libraries'
+          onChange={(checked) => updateDraft({ ...draft, excludeLibraries: checked })}
+        >
+          <span className='text-12px text-t-primary'>{t('conversation.codebaseMemory.excludeLibraries')}</span>
+        </Checkbox>
+        <div className='text-11px text-t-tertiary ps-20px'>{t('conversation.codebaseMemory.excludeLibrariesHint')}</div>
+        <Button
+          size='small'
+          long
+          icon={<SettingTwo size='13' />}
+          disabled={locked || running}
+          data-testid='codebase-open-scope-modal'
+          onClick={() => setScopeModalOpen(true)}
+        >
+          {t('conversation.codebaseMemory.openScopeModal')}
+        </Button>
+      </div>
+      <div className='flex flex-col gap-4px'>
+        <span className='text-12px text-t-secondary'>{t('conversation.codebaseMemory.excludePaths')}</span>
+        <Input.TextArea
+          className='text-12px font-mono'
+          autoSize={{ minRows: 2, maxRows: 4 }}
+          disabled={locked || running}
+          value={excludeText}
+          placeholder={t('conversation.codebaseMemory.excludePathsPlaceholder')}
+          aria-label={t('conversation.codebaseMemory.excludePaths')}
+          data-testid='codebase-exclude-paths'
+          onChange={(value) => {
+            setExcludeText(value);
+            const list = value
+              .split(/\r?\n/)
+              .map((line) =>
+                line
+                  .trim()
+                  .replace(/\\/g, '/')
+                  .replace(/^\/+|\/+$/g, '')
+              )
+              .filter(Boolean);
+            const { excludePaths: _prev, ...rest } = draft;
+            updateDraft(list.length > 0 ? { ...rest, excludePaths: list } : rest);
+          }}
         />
       </div>
       <div className='flex flex-wrap gap-8px'>
@@ -268,6 +341,18 @@ function FolderMemory({
           </Collapse.Item>
         </Collapse>
       )}
+      <ExcludeFoldersModal
+        visible={scopeModalOpen}
+        repoPath={repoPath}
+        config={draft}
+        saving={busy === 'save' || busy === 'start'}
+        canStartIndex={Boolean(status?.available && !running)}
+        onCancel={() => setScopeModalOpen(false)}
+        onSave={async (nextConfig, startIndex) => {
+          const ok = await saveConfig(nextConfig, startIndex);
+          if (ok) setScopeModalOpen(false);
+        }}
+      />
     </div>
   );
 }

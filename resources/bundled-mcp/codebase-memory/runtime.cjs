@@ -9,7 +9,12 @@ const TOOL_SCHEMAS = new Map(require('./tools.json').map((tool) => [tool.name, t
 const architecture = require('./lib/architecture.cjs');
 const modules = require('./lib/modules.cjs');
 const inspection = require('./lib/inspection.cjs');
-const { C_FAMILY_EXTENSIONS, detectGit, prepareSourceOnlyOverlay } = require('./lib/sourceFilter.cjs');
+const {
+  C_FAMILY_EXTENSIONS,
+  detectGit,
+  listProjectDirectories,
+  prepareSourceOnlyOverlay,
+} = require('./lib/sourceFilter.cjs');
 const ARCHITECTURE_LABELS = require('./lib/architecture-labels.json');
 const DEFAULT_CONFIG = { version: 1, enabled: false, mode: 'fast' };
 const TOOLS = new Set([
@@ -49,8 +54,9 @@ const SAMPLE_SKIPPED = new Set(['build', 'dist', 'node_modules', 'out', 'target'
 const UNREADABLE_MESSAGE = 'The indexer received encrypted content, so the index contains no code from this folder';
 const PRECHECK_MESSAGE =
   'This folder is encrypted for Woody: PowerShell 7 reads plaintext but Woody reads ciphertext, so the index was not started. The indexer (codebase-memory-mcp.exe) has to be on the encryption whitelist; once it is, use Index anyway in the Architecture panel.';
-// Windows STATUS_ACCESS_VIOLATION surfaces as exit=-1073741819 through the daemon.
-const WORKER_CRASH = /index worker ended with crash|exit=-?1073741819/i;
+// Windows STATUS_ACCESS_VIOLATION surfaces as exit=-1073741819 through the daemon;
+// memory budget aborts also report aborted_pre / lower CBM_WORKERS / out of memory.
+const WORKER_CRASH = /index worker ended with crash|exit=-?1073741819|aborted_pre|lower CBM_WORKERS|out of memory/i;
 const POWERSHELL_FLAGS = ['-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand'];
 
 // Encrypted disks give plain content only to listed programs, and PowerShell 7 is the
@@ -194,9 +200,9 @@ const DIAGNOSIS_ADVICE = {
   'launcher-missing':
     'The launcher process could not be started (ENOENT). PowerShell 7 was not found and the direct fallback failed too.',
   timeout:
-    'The indexer did not finish before the timeout. Large repositories need the "moderate" or "full" mode and more time; a locked file can also stall it.',
+    'The indexer did not finish before the timeout. Lower indexing workers (e.g. 1-2 cores) and exclude driver/third-party folders, or switch to moderate/fast mode.',
   'worker-crash':
-    'The native index worker crashed (0xC0000005 access violation). If the folder is encrypted for this process, the worker was parsing ciphertext — fix the whitelist first (see encrypted-for-app). Otherwise attach the worker log tail from this report.',
+    'The native index worker crashed or exceeded memory budget (e.g. 0xC0000005 / OOM). Lower indexing workers (to 1-2 cores) and exclude driver/third-party folders, or check encryption whitelist (see encrypted-for-app).',
   unknown:
     'No known cause matched. Attach the full report; it contains the native output and the samples that were readable.',
 };
@@ -445,6 +451,38 @@ function errorText(stdout) {
     return undefined;
   }
 }
+function defaultWorkers() {
+  const cpus = (os.cpus() || []).length || 4;
+  return Math.max(1, Math.min(4, Math.floor(cpus / 2)));
+}
+function resolveWorkers(config) {
+  if (Number.isInteger(config?.workers) && config.workers >= 1 && config.workers <= 32) {
+    return config.workers;
+  }
+  return defaultWorkers();
+}
+function normalizeExcludePaths(value) {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value)) throw new Error('Invalid codebase-memory configuration');
+  const result = [];
+  const seen = new Set();
+  for (const raw of value) {
+    if (typeof raw !== 'string') throw new Error('Invalid codebase-memory configuration');
+    const normalized = raw
+      .trim()
+      .replace(/\\/g, '/')
+      .replace(/^\/+|\/+$/g, '');
+    if (!normalized) continue;
+    if (normalized.includes('..') || normalized.includes('\0') || /[\r\n]/.test(normalized)) {
+      throw new Error('Invalid codebase-memory configuration');
+    }
+    if (!seen.has(normalized)) {
+      seen.add(normalized);
+      result.push(normalized);
+    }
+  }
+  return result;
+}
 function validateConfig(config) {
   if (
     !config ||
@@ -453,7 +491,26 @@ function validateConfig(config) {
     !['fast', 'moderate', 'full'].includes(config.mode)
   )
     throw new Error('Invalid codebase-memory configuration');
-  return { version: 1, enabled: config.enabled, mode: config.mode };
+  if (
+    config.workers !== undefined &&
+    (!Number.isInteger(config.workers) || config.workers < 1 || config.workers > 32)
+  ) {
+    throw new Error('Invalid codebase-memory configuration');
+  }
+  if (config.excludeLibraries !== undefined && typeof config.excludeLibraries !== 'boolean') {
+    throw new Error('Invalid codebase-memory configuration');
+  }
+  const excludePaths = normalizeExcludePaths(config.excludePaths);
+  const includePaths = normalizeExcludePaths(config.includePaths);
+  return {
+    version: 1,
+    enabled: config.enabled,
+    mode: config.mode,
+    ...(config.workers !== undefined ? { workers: config.workers } : {}),
+    ...(config.excludeLibraries !== undefined ? { excludeLibraries: config.excludeLibraries } : {}),
+    ...(excludePaths && excludePaths.length > 0 ? { excludePaths } : {}),
+    ...(includePaths && includePaths.length > 0 ? { includePaths } : {}),
+  };
 }
 const C_FAMILY = new Set(C_FAMILY_EXTENSIONS.map((extension) => `.${extension}`));
 const cFamilyProjects = new Map();
@@ -1274,6 +1331,7 @@ function createRuntime(options) {
       `project: ${project.root}`,
       `cache: ${project.cache}`,
       `mode: ${info.mode}`,
+      ...(info.workers ? [`workers: ${info.workers}`] : []),
       '',
       '--- folder ---',
       `directories: ${scan.directories}${scan.truncated ? ' (walk capped)' : ''}`,
@@ -1349,11 +1407,24 @@ function createRuntime(options) {
           },
         }
       : { command: options.binaryPath, args: nativeArgs, env: {} };
+    const indexEnv =
+      tool === 'index_repository'
+        ? {
+            CBM_WORKERS: String(args.workers || defaultWorkers()),
+            ...(args.workers === 1 ? { CBM_INDEX_SINGLE_THREAD: '1' } : {}),
+          }
+        : {};
     const child = spawn(launch.command, launch.args, {
       cwd: project.root,
       windowsHide: true,
       stdio: ['ignore', 'pipe', 'pipe'],
-      env: { ...process.env, CBM_CACHE_DIR: project.cache, CBM_RUNTIME_DIR: project.cache, ...launch.env },
+      env: {
+        ...process.env,
+        CBM_CACHE_DIR: project.cache,
+        CBM_RUNTIME_DIR: project.cache,
+        ...indexEnv,
+        ...launch.env,
+      },
     });
     child.stdout.setEncoding('utf8');
     child.stderr.setEncoding('utf8');
@@ -1511,6 +1582,7 @@ function createRuntime(options) {
         durationMs: Date.now() - startedAt,
         launcher: state.launcher,
         mode: config.mode,
+        workers: resolveWorkers(config),
         // Only an index that saw ciphertext disproves the earlier proof.
         indexerReadsPlain: state.indexerReadsPlain === true && error.reason !== 'unreadable',
       });
@@ -2120,11 +2192,18 @@ function createRuntime(options) {
       throw error;
     }
     let overlay;
+    const workers = resolveWorkers(config);
     try {
       overlay = prepareSourceOnlyOverlay(
         project.root,
         { indexLock: project.lock, indexToken: owner.token },
-        { cFamily: cFamilyProject(project.root), mode: config.mode }
+        {
+          cFamily: cFamilyProject(project.root),
+          mode: config.mode,
+          excludeLibraries: config.excludeLibraries,
+          excludePaths: config.excludePaths,
+          includePaths: config.includePaths,
+        }
       );
       state.indexFilter = {
         gitTrackedOnly: overlay.gitTrackedOnly,
@@ -2141,7 +2220,7 @@ function createRuntime(options) {
       operation = native(
         project,
         'index_repository',
-        { mode: config.mode },
+        { mode: config.mode, workers },
         (log) => {
           state.log = log;
         },
@@ -2514,6 +2593,10 @@ function createRuntime(options) {
           };
         }),
       };
+    },
+    async listDirs(repoPath) {
+      const project = projectFor(repoPath);
+      return listProjectDirectories(project.root, { excludeLibraries: true });
     },
     async inspect(repoPath) {
       const project = projectFor(repoPath);
