@@ -14,6 +14,9 @@ const api = vi.hoisted(() => ({
   openLens: vi.fn(),
   experts: vi.fn(),
   saveExperts: vi.fn(),
+  repairExperts: vi.fn(),
+  resetExperts: vi.fn(),
+  openExpertsFile: vi.fn(),
   moduleCards: vi.fn(),
 }));
 vi.mock('@/common', () => ({
@@ -596,12 +599,58 @@ describe('modules and experts in the architecture panel', () => {
     expect(await screen.findByText('Index lock busy')).toBeInTheDocument();
   });
 
-  it('warns and disables module selection when experts.json cannot be read', async () => {
-    api.experts.mockRejectedValue(new Error('experts.json is not valid JSON'));
-    api.moduleCards.mockRejectedValue(new Error('experts.json is not valid JSON'));
+  it('warns, hides stale expert labels, and offers repair/open/reset recovery when experts.json cannot be read', async () => {
+    api.experts.mockRejectedValue(new Error('Unsupported version; expected 1'));
+    api.moduleCards.mockRejectedValue(new Error('Unsupported version; expected 1'));
+    api.openExpertsFile.mockResolvedValue(undefined);
+    api.repairExperts.mockResolvedValue({
+      file: 'D:/one/.woody/experts.json',
+      saved: { version: 1, experts: [uiExpert], shared: ['app/task.c'] },
+      cards: [],
+    });
     render(<CodebaseMemoryPanel repoPaths={{ one: 'D:/one' }} />);
     expect(await screen.findByText(key('modules.expertsUnreadable'))).toBeInTheDocument();
+    expect(screen.getByText(key('modules.expertsUnreadableHint'))).toBeInTheDocument();
     expect(screen.getByRole('checkbox', { name: 'sensor' })).toBeDisabled();
+    // Must not show contradictory cached expert names while experts.json is unreadable (only the module id `ui` appears).
+    expect(screen.getAllByText(key('modules.noExpert'))).toHaveLength(3);
+    expect(screen.getAllByText('ui')).toHaveLength(1);
+
+    fireEvent.click(screen.getByTestId('codebase-experts-open'));
+    await waitFor(() => expect(api.openExpertsFile).toHaveBeenCalledExactlyOnceWith({ repoPath: 'D:/one' }));
+
+    api.moduleCards.mockResolvedValueOnce({
+      modules,
+      experts: [{ id: 'ui', card: '.woody/features/ui.md', state: 'stale' }],
+    });
+    fireEvent.click(screen.getByTestId('codebase-experts-repair'));
+    await waitFor(() => expect(api.repairExperts).toHaveBeenCalledExactlyOnceWith({ repoPath: 'D:/one' }));
+    await waitFor(() => expect(screen.queryByText(key('modules.expertsUnreadable'))).toBeNull());
+    expect(screen.getByRole('checkbox', { name: 'sensor' })).not.toBeDisabled();
+  });
+
+  it('resets an unreadable experts.json after confirmation', async () => {
+    api.experts.mockRejectedValue(new Error('not valid JSON'));
+    api.moduleCards.mockRejectedValue(new Error('not valid JSON'));
+    api.resetExperts.mockResolvedValue({
+      file: 'D:/one/.woody/experts.json',
+      saved: null,
+      cards: [],
+    });
+    render(<CodebaseMemoryPanel repoPaths={{ one: 'D:/one' }} />);
+    expect(await screen.findByText(key('modules.expertsUnreadable'))).toBeInTheDocument();
+
+    api.moduleCards.mockResolvedValueOnce({
+      modules: modules.map((item) => ({ ...item, experts: [] })),
+      experts: [],
+    });
+    fireEvent.click(screen.getByTestId('codebase-experts-reset'));
+    const confirmBtn = await screen.findByRole('button', { name: 'common.confirm' });
+    fireEvent.click(confirmBtn);
+
+    await waitFor(() => expect(api.resetExperts).toHaveBeenCalledExactlyOnceWith({ repoPath: 'D:/one' }));
+    await waitFor(() => expect(screen.queryByText(key('modules.expertsUnreadable'))).toBeNull());
+    expect(screen.getByRole('checkbox', { name: 'sensor' })).not.toBeDisabled();
   });
 
   it('saves wildcard display_*.c paths when creating the display expert from a split display module', async () => {

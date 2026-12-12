@@ -82,6 +82,10 @@ export interface PreviewMetadata {
     conversationId?: string | null;
     defaultView?: 'commits' | 'changes' | 'stashes';
   };
+  /** Native Architecture Workbench launch payload (for standalone conversation Preview expand). */
+  architecture?: {
+    repoPath: string;
+  };
 }
 
 export interface PreviewTab {
@@ -735,6 +739,16 @@ export const PreviewProvider: React.FC<{ children: React.ReactNode }> = ({ child
         );
       }
 
+      if (type === 'architecture') {
+        const targetRepoPath = meta?.architecture?.repoPath;
+        if (!targetRepoPath) return null;
+        return (
+          tabList.find(
+            (tab) => tab.content_type === 'architecture' && tab.metadata?.architecture?.repoPath === targetRepoPath
+          ) || null
+        );
+      }
+
       const refKey = meta?.fileRef ? chatFileRefKey(meta.fileRef) : '';
       const reflessKey = refKey ? null : reflessTabKey(type, content, meta);
 
@@ -833,6 +847,7 @@ export const PreviewProvider: React.FC<{ children: React.ReactNode }> = ({ child
         if (type === 'image') return 'Image'; // 图片预览默认标题 / Default title for image preview
         if (type === 'browser') return BROWSER_TAB_FALLBACK_TITLE; // 浏览器 tab 标题稍后跟随页面标题 / Browser tab title follows the page title once loaded
         if (type === 'source-git') return 'SourceGit';
+        if (type === 'architecture') return 'Architecture';
         return 'Preview';
       })();
 

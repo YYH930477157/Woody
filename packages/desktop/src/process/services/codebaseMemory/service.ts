@@ -1,8 +1,13 @@
+import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import type {
   CodebaseMemoryConfig,
+  CodebaseMemoryFileSnippet,
+  CodebaseMemoryInspection,
   CodebaseMemoryStatus,
+  CodebaseMemorySymbolInspection,
+  InspectionRange,
   ModuleCards,
   ModuleCardsRequest,
 } from '@/common/types/codebaseMemory/types';
@@ -20,6 +25,7 @@ export type CodebaseMemoryServiceOptions = {
   skillPath: string;
   userPacksDir?: string;
   openExternal?: (url: string) => Promise<void>;
+  openPath?: (filePath: string) => Promise<string>;
 };
 
 export type CodebaseMemorySession = {
@@ -43,11 +49,27 @@ export type CodebaseMemoryService = {
   /** The module experts saved in the project's `.woody/experts.json`, and its feature card ids. */
   experts(repoPath: string): Promise<ModuleExpertsState>;
   saveExperts(repoPath: string, file: ModuleExpertsFile): Promise<ModuleExpertsState>;
+  /** Normalize a drifted `.woody/experts.json` back into valid v1 schema. */
+  repairExperts(repoPath: string): Promise<ModuleExpertsState>;
+  /** Remove `.woody/experts.json` so the user can rebuild experts cleanly. */
+  resetExperts(repoPath: string): Promise<ModuleExpertsState>;
+  /** Open `.woody/experts.json` in the system editor so the user can inspect or fix it. */
+  openExpertsFile(repoPath: string): Promise<void>;
   /** Built-in, user-global, and project-local (`.woody/pack.json`) domain expert packs. */
   expertPacks(repoPath: string): Promise<ExpertPacksState>;
   saveExpertPack(repoPath: string, manifest: ExpertPackManifest): Promise<ExpertPacksState>;
   /** State of each expert's feature card, and the detected modules; can write missing briefs first. */
   moduleCards(repoPath: string, options?: ModuleCardsRequest): Promise<ModuleCards>;
+  /** Full structured inspection payload for the native Architecture Workbench. */
+  inspect(repoPath: string): Promise<CodebaseMemoryInspection>;
+  /** Search indexed symbols and return callers, callees, and a source snippet. */
+  inspectSymbol(repoPath: string, query: string): Promise<CodebaseMemorySymbolInspection>;
+  /** Read a safe in-project source snippet with optional highlighted line ranges. */
+  readFileSnippet(
+    repoPath: string,
+    relativePath: string,
+    highlightRanges?: InspectionRange[]
+  ): Promise<CodebaseMemoryFileSnippet>;
   dispose(): Promise<void>;
 };
 
@@ -120,6 +142,19 @@ export function createCodebaseMemoryService(options: CodebaseMemoryServiceOption
     },
     async saveExperts(repoPath, file) {
       return experts.save(repoPath, file);
+    },
+    async repairExperts(repoPath) {
+      return experts.repair(repoPath);
+    },
+    async resetExperts(repoPath) {
+      return experts.reset(repoPath);
+    },
+    async openExpertsFile(repoPath) {
+      const target = experts.filePath(repoPath);
+      if (!fs.existsSync(target)) throw new Error('.woody/experts.json does not exist');
+      if (!options.openPath) throw new Error('File launcher is unavailable');
+      const failure = await options.openPath(target);
+      if (failure) throw new Error(failure);
     },
     async expertPacks(repoPath) {
       return expertPacks.list(repoPath);

@@ -19,6 +19,7 @@ import { useCurrentConversation } from '@/renderer/pages/conversation/explorer/c
 import { openScmProject, useScm } from '@renderer/pages/conversation/SourceControl/scmStore';
 import { initScmRuntime } from '@renderer/pages/conversation/SourceControl/scmTransport';
 import { SourceGitWorkbench, setWorkbenchExplorerHost, useSourceGitNav } from '@renderer/pages/sourceGit';
+import { ArchitectureWorkbench, setArchitectureWorkbenchHost, useArchitectureNav } from '@renderer/pages/architecture';
 import { isElectronDesktop } from '@/renderer/utils/platform';
 import TodoPage from '@renderer/pages/todo';
 import { toWorkbench, useWorkbenchSettings } from '@renderer/pages/todo/workbench/useWorkbenches';
@@ -31,8 +32,8 @@ import { useWorkbenchTodos } from './useWorkbenchData';
 import styles from './WorkbenchPage.module.css';
 import WorkbenchSettingsModal from './WorkbenchSettingsModal';
 
-export type WorkbenchTab = 'overview' | 'team' | 'changes' | 'todos' | 'docs';
-const TABS: WorkbenchTab[] = ['overview', 'team', 'changes', 'todos', 'docs'];
+export type WorkbenchTab = 'overview' | 'team' | 'changes' | 'architecture' | 'todos' | 'docs';
+const TABS: WorkbenchTab[] = ['overview', 'team', 'changes', 'architecture', 'todos', 'docs'];
 /** Where a workbench opens the first time: the team chat, as before workbenches existed. */
 const DEFAULT_TAB: WorkbenchTab = 'team';
 
@@ -63,9 +64,10 @@ const WorkbenchPage: React.FC<{ team: TTeam }> = ({ team }) => {
   const [tab, setTabState] = useState<WorkbenchTab>(() =>
     urlMember ? 'team' : isTab(urlTab) ? urlTab : readTab(team.id)
   );
-  // The team page and SourceGit changes view mount on first view and then stay alive across tabs.
+  // The team page, SourceGit changes view, and Architecture workbench mount on first view and stay alive.
   const [teamMounted, setTeamMounted] = useState(tab === 'team');
   const [changesMounted, setChangesMounted] = useState(tab === 'changes');
+  const [architectureMounted, setArchitectureMounted] = useState(tab === 'architecture');
   const [teamFocus, setTeamFocus] = useState<TeamFocusRequest | null>(() =>
     urlMember ? { slot_id: urlMember, nonce: 1 } : null
   );
@@ -93,6 +95,8 @@ const WorkbenchPage: React.FC<{ team: TTeam }> = ({ team }) => {
   const activeConversationId = useCurrentConversation() ?? leaderConversationId ?? null;
   const scm = useScm();
   const sourceGitNav = useSourceGitNav();
+  const architectureNav = useArchitectureNav();
+  const architectureRepoPath = team.workspace?.trim() || '';
 
   // Keep project context active even when landing directly on overview/changes before TeamPage mounts.
   useEffect(() => {
@@ -106,12 +110,17 @@ const WorkbenchPage: React.FC<{ team: TTeam }> = ({ team }) => {
   }, [teamProjectId]);
 
   // Coordinate right Explorer host: inside a workbench, hide the narrow Explorer changes tab,
-  // and collapse the right Explorer column while SourceGit owns full width on the `changes` tab.
+  // and collapse the right Explorer column while SourceGit or Architecture owns full width.
   useEffect(() => {
     setWorkbenchExplorerHost({
       inWorkbench: true,
-      hideRightExplorer: tab === 'changes',
+      hideRightExplorer: tab === 'changes' || tab === 'architecture',
       workbenchProjectId: teamProjectId,
+    });
+    setArchitectureWorkbenchHost({
+      inWorkbench: true,
+      hideRightExplorer: tab === 'architecture',
+      workbenchRepoPath: architectureRepoPath || null,
     });
     return () => {
       setWorkbenchExplorerHost({
@@ -119,8 +128,13 @@ const WorkbenchPage: React.FC<{ team: TTeam }> = ({ team }) => {
         hideRightExplorer: false,
         workbenchProjectId: null,
       });
+      setArchitectureWorkbenchHost({
+        inWorkbench: false,
+        hideRightExplorer: false,
+        workbenchRepoPath: null,
+      });
     };
-  }, [tab, teamProjectId]);
+  }, [tab, teamProjectId, architectureRepoPath]);
 
   const { settings } = useWorkbenchSettings();
   const { teams } = useTeamList();
@@ -132,6 +146,7 @@ const WorkbenchPage: React.FC<{ team: TTeam }> = ({ team }) => {
       setTabState(next);
       if (next === 'team') setTeamMounted(true);
       if (next === 'changes') setChangesMounted(true);
+      if (next === 'architecture') setArchitectureMounted(true);
       // The overview reads the list again, so changes made on the todos tab show up there.
       if (next === 'overview') void todos.refresh();
       try {
@@ -150,6 +165,15 @@ const WorkbenchPage: React.FC<{ team: TTeam }> = ({ team }) => {
     if (!req || !teamProjectId || req.projectId !== teamProjectId) return;
     setTab('changes');
   }, [sourceGitNav.pendingRequest, teamProjectId, setTab]);
+
+  // Switch automatically to the full-width `architecture` tab when the right sidebar expands it.
+  const handledArchNav = useRef(architectureNav.nonce);
+  useEffect(() => {
+    if (!architectureNav.nonce || handledArchNav.current === architectureNav.nonce) return;
+    handledArchNav.current = architectureNav.nonce;
+    if (architectureNav.repoPath && architectureRepoPath && architectureNav.repoPath !== architectureRepoPath) return;
+    setTab('architecture');
+  }, [architectureNav, architectureRepoPath, setTab]);
 
   const gitChangesBadgeCount = useMemo(() => {
     if (!teamProjectId || scm.projectId !== teamProjectId) return 0;
@@ -294,6 +318,11 @@ const WorkbenchPage: React.FC<{ team: TTeam }> = ({ team }) => {
                 <Empty description={t('conversation.explorer.scm.notARepository')} />
               </div>
             )}
+          </div>
+        )}
+        {architectureMounted && (
+          <div className={tab === 'architecture' ? 'h-full' : 'hidden'} data-testid='workbench-architecture-container'>
+            <ArchitectureWorkbench repoPath={architectureRepoPath} active={tab === 'architecture'} />
           </div>
         )}
         {tab === 'overview' && (

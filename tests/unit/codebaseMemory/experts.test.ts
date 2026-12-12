@@ -92,4 +92,46 @@ describe('module experts store', () => {
     fs.writeFileSync(path.join(root, '.woody', 'experts.json'), ' '.repeat(64 * 1024 + 1));
     expect(() => store.read(root)).toThrow('larger than 64 KB');
   });
+
+  it('repairs a drifted v2/grouped experts file back into valid v1 without losing experts', () => {
+    fs.mkdirSync(path.join(root, '.woody'));
+    fs.writeFileSync(
+      path.join(root, '.woody', 'experts.json'),
+      JSON.stringify({
+        version: 2,
+        experts: [{ id: 'sensor', name: 'Sensor 专家', summary: 'Sensor sampling', paths: ['sensor.c'] }],
+        shared: { common: ['common.h'] },
+      })
+    );
+    expect(() => store.read(root)).toThrow('Unsupported version; expected 1');
+    const repaired = store.repair(root);
+    expect(repaired.saved).toEqual({
+      version: 1,
+      experts: [{ id: 'sensor', name: 'Sensor 专家', summary: 'Sensor sampling', paths: ['sensor.c'] }],
+      shared: ['common.h'],
+    });
+    expect(store.read(root).saved).toEqual(repaired.saved);
+  });
+
+  it('refuses to repair invalid JSON syntax and preserves the original bytes', () => {
+    fs.mkdirSync(path.join(root, '.woody'));
+    fs.writeFileSync(path.join(root, '.woody', 'experts.json'), '{ broken');
+    expect(() => store.repair(root)).toThrow('not valid JSON');
+    expect(fs.readFileSync(path.join(root, '.woody', 'experts.json'), 'utf8')).toBe('{ broken');
+  });
+
+  it('resets an unreadable experts file cleanly while keeping existing feature cards', () => {
+    fs.mkdirSync(path.join(root, '.woody', 'features'), { recursive: true });
+    fs.writeFileSync(path.join(root, '.woody', 'features', 'sensor.md'), '# card\n');
+    fs.writeFileSync(path.join(root, '.woody', 'experts.json'), '{ "version": 2, "experts": [] }');
+    const reset = store.reset(root);
+    expect(reset).toEqual({
+      file: path.join(root, '.woody', 'experts.json'),
+      saved: null,
+      cards: ['sensor'],
+      business: false,
+    });
+    expect(fs.existsSync(path.join(root, '.woody', 'experts.json'))).toBe(false);
+    expect(store.read(root).saved).toBeNull();
+  });
 });

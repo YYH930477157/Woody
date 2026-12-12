@@ -119,6 +119,93 @@ export function validateExpertsFile(value: unknown): ModuleExpertsFile {
   return { version: 1, experts, shared };
 }
 
+/** Collect every string leaf from a flat list or a nested object of lists (e.g. grouped shared headers). */
+function collectStringLeaves(value: unknown, out: string[], depth = 0): void {
+  if (depth > 4 || value === null || value === undefined) return;
+  if (typeof value === 'string') {
+    out.push(value);
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) collectStringLeaves(item, out, depth + 1);
+    return;
+  }
+  if (typeof value === 'object') {
+    for (const entry of Object.values(value as Record<string, unknown>)) {
+      collectStringLeaves(entry, out, depth + 1);
+    }
+  }
+}
+
+/** Normalize an expert id candidate into lowercase hyphenated ASCII, or empty string if unusable. */
+function sanitizeExpertId(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim().toLowerCase();
+  if (isExpertId(trimmed)) return trimmed;
+  return trimmed
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 40)
+    .replace(/-+$/, '');
+}
+
+/**
+ * Best-effort repair of a parsed `.woody/experts.json` back into a valid v1 schema.
+ * Recovers common manual/agent mistakes (bumped or string `version`, grouped `shared`
+ * objects, overlong summaries, duplicate or unsafe paths) while refusing unrecoverable data.
+ */
+export function repairExpertsFile(value: unknown): ModuleExpertsFile {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new Error('The file must hold a JSON object');
+  }
+  const record = value as Record<string, unknown>;
+  if (!Array.isArray(record.experts)) {
+    throw new Error('experts must be a list');
+  }
+
+  const experts: ModuleExpert[] = [];
+  const usedIds = new Set<string>();
+  const usedNames = new Set<string>();
+
+  for (const item of record.experts) {
+    if (experts.length >= MODULE_EXPERTS_LIMIT) break;
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const raw = item as Record<string, unknown>;
+    const id = sanitizeExpertId(raw.id);
+    if (!id || !isExpertId(id) || usedIds.has(id)) continue;
+
+    const rawPaths: string[] = [];
+    collectStringLeaves(raw.paths, rawPaths);
+    const paths = [...new Set(rawPaths.map(normalizeExpertPath).filter(isProjectPath))].slice(0, PATHS_MAX);
+    if (paths.length === 0) continue;
+
+    const baseName = (typeof raw.name === 'string' ? raw.name.trim() : '') || id;
+    let name = baseName.slice(0, EXPERT_NAME_MAX).trim() || id;
+    if (usedNames.has(name)) {
+      const suffix = ` (${id})`;
+      name = `${name.slice(0, Math.max(1, EXPERT_NAME_MAX - suffix.length))}${suffix}`;
+    }
+    if (usedNames.has(name)) continue;
+
+    const rawSummary = typeof raw.summary === 'string' ? raw.summary.trim() : '';
+    const summary = (rawSummary || name).slice(0, EXPERT_SUMMARY_MAX).trim() || name;
+
+    usedIds.add(id);
+    usedNames.add(name);
+    experts.push({ id, name, summary, paths });
+  }
+
+  if (record.experts.length > 0 && experts.length === 0) {
+    throw new Error('No valid experts could be recovered from .woody/experts.json');
+  }
+
+  const rawShared: string[] = [];
+  collectStringLeaves(record.shared, rawShared);
+  const shared = [...new Set(rawShared.map(normalizeExpertPath).filter(isProjectPath))].slice(0, PATHS_MAX);
+
+  return validateExpertsFile({ version: 1, experts, shared });
+}
+
 /**
  * Values for the draft name and summary of an expert made from detected modules: the id, and
  * the modules, tables and entry functions as text for the `modules.nameDraft` and

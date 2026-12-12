@@ -138,6 +138,7 @@ describe('module expert team roles', () => {
     // Without codebase memory there is no brief to quote.
     expect(sensor.rules).not.toContain('Module brief from the code index');
     expect(dispatcher.rules).toContain('Changing .woody/experts.json is the user’s decision');
+    expect(dispatcher.rules).toContain('keep exact v1 schema: top-level "version": 1');
     expect(dispatcher.rules).toContain('never call the index fine when an expert reported a problem');
     expect(sensor.rules).toContain('do not report a count you have not matched name by name');
     // Responsibility beyond the own files: interfaces, copies elsewhere, the user's own words.

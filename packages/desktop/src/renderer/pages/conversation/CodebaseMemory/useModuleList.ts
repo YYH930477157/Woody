@@ -14,7 +14,7 @@ import {
 export { modulePaths };
 
 export type ExpertFields = Pick<ModuleExpert, 'id' | 'name' | 'summary'>;
-type Busy = 'create' | 'add' | 'refresh';
+type Busy = 'create' | 'add' | 'refresh' | 'repair' | 'reset' | 'open';
 const errorMessage = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause));
 
 /**
@@ -127,6 +127,37 @@ export function useModuleList(repoPath: string, enabled: boolean, version: numbe
         setCards(
           await ipcBridge.codebaseMemory.moduleCards.invoke({ repoPath, refresh: true, language: i18n?.language })
         );
+      }),
+    repairExperts: () =>
+      run('repair', async () => {
+        const repaired = await ipcBridge.codebaseMemory.repairExperts.invoke({ repoPath });
+        setFile(repaired.saved);
+        setExpertsError(undefined);
+        try {
+          const hasExperts = Boolean(repaired.saved?.experts.length);
+          setCards(
+            await ipcBridge.codebaseMemory.moduleCards.invoke(
+              hasExperts ? { repoPath, refresh: true, language: i18n?.language } : { repoPath }
+            )
+          );
+        } catch (cause) {
+          setError(errorMessage(cause));
+        }
+      }),
+    resetExperts: () =>
+      run('reset', async () => {
+        await ipcBridge.codebaseMemory.resetExperts.invoke({ repoPath });
+        setFile(null);
+        setExpertsError(undefined);
+        try {
+          setCards(await ipcBridge.codebaseMemory.moduleCards.invoke({ repoPath }));
+        } catch {
+          setCards(undefined);
+        }
+      }),
+    openExpertsFile: () =>
+      run('open', async () => {
+        await ipcBridge.codebaseMemory.openExpertsFile.invoke({ repoPath });
       }),
     reload: load,
   };

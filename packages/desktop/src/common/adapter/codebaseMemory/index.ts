@@ -1,8 +1,12 @@
 import { bridge } from '@/common/platform/bridge';
 import type {
   CodebaseMemoryConfig,
+  CodebaseMemoryFileSnippet,
+  CodebaseMemoryInspection,
   CodebaseMemorySession,
   CodebaseMemoryStatus,
+  CodebaseMemorySymbolInspection,
+  InspectionRange,
   ModuleCards,
   ModuleCardsRequest,
 } from '@/common/types/codebaseMemory/types';
@@ -48,9 +52,20 @@ export const codebaseMemory = {
   saveExperts: provider<ModuleExpertsState, ProjectRequest & { file: ModuleExpertsFile }>(
     'codebase-memory.save-experts'
   ),
+  repairExperts: provider<ModuleExpertsState, ProjectRequest>('codebase-memory.repair-experts'),
+  resetExperts: provider<ModuleExpertsState, ProjectRequest>('codebase-memory.reset-experts'),
+  openExpertsFile: provider<void, ProjectRequest>('codebase-memory.open-experts-file'),
   expertPacks: provider<ExpertPacksState, ProjectRequest>('codebase-memory.expert-packs'),
   saveExpertPack: provider<ExpertPacksState, ProjectRequest & { manifest: ExpertPackManifest }>(
     'codebase-memory.save-expert-pack'
   ),
   moduleCards: provider<ModuleCards, ProjectRequest & ModuleCardsRequest>('codebase-memory.module-cards'),
+  inspect: provider<CodebaseMemoryInspection, ProjectRequest>('codebase-memory.inspect'),
+  inspectSymbol: provider<CodebaseMemorySymbolInspection, ProjectRequest & { query: string }>(
+    'codebase-memory.inspect-symbol'
+  ),
+  readFileSnippet: provider<
+    CodebaseMemoryFileSnippet,
+    ProjectRequest & { relativePath: string; highlightRanges?: InspectionRange[] }
+  >('codebase-memory.read-file-snippet'),
 };

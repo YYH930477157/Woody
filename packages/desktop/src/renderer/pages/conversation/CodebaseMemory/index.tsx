@@ -1,7 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { Alert, Button, Collapse, Select, Spin, Switch } from '@arco-design/web-react';
+import { Alert, Button, Collapse, Select, Spin, Switch, Tag } from '@arco-design/web-react';
+import { FullScreen } from '@renderer/components/icons';
 import { useTranslation } from 'react-i18next';
 import type { CodebaseMemoryDiagnosis } from '@/common/types/codebaseMemory/types';
+import { getArchitectureHostSnapshot, requestArchitectureNavigation } from '@renderer/pages/architecture';
+import { useOptionalPreviewContext } from '@renderer/pages/conversation/Preview/context/PreviewContext';
 import ArchitectureFile from './ArchitectureFile';
 import ModuleList from './ModuleList';
 import SkippedFolders from './SkippedFolders';
@@ -32,11 +35,26 @@ function FolderMemory({
   refreshToken: number;
 }) {
   const { t } = useTranslation();
+  const preview = useOptionalPreviewContext();
   const state = useCodebaseMemory(repoPath, visible, refreshToken);
   const { status, draft, dirty, loading, busy, error, readFailed, updateDraft, run } = state;
   const indexed = Boolean(status?.config.enabled && status.phase === 'succeeded');
   // Follows every index and generation: both rewrite the status.
   const moduleList = useModuleList(repoPath, visible && indexed, status?.updatedAt);
+  const drift = moduleList.cards?.indexDrift;
+  const driftTotal = drift ? drift.added + drift.modified + drift.deleted : 0;
+
+  const openFullWorkbench = () => {
+    const host = getArchitectureHostSnapshot();
+    if (host.inWorkbench) {
+      requestArchitectureNavigation({ repoPath });
+      return;
+    }
+    preview?.openPreview('', 'architecture', {
+      title: t('conversation.codebaseMemory.workbench.title'),
+      architecture: { repoPath },
+    });
+  };
   const refused = status?.phase === 'failed' && status.precheckRefused === true;
   const activeError =
     error ||
@@ -82,6 +100,36 @@ function FolderMemory({
   } as const;
   return (
     <div className='flex flex-col gap-12px'>
+      {/* Top status summary & 1-click entry into the full-width native Architecture Workbench */}
+      <div className='flex flex-col gap-8px rounded-8px border border-solid border-[var(--border-base)] bg-2 p-10px'>
+        <div className='flex items-center justify-between gap-6px'>
+          <span className='text-12px font-600 text-t-primary'>
+            {t('conversation.codebaseMemory.workbench.sidebarCardTitle')}
+          </span>
+          {indexed ? (
+            driftTotal > 0 ? (
+              <Tag size='small' color='orange' data-testid='codebase-sidebar-drift'>
+                {t('conversation.codebaseMemory.workbench.driftBadge', { count: driftTotal })}
+              </Tag>
+            ) : (
+              <Tag size='small' color='green'>
+                {t('conversation.codebaseMemory.workbench.syncedBadge')}
+              </Tag>
+            )
+          ) : null}
+        </div>
+        <Button
+          size='small'
+          type='primary'
+          long
+          icon={<FullScreen size='13' />}
+          disabled={readFailed || !status}
+          data-testid='codebase-open-workbench'
+          onClick={openFullWorkbench}
+        >
+          {t('conversation.codebaseMemory.workbench.openWorkbench')}
+        </Button>
+      </div>
       <div className='text-12px text-t-secondary break-all'>{repoPath}</div>
       <div className='text-12px text-t-secondary'>.woody/codebase-memory.json</div>
       <div className='flex items-center justify-between gap-8px'>

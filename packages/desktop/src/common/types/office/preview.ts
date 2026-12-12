@@ -25,7 +25,8 @@ export type PreviewContentType =
   | 'unsupported'
   | 'url'
   | 'browser'
-  | 'source-git';
+  | 'source-git'
+  | 'architecture';
 
 export interface RemoteImageFetchRequest {
   url: string;

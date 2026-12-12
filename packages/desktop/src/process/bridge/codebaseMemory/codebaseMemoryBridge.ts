@@ -14,6 +14,7 @@ export function initCodebaseMemoryBridge(): void {
     }),
     userPacksDir: path.join(app.getPath('userData'), 'expert-packs'),
     openExternal: (url) => shell.openExternal(url),
+    openPath: (filePath) => shell.openPath(filePath),
   });
   codebaseMemory.get.provider(({ repoPath }) => service.get(repoPath));
   codebaseMemory.save.provider(({ repoPath, config }) => service.save(repoPath, config));
@@ -27,10 +28,18 @@ export function initCodebaseMemoryBridge(): void {
   codebaseMemory.openLens.provider(({ repoPath }) => service.openLens(repoPath));
   codebaseMemory.experts.provider(({ repoPath }) => service.experts(repoPath));
   codebaseMemory.saveExperts.provider(({ repoPath, file }) => service.saveExperts(repoPath, file));
+  codebaseMemory.repairExperts.provider(({ repoPath }) => service.repairExperts(repoPath));
+  codebaseMemory.resetExperts.provider(({ repoPath }) => service.resetExperts(repoPath));
+  codebaseMemory.openExpertsFile.provider(({ repoPath }) => service.openExpertsFile(repoPath));
   codebaseMemory.expertPacks.provider(({ repoPath }) => service.expertPacks(repoPath));
   codebaseMemory.saveExpertPack.provider(({ repoPath, manifest }) => service.saveExpertPack(repoPath, manifest));
   codebaseMemory.moduleCards.provider(({ repoPath, refresh, ids, language }) =>
     service.moduleCards(repoPath, { refresh: refresh === true, ids, language })
+  );
+  codebaseMemory.inspect.provider(({ repoPath }) => service.inspect(repoPath));
+  codebaseMemory.inspectSymbol.provider(({ repoPath, query }) => service.inspectSymbol(repoPath, query));
+  codebaseMemory.readFileSnippet.provider(({ repoPath, relativePath, highlightRanges }) =>
+    service.readFileSnippet(repoPath, relativePath, highlightRanges)
   );
   onConfirmedQuit(() =>
     service.dispose().catch((error: unknown) => {

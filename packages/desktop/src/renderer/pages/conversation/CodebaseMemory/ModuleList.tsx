@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Alert, Button, Checkbox, Input, Select, Tag } from '@arco-design/web-react';
+import { Alert, Button, Checkbox, Input, Popconfirm, Select, Tag } from '@arco-design/web-react';
 import { useTranslation } from 'react-i18next';
 import type { CodebaseMemoryModule, ModuleCardState } from '@/common/types/codebaseMemory/types';
 import { moduleDraftValues } from '@/common/types/team/moduleExperts';
@@ -86,7 +86,52 @@ export default function ModuleList({ modules, state, disabled }: Props) {
       {expertsError && (
         <Alert
           type='warning'
-          content={t('conversation.codebaseMemory.modules.expertsUnreadable', { error: expertsError })}
+          content={
+            <div className='flex flex-col gap-6px'>
+              <div>{t('conversation.codebaseMemory.modules.expertsUnreadable', { error: expertsError })}</div>
+              <div className='text-12px text-t-secondary'>
+                {t('conversation.codebaseMemory.modules.expertsUnreadableHint')}
+              </div>
+              <div className='flex flex-wrap items-center gap-6px'>
+                <Button
+                  size='mini'
+                  type='primary'
+                  disabled={disabled || Boolean(state.busy)}
+                  loading={state.busy === 'repair'}
+                  data-testid='codebase-experts-repair'
+                  onClick={() => void state.repairExperts()}
+                >
+                  {t('conversation.codebaseMemory.modules.repairExperts')}
+                </Button>
+                <Button
+                  size='mini'
+                  disabled={disabled || Boolean(state.busy)}
+                  loading={state.busy === 'open'}
+                  data-testid='codebase-experts-open'
+                  onClick={() => void state.openExpertsFile()}
+                >
+                  {t('conversation.codebaseMemory.modules.openExpertsFile')}
+                </Button>
+                <Popconfirm
+                  title={t('conversation.codebaseMemory.modules.resetExpertsConfirm')}
+                  okText={t('common.confirm')}
+                  cancelText={t('common.cancel')}
+                  okButtonProps={{ status: 'danger' }}
+                  onOk={() => void state.resetExperts()}
+                >
+                  <Button
+                    size='mini'
+                    status='danger'
+                    disabled={disabled || Boolean(state.busy)}
+                    loading={state.busy === 'reset'}
+                    data-testid='codebase-experts-reset'
+                  >
+                    {t('conversation.codebaseMemory.modules.resetExperts')}
+                  </Button>
+                </Popconfirm>
+              </div>
+            </div>
+          }
         />
       )}
       {modules.length === 0 ? (
@@ -107,9 +152,14 @@ export default function ModuleList({ modules, state, disabled }: Props) {
                 <div className='flex items-baseline justify-between gap-6px'>
                   <span className='font-500 text-t-primary'>{item.id}</span>
                   <span className='truncate text-t-tertiary'>
-                    {item.experts.length
-                      ? item.experts.map(nameOf).join(', ')
-                      : t('conversation.codebaseMemory.modules.noExpert')}
+                    {(() => {
+                      const visibleExperts = expertsError
+                        ? []
+                        : item.experts.filter((id) => state.experts.some((expert) => expert.id === id));
+                      return visibleExperts.length
+                        ? visibleExperts.map(nameOf).join(', ')
+                        : t('conversation.codebaseMemory.modules.noExpert');
+                    })()}
                   </span>
                 </div>
                 <div className='break-all text-t-secondary'>{item.files.join(', ')}</div>

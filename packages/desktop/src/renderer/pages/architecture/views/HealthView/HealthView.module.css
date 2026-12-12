@@ -1,0 +1,235 @@
+.root {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.kpiGrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  padding: 12px 16px;
+  flex-shrink: 0;
+}
+
+.kpiCard {
+  border: 1px solid var(--border-base);
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: var(--bg-1);
+  cursor: pointer;
+  transition:
+    border-color 0.14s ease,
+    background-color 0.14s ease;
+}
+
+.kpiCard:hover {
+  border-color: var(--brand);
+  background: var(--bg-hover);
+}
+
+.kpiCardActive {
+  border-color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 10%, var(--bg-1));
+}
+
+.kpiLabel {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.kpiValue {
+  font-size: 20px;
+  font-weight: 700;
+  margin-top: 4px;
+  font-variant-numeric: tabular-nums;
+}
+
+.kpiMeta {
+  font-size: 11px;
+  color: var(--bg-6);
+  margin-top: 2px;
+}
+
+.split {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  border-top: 1px solid var(--border-base);
+}
+
+.treePane {
+  width: 340px;
+  flex-shrink: 0;
+  border-right: 1px solid var(--border-base);
+  background: var(--bg-1);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.treeToolbar {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border-light);
+  flex-shrink: 0;
+}
+
+.treeScroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 6px 8px;
+}
+
+.dirHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 6px 2px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.fileRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px 6px 14px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.fileRow:hover {
+  background: var(--bg-hover);
+}
+
+.fileRowSelected {
+  background: color-mix(in srgb, var(--primary) 12%, var(--bg-base));
+  border-color: color-mix(in srgb, var(--primary) 45%, transparent);
+}
+
+.dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.dotOk {
+  background: var(--success);
+}
+
+.dotPartial {
+  background: var(--warning);
+}
+
+.dotUnusable {
+  background: var(--danger);
+}
+
+.dotSkipped {
+  background: var(--bg-5);
+}
+
+.fileName {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono, monospace);
+}
+
+.inspectorPane {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.inspectorHead {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border-base);
+  background: var(--bg-1);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.inspectorBody {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.codeBox {
+  border: 1px solid var(--border-base);
+  border-radius: 8px;
+  background: var(--bg-1);
+  overflow: hidden;
+  font-family: var(--font-mono, monospace);
+  font-size: 12px;
+}
+
+.codeLine {
+  display: flex;
+  padding: 0 10px;
+  line-height: 1.65;
+}
+
+.codeLineHl {
+  background: color-mix(in srgb, var(--warning) 18%, transparent);
+}
+
+.codeLn {
+  width: 40px;
+  flex-shrink: 0;
+  text-align: right;
+  padding-right: 12px;
+  color: var(--bg-6);
+  user-select: none;
+}
+
+.codeTxt {
+  white-space: pre;
+  overflow-x: auto;
+  flex: 1;
+  color: var(--text-primary);
+}
+
+.symList {
+  border: 1px solid var(--border-base);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.symRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border-light);
+  font-size: 12px;
+}
+
+.symRow:last-child {
+  border-bottom: none;
+}
+
+.symRow:hover {
+  background: var(--bg-hover);
+}

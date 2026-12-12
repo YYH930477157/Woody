@@ -5,6 +5,7 @@ import {
   MODULE_EXPERTS_LIMIT,
   modulePaths,
   parseExpertPaths,
+  repairExpertsFile,
   validateExpertsFile,
   type ModuleExpert,
 } from '@/common/types/team/moduleExperts';
@@ -58,6 +59,34 @@ describe('module experts file', () => {
       name: `M${i}`,
     }));
     expect(() => validateExpertsFile({ version: 1, experts: many })).toThrow(`At most ${MODULE_EXPERTS_LIMIT}`);
+  });
+
+  it('repairs bumped/missing version, grouped shared objects, and messy entries into valid v1', () => {
+    expect(
+      repairExpertsFile({
+        version: 2,
+        experts: [
+          {
+            id: ' Profile_Main ',
+            name: '曲线专家',
+            summary: '',
+            paths: ['.\\app\\billing.c', '../outside.c', 'app/billing.c'],
+          },
+        ],
+        shared: {
+          common: ['app/common/nvm.h'],
+          extra: ['app/common/param.h', '/abs/bad.h'],
+        },
+      })
+    ).toEqual({
+      version: 1,
+      experts: [{ id: 'profile-main', name: '曲线专家', summary: '曲线专家', paths: ['app/billing.c'] }],
+      shared: ['app/common/nvm.h', 'app/common/param.h'],
+    });
+    expect(repairExpertsFile({ experts: [] })).toEqual({ version: 1, experts: [], shared: [] });
+    expect(() => repairExpertsFile({ version: 2, experts: [{ id: 'bad', paths: [] }] })).toThrow(
+      'No valid experts could be recovered'
+    );
   });
 });
 

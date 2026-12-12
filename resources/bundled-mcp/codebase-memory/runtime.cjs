@@ -8,6 +8,7 @@ const { execFile, spawn, spawnSync } = require('node:child_process');
 const TOOL_SCHEMAS = new Map(require('./tools.json').map((tool) => [tool.name, tool.inputSchema]));
 const architecture = require('./lib/architecture.cjs');
 const modules = require('./lib/modules.cjs');
+const inspection = require('./lib/inspection.cjs');
 const { C_FAMILY_EXTENSIONS, detectGit, prepareSourceOnlyOverlay } = require('./lib/sourceFilter.cjs');
 const ARCHITECTURE_LABELS = require('./lib/architecture-labels.json');
 const DEFAULT_CONFIG = { version: 1, enabled: false, mode: 'fast' };
@@ -755,6 +756,21 @@ function readExperts(root, throughPowerShell) {
   } catch (error) {
     throw new Error(`${EXPERTS_FILE} is not valid JSON: ${error.message}`);
   }
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new Error(`${EXPERTS_FILE}: The file must hold a JSON object`);
+  }
+  if (value.version !== 1) {
+    throw new Error(`${EXPERTS_FILE}: Unsupported version; expected 1`);
+  }
+  if (!Array.isArray(value.experts)) {
+    throw new Error(`${EXPERTS_FILE}: experts must be a list`);
+  }
+  if (
+    value.shared !== undefined &&
+    (!Array.isArray(value.shared) || !value.shared.every((item) => typeof item === 'string'))
+  ) {
+    throw new Error(`${EXPERTS_FILE}: shared must be a list of strings`);
+  }
   const strings = (list) =>
     Array.isArray(list)
       ? list
@@ -762,7 +778,7 @@ function readExperts(root, throughPowerShell) {
           .map((item) => item.trim().replace(/\\/g, '/').replace(/^\.\//, ''))
       : [];
   const experts = [];
-  for (const item of Array.isArray(value?.experts) ? value.experts : []) {
+  for (const item of value.experts) {
     if (!item || typeof item.id !== 'string' || !EXPERT_ID.test(item.id) || item.id.length > 40) continue;
     if (experts.some((known) => known.id === item.id)) continue;
     const name = typeof item.name === 'string' && item.name.trim() ? item.name.trim() : item.id;
@@ -2498,6 +2514,189 @@ function createRuntime(options) {
           };
         }),
       };
+    },
+    async inspect(repoPath) {
+      const project = projectFor(repoPath);
+      const status = await api.get(repoPath);
+      let saved;
+      let expertsError;
+      try {
+        saved = readExperts(project.root, throughPowerShell);
+      } catch (error) {
+        expertsError = error.message;
+      }
+      if (!status.config.enabled || status.phase !== 'succeeded') {
+        return inspection.buildInspection({
+          repoPath: project.root,
+          indexedAt: status.indexedAt ?? status.architecture?.generatedAt ?? status.updatedAt,
+          skippedFolders: status.skippedSources || [],
+          experts: saved?.experts || [],
+          shared: saved?.shared || [],
+          expertsError,
+          moduleCardsStatus: status.moduleCards,
+        });
+      }
+      const analysis = await analyzeProject(project);
+      const validSourceFiles = analysis.sourceFiles
+        .filter((f) => typeof f === 'string' && /^[^<:/\\][^:]*$/.test(f))
+        .map(inspection.normalizeRel);
+      const coverage = await coverageOf(project, status.config, validSourceFiles);
+      const driftMap = new Map();
+      const baseline = status.indexedAt ?? status.architecture?.generatedAt ?? status.updatedAt ?? 0;
+      for (const relFile of validSourceFiles) {
+        try {
+          const st = fs.statSync(path.join(project.root, relFile));
+          if (baseline > 0 && Math.floor(st.mtimeMs) > baseline) driftMap.set(relFile, 'M');
+        } catch (error) {
+          if (error.code === 'ENOENT') driftMap.set(relFile, 'D');
+        }
+      }
+      let callEdges = [];
+      try {
+        callEdges = await queryRows(
+          project,
+          'MATCH (a:Function)-[:CALLS|CALL_REFERENCE]->(b:Function) WHERE a.file_path <> b.file_path RETURN a.name, a.file_path, a.start_line, b.name, b.file_path, b.start_line LIMIT 600'
+        );
+      } catch {
+        callEdges = [];
+      }
+      return inspection.buildInspection({
+        repoPath: project.root,
+        indexedAt: status.indexedAt ?? status.architecture?.generatedAt ?? status.updatedAt,
+        functions: analysis.functions,
+        sourceFiles: validSourceFiles,
+        coverage,
+        driftMap,
+        skippedFolders: status.skippedSources || [],
+        model: analysis.model,
+        callEdges,
+        experts: saved?.experts || [],
+        shared: saved?.shared || [],
+        expertsError,
+        moduleCardsStatus: status.moduleCards,
+      });
+    },
+    async inspectSymbol(repoPath, query) {
+      const project = projectFor(repoPath);
+      const status = await api.get(repoPath);
+      const trimmed = typeof query === 'string' ? query.trim() : '';
+      if (!status.config.enabled || status.phase !== 'succeeded') {
+        return { query: trimmed, matches: [] };
+      }
+      let saved;
+      try {
+        saved = readExperts(project.root, throughPowerShell);
+      } catch {
+        saved = undefined;
+      }
+      const activeExperts = saved?.experts || [];
+      const rows = await queryRows(project, FUNCTIONS_QUERY);
+      const allDefs = [];
+      for (const [name, file, start, end] of rows) {
+        if (typeof name !== 'string' || typeof file !== 'string' || !/^[^<:/\\][^:]*$/.test(file)) continue;
+        allDefs.push({
+          name,
+          file: inspection.normalizeRel(file),
+          line: Number(start) || 1,
+          endLine: Number(end) || Number(start) || 1,
+        });
+      }
+      const needle = trimmed.toLowerCase();
+      const filtered = needle
+        ? allDefs
+            .filter((d) => d.name.toLowerCase().includes(needle) || d.file.toLowerCase().includes(needle))
+            .sort((a, b) => {
+              const aExact = a.name.toLowerCase() === needle ? 0 : a.name.toLowerCase().startsWith(needle) ? 1 : 2;
+              const bExact = b.name.toLowerCase() === needle ? 0 : b.name.toLowerCase().startsWith(needle) ? 1 : 2;
+              return aExact - bExact || a.name.localeCompare(b.name);
+            })
+        : allDefs.slice(0, 30);
+      const topMatches = filtered.slice(0, 30);
+      const matchFiles = [...new Set(topMatches.map((m) => m.file))];
+      const covMap = matchFiles.length ? await coverageOf(project, status.config, matchFiles) : new Map();
+      const statusFor = (file) => {
+        const s = covMap.get(file)?.status;
+        return s === 'partial' ? 'partial' : s === 'unusable' ? 'unusable' : 'ok';
+      };
+      const matches = topMatches.map((m) => ({
+        name: m.name,
+        file: m.file,
+        line: m.line,
+        kind: 'Function',
+        expertIds: inspection.ownerIdsForFile(m.file, activeExperts),
+        status: statusFor(m.file),
+      }));
+      const chosen = topMatches[0];
+      if (!chosen) return { query: trimmed, matches };
+
+      const qName = cypherList([chosen.name]);
+      const qFile = cypherList([chosen.file]);
+      let callerRows = [];
+      let calleeRows = [];
+      try {
+        [callerRows, calleeRows] = await Promise.all([
+          queryRows(
+            project,
+            `MATCH (a:Function)-[r:CALLS|CALL_REFERENCE]->(b:Function) WHERE b.name IN [${qName}] AND b.file_path IN [${qFile}] RETURN DISTINCT a.name, a.file_path, a.start_line, type(r) LIMIT 80`
+          ),
+          queryRows(
+            project,
+            `MATCH (a:Function)-[r:CALLS|CALL_REFERENCE]->(b:Function) WHERE a.name IN [${qName}] AND a.file_path IN [${qFile}] RETURN DISTINCT b.name, b.file_path, b.start_line, type(r) LIMIT 80`
+          ),
+        ]);
+      } catch {
+        callerRows = [];
+        calleeRows = [];
+      }
+      const mapRef = ([name, file, line, kind]) => {
+        const norm = inspection.normalizeRel(file);
+        return {
+          name: String(name || ''),
+          file: norm,
+          line: Number(line) || 1,
+          kind: String(kind || 'CALLS'),
+          expertIds: inspection.ownerIdsForFile(norm, activeExperts),
+        };
+      };
+      const reader = sourceReader(project.root);
+      const text = reader(chosen.file);
+      const snippet = inspection.sliceSourceSnippet(
+        text,
+        [{ start: chosen.line, end: Math.min(chosen.endLine, chosen.line + 25) }],
+        chosen.line,
+        40
+      );
+      return {
+        query: trimmed,
+        matches,
+        active: {
+          name: chosen.name,
+          file: chosen.file,
+          line: chosen.line,
+          endLine: chosen.endLine,
+          kind: 'Function',
+          expertIds: inspection.ownerIdsForFile(chosen.file, activeExperts),
+          status: statusFor(chosen.file),
+          callers: callerRows.filter((r) => typeof r[1] === 'string' && /^[^<:/\\][^:]*$/.test(r[1])).map(mapRef),
+          callees: calleeRows.filter((r) => typeof r[1] === 'string' && /^[^<:/\\][^:]*$/.test(r[1])).map(mapRef),
+          snippet: snippet.lines,
+        },
+      };
+    },
+    async readFileSnippet(repoPath, relativePath, highlightRanges) {
+      const project = projectFor(repoPath);
+      const norm = inspection.normalizeRel(relativePath);
+      if (!norm || norm.startsWith('/') || /^[A-Za-z]:/.test(norm) || norm.split('/').includes('..')) {
+        throw new Error('File path must stay inside the project');
+      }
+      safeRelative(project.root, norm);
+      const reader = sourceReader(project.root);
+      const text = reader(norm);
+      if (text === null || text === undefined) {
+        throw new Error(`Cannot read ${norm} as text`);
+      }
+      const sliced = inspection.sliceSourceSnippet(text, highlightRanges);
+      return { path: norm, totalLines: sliced.totalLines, lines: sliced.lines };
     },
     async cancel(repoPath) {
       const project = projectFor(repoPath);

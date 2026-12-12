@@ -6,6 +6,7 @@ import {
   isExpertId,
   MODULE_EXPERTS_FILE,
   MODULE_EXPERTS_MAX_BYTES,
+  repairExpertsFile,
   validateExpertsFile,
   type ModuleExpertsFile,
   type ModuleExpertsState,
@@ -41,7 +42,7 @@ function insideProject(root: string, target: string): string {
 export function createExpertsStore(options: ExpertsStoreOptions) {
   const fileOf = (root: string) => insideProject(root, path.join(root, '.woody', MODULE_EXPERTS_FILE));
 
-  function readSaved(file: string): ModuleExpertsFile | null {
+  function readRawJson(file: string): unknown | null {
     let bytes: Buffer;
     try {
       if (fs.statSync(file).size > MODULE_EXPERTS_MAX_BYTES) throw new Error('The experts file is larger than 64 KB');
@@ -58,13 +59,29 @@ export function createExpertsStore(options: ExpertsStoreOptions) {
         throw new Error('The experts file is not readable as text, and PowerShell 7 also reads it as ciphertext');
       }
     }
-    let parsed: unknown;
     try {
-      parsed = JSON.parse(bytes.toString('utf8').replace(/^\uFEFF/, ''));
+      return JSON.parse(bytes.toString('utf8').replace(/^\uFEFF/, ''));
     } catch (error) {
       throw new Error(`The experts file is not valid JSON: ${(error as Error).message}`, { cause: error });
     }
+  }
+
+  function readSaved(file: string): ModuleExpertsFile | null {
+    const parsed = readRawJson(file);
+    if (parsed === null) return null;
     return validateExpertsFile(parsed);
+  }
+
+  function writeAtomically(file: string, next: ModuleExpertsFile): void {
+    const data = `${JSON.stringify(validateExpertsFile(next), null, 2)}\n`;
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const temp = `${file}.${process.pid}.${crypto.randomUUID()}.tmp`;
+    try {
+      fs.writeFileSync(temp, data, { flag: 'wx' });
+      fs.renameSync(temp, file);
+    } finally {
+      fs.rmSync(temp, { force: true });
+    }
   }
 
   function cards(root: string): string[] {
@@ -90,6 +107,9 @@ export function createExpertsStore(options: ExpertsStoreOptions) {
   }
 
   return {
+    filePath(repoPath: string): string {
+      return fileOf(options.canonical(repoPath));
+    },
     read(repoPath: string): ModuleExpertsState {
       const root = options.canonical(repoPath);
       const file = fileOf(root);
@@ -100,16 +120,27 @@ export function createExpertsStore(options: ExpertsStoreOptions) {
       const root = options.canonical(repoPath);
       const file = fileOf(root);
       readSaved(file);
-      const data = `${JSON.stringify(validateExpertsFile(next), null, 2)}\n`;
-      fs.mkdirSync(path.dirname(file), { recursive: true });
-      const temp = `${file}.${process.pid}.${crypto.randomUUID()}.tmp`;
-      try {
-        fs.writeFileSync(temp, data, { flag: 'wx' });
-        fs.renameSync(temp, file);
-      } finally {
-        fs.rmSync(temp, { force: true });
-      }
+      writeAtomically(file, next);
       return { file, saved: readSaved(file), cards: cards(root), business: hasBusiness(root) };
+    },
+    /** Attempt to normalize a drifted `.woody/experts.json` back into valid v1 format and persist it. */
+    repair(repoPath: string): ModuleExpertsState {
+      const root = options.canonical(repoPath);
+      const file = fileOf(root);
+      const parsed = readRawJson(file);
+      if (parsed === null) {
+        return { file, saved: null, cards: cards(root), business: hasBusiness(root) };
+      }
+      const repaired = repairExpertsFile(parsed);
+      writeAtomically(file, repaired);
+      return { file, saved: readSaved(file), cards: cards(root), business: hasBusiness(root) };
+    },
+    /** Remove `.woody/experts.json` so the user can rebuild the expert list from scratch. */
+    reset(repoPath: string): ModuleExpertsState {
+      const root = options.canonical(repoPath);
+      const file = fileOf(root);
+      fs.rmSync(file, { force: true });
+      return { file, saved: null, cards: cards(root), business: hasBusiness(root) };
     },
   };
 }

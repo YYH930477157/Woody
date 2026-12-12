@@ -167,3 +167,5 @@ export type CodebaseMemoryStatus = {
   architecture?: CodebaseMemoryArchitecture;
   updatedAt?: number;
 };
+
+export * from './inspectionTypes';

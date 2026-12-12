@@ -323,6 +323,21 @@ describe('module expert cards in the project runtime', () => {
     expect(broken.phase).toBe('succeeded');
     expect(broken.moduleCards?.error).toMatch(/not valid JSON/);
     await expect(service.moduleCards(repo, {})).rejects.toThrow(/not valid JSON/);
+
+    // Unsupported version fails consistently in runtime.cjs instead of assigning stale/invalid experts.
+    write(
+      '.woody/experts.json',
+      JSON.stringify({
+        version: 2,
+        experts: [{ id: 'sensor', name: 'Sensor expert', summary: 'Reads the sensor.', paths: ['app/sensor.c'] }],
+        shared: ['app/task.c'],
+      })
+    );
+    const badVersion = await indexed(service);
+    expect(badVersion.phase).toBe('succeeded');
+    expect(badVersion.moduleCards?.error).toMatch(/Unsupported version; expected 1/);
+    expect(badVersion.architecture?.modules?.find((item) => item.id === 'sensor')?.experts).toEqual([]);
+    await expect(service.moduleCards(repo, {})).rejects.toThrow(/Unsupported version; expected 1/);
   });
 
   it('re-checks other experts and returns updated modules when refreshing one outdated expert', async () => {

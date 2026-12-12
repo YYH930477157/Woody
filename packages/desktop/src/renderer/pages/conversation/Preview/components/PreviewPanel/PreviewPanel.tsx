@@ -43,6 +43,7 @@ import CodeEditor from '../editors/CodeEditor';
 import URLViewer from '../viewers/URLViewer';
 import BrowserTabLayer from '../../browser/BrowserTabLayer';
 import { SourceGitWorkbench } from '@renderer/pages/sourceGit';
+import { ArchitectureWorkbench } from '@renderer/pages/architecture';
 import { MAX_BROWSER_TABS } from '../../browser/constants';
 import {
   PreviewTabs,
@@ -1172,6 +1173,12 @@ const PreviewPanel: React.FC = () => {
             conversationId={metadata.sourceGit.conversationId}
             defaultView={metadata.sourceGit.defaultView}
           />
+        </div>
+      );
+    } else if (content_type === 'architecture' && metadata?.architecture?.repoPath) {
+      return (
+        <div className='flex-1 min-h-0 w-full overflow-hidden'>
+          <ArchitectureWorkbench repoPath={metadata.architecture.repoPath} />
         </div>
       );
     }
