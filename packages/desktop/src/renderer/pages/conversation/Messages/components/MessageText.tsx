@@ -165,12 +165,8 @@ const MessageText: React.FC<{
   // delivery is persisted as a user message too. Not parsing them would show
   // raw marker text in a bubble.
   // Memories Woody added before sending (aionrs): hidden, named in a short note.
-  const {
-    text: textWithoutMemory,
-    memories: recalledMemories,
-    reasons: recallReasons,
-  } = useMemo(
-    () => (isUserMessage ? parseMemoryBlock(text) : { text, memories: [], reasons: undefined }),
+  const { text: textWithoutMemory, memories: recalledMemories } = useMemo(
+    () => (isUserMessage ? parseMemoryBlock(text) : { text, memories: [] }),
     [isUserMessage, text]
   );
   const { text: textWithoutMentions, sessions: mentionedSessions } = useMemo(
@@ -328,16 +324,7 @@ const MessageText: React.FC<{
           </div>
         )}
         {recalledMemories.length > 0 && (
-          <Tooltip
-            content={recalledMemories
-              .map((name, i) => {
-                const reason = recallReasons?.[i];
-                return reason
-                  ? name + ' · ' + t(`conversation.memory.${reason === 'semantic' ? 'semanticMatch' : reason}`)
-                  : name;
-              })
-              .join('\n')}
-          >
+          <Tooltip content={recalledMemories.join('\n')}>
             <div
               className={classNames('mt-4px text-12px text-t-secondary', { 'self-end': isUserMessage })}
               data-testid='message-recalled-memories'

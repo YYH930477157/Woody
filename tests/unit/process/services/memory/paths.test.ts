@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { legacyMemoryDirectory, memoryDirectory, rustStrHash, sanitizeWorkspace } from '@process/services/memory/paths';
+import { memoryDirectory, rustStrHash, sanitizeWorkspace } from '@process/services/memory/paths';
 
 describe('the aionrs memory folder', () => {
   it('hashes a string exactly as Rust DefaultHasher does', () => {
@@ -20,18 +20,11 @@ describe('the aionrs memory folder', () => {
     expect(sanitizeWorkspace(long)).toBe(`E--${'a'.repeat(197)}-${rustStrHash(long)}`);
   });
 
-  it('does not share the same project for lossy Chinese or punctuation slugs', () => {
-    const dir = (w: string) => memoryDirectory(w, 'data', {});
-    expect(dir('E:/项目/商城')).not.toBe(dir('E:/项目/财务'));
-    expect(dir('E:/a-b')).not.toBe(dir('E:/a/b'));
-    expect(dir('E:/a/b/../b/')).toBe(dir('E:/a/b'));
-  });
-
   it('lives under the config folder, or AIONRS_MEMORY_DIR when it is set', () => {
-    expect(legacyMemoryDirectory('D:\\work', 'C:\\Users\\me\\AppData\\Roaming', {})).toBe(
+    expect(memoryDirectory('D:\\work', 'C:\\Users\\me\\AppData\\Roaming', {})).toBe(
       path.join('C:\\Users\\me\\AppData\\Roaming', 'aionrs', 'projects', 'D--work', 'memory')
     );
-    expect(legacyMemoryDirectory('D:\\work', 'ignored', { AIONRS_MEMORY_DIR: 'D:\\mem' })).toBe(
+    expect(memoryDirectory('D:\\work', 'ignored', { AIONRS_MEMORY_DIR: 'D:\\mem' })).toBe(
       path.join('D:\\mem', 'projects', 'D--work', 'memory')
     );
   });

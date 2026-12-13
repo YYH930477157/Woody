@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import path from 'node:path';
 
 /**
@@ -7,28 +6,9 @@ import path from 'node:path';
  * `<base>/projects/<sanitized workspace>/memory`, where the base is AIONRS_MEMORY_DIR
  * or the platform config folder plus `aionrs`.
  */
-export function legacyMemoryDirectory(
-  workspace: string,
-  appData: string,
-  env: NodeJS.ProcessEnv = process.env
-): string {
+export function memoryDirectory(workspace: string, appData: string, env: NodeJS.ProcessEnv = process.env): string {
   const base = env.AIONRS_MEMORY_DIR ? env.AIONRS_MEMORY_DIR : path.join(appData, 'aionrs');
   return path.join(base, 'projects', sanitizeWorkspace(workspace), 'memory');
-}
-
-/** Stable project scope for files and Mem0. Keep distinct names distinct on case-sensitive filesystems. */
-export function projectId(workspace: string): string {
-  if (!workspace.trim()) throw new Error('memory.workspace');
-  const normalized = path.resolve(workspace);
-  return createHash('sha256')
-    .update(process.platform === 'win32' ? normalized.toLowerCase() : normalized)
-    .digest('hex');
-}
-
-/** Legacy path slugs collide. Never read a legacy folder into the active project implicitly. */
-export function memoryDirectory(workspace: string, appData: string, env: NodeJS.ProcessEnv = process.env): string {
-  const base = env.AIONRS_MEMORY_DIR || path.join(appData, 'aionrs');
-  return path.join(base, 'woody-projects', projectId(workspace), 'memory');
 }
 
 const MAX_SANITIZED_LENGTH = 200;

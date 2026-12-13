@@ -21,25 +21,6 @@ afterEach(() => {
 const read = (file: string) => fs.readFileSync(path.join(directory, file), 'utf8');
 
 describe('memory files', () => {
-  it('keeps all 12 same-name writes and their index links', async () => {
-    const notes = await Promise.all(
-      Array.from({ length: 12 }, (_, i) => saveMemory(directory, { name: 'Shared', description: '', body: String(i) }))
-    );
-    expect(new Set(notes.map((e) => e.file)).size).toBe(12);
-    expect((await listMemories(directory)).map((e) => e.body).toSorted()).toEqual(notes.map((e) => e.body).toSorted());
-    expect(notes.every((e) => read('MEMORY.md').includes('](' + e.file + ')'))).toBe(true);
-  });
-  it('rejects stale updates and preserves the prior version on disk', async () => {
-    const first = await saveMemory(directory, { name: 'old', description: '', body: 'one' }, undefined, 'distilled');
-    await saveMemory(directory, { ...first, body: 'two' });
-    await expect(saveMemory(directory, { ...first, body: 'three' }, undefined, 'distilled')).rejects.toThrow(
-      'memory.conflict'
-    );
-    expect(parseMemory(read(first.file)).body).toBe('two');
-    expect(fs.readdirSync(path.join(directory, '.history'), { recursive: true })).toContainEqual(
-      expect.stringContaining(first.version + '.md')
-    );
-  });
   it('read the frontmatter aionrs and agents write, leniently', () => {
     expect(
       parseMemory('---\nname: CMake 构建\ndescription: "how: it builds"\ntype: project\n---\n\nUse ninja.\n')

@@ -117,7 +117,6 @@ For the detailed rules on file naming, directory size limits and module layout, 
 
 ## Further reading
 
-- [`memory.md`](memory.md) — project notes, code bindings and optional Mem0 + Qdrant setup
 - [`../contributing/development.md`](../contributing/development.md) — set up a dev environment
 - [`../../AGENTS.md`](../../AGENTS.md) — code conventions, lint/format/test commands, commit format
 - [`../guides/`](../guides) — deployment, WebUI and debugging guides

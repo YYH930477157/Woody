@@ -2,19 +2,14 @@ import { bridge } from '@/common/platform/bridge';
 import type {
   MemoryDistillResult,
   MemoryEntry,
-  MemoryHistory,
-  MemoryImportResult,
   MemoryInput,
   MemoryProject,
   MemoryRecall,
   MemorySettings,
-  RevisionDecision,
-  RevisionRequest,
 } from '@/common/types/memory';
 
 type Reply<T> = { ok: true; value: T } | { ok: false; error: string };
 type WorkspaceRequest = { workspace: string };
-type PanelRequest = WorkspaceRequest & { conversationId?: string };
 
 /** Native events must return an error envelope, otherwise a thrown provider leaves the caller pending. */
 function provider<T, P>(name: string) {
@@ -38,23 +33,15 @@ function provider<T, P>(name: string) {
 }
 
 export const memory = {
-  list: provider<MemoryProject, PanelRequest>('memory.list'),
-  history: provider<MemoryHistory, RevisionRequest>('memory.history'),
-  review: provider<MemoryEntry, RevisionDecision>('memory.review'),
-  changed: bridge.buildEmitter<{ workspace: string; recipients: string[] }>('memory.changed'),
-  search: provider<MemoryEntry[], PanelRequest & { query: string }>('memory.search'),
+  list: provider<MemoryProject, WorkspaceRequest>('memory.list'),
+  search: provider<MemoryEntry[], WorkspaceRequest & { query: string }>('memory.search'),
   save: provider<MemoryEntry, WorkspaceRequest & { input: MemoryInput }>('memory.save'),
-  remove: provider<void, WorkspaceRequest & { file: string; version?: string }>('memory.remove'),
-  importLegacy: provider<void, WorkspaceRequest & { file: string; version: string }>('memory.import-legacy'),
-  importAllLegacy: provider<MemoryImportResult, WorkspaceRequest>('memory.import-all-legacy'),
-  refresh: provider<void, WorkspaceRequest>('memory.refresh'),
+  remove: provider<void, WorkspaceRequest & { file: string }>('memory.remove'),
   openFolder: provider<void, WorkspaceRequest>('memory.open-folder'),
   /** Distill memories from this conversation now. */
   distill: provider<MemoryDistillResult, { conversationId: string }>('memory.distill'),
-  /** Commit a recall only once the corresponding send was accepted. */
-  acknowledge: provider<void, { conversationId: string; receipt: string }>('memory.acknowledge'),
   /** Called just before a message is sent: stops a running distill and returns relevant memories. */
-  recall: provider<MemoryRecall, { conversationId: string; text: string; team?: boolean }>('memory.recall'),
+  recall: provider<MemoryRecall, { conversationId: string; text: string }>('memory.recall'),
   /** The workspace aionrs keys this conversation's memories by, or null for other agents. */
   workspaceOf: provider<string | null, { conversationId: string }>('memory.workspace-of'),
   getSettings: provider<MemorySettings, void>('memory.get-settings'),
