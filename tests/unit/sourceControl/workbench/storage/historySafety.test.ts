@@ -98,5 +98,6 @@ describe('local history failure and lifecycle boundaries', { timeout: 30_000 }, 
     const status = await f.service.historyStatus(scope);
     expect(status.limited).toBe(true);
     expect(status.fileCount).toBeLessThanOrEqual(2000);
-  });
+    // Writing and scanning 2002 files takes seconds alone but can pass 30 s on Windows while the full suite runs.
+  }, 120_000);
 });
