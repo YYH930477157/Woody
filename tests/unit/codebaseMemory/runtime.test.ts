@@ -60,6 +60,17 @@ async function diagnosed(service: ReturnType<typeof runtime>) {
   return result;
 }
 describe('project runtime', () => {
+  it('invalidates old GUI and MCP results on scope changes, not on tuning workers', async () => {
+    const service = runtime();
+    await service.save(repo, config);
+    await service.callTool(repo, 'index_repository', {});
+    expect((await service.save(repo, { ...config, workers: 1 })).phase).toBe('succeeded');
+    expect((await service.save(repo, { ...config, excludePaths: ['drivers'] })).phase).toBe('stale');
+    expect((await service.inspectSymbol(repo, 'read')).matches).toEqual([]);
+    await expect(service.callTool(repo, 'search_graph', { query: 'read' })).rejects.toThrow(/scope changed/);
+    await service.callTool(repo, 'index_repository', {});
+    expect((await service.get(repo)).phase).toBe('succeeded');
+  });
   it('defaults disabled without creating project configuration', async () => {
     const result = await runtime().get(repo);
     expect(result.config).toEqual({ version: 1, enabled: false, mode: 'fast' });

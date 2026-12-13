@@ -6,6 +6,8 @@
  * The caller can cancel it, which the send box does before the user's next message.
  */
 
+import { WOODY_MEMORY_MARKER } from '@/common/config/constants';
+
 export type Request = <T>(method: string, path: string, body?: unknown) => Promise<T>;
 
 type Runtime = { is_processing?: boolean; can_send_message?: boolean; turn_id?: string | null };
@@ -47,6 +49,21 @@ const readText = (content: unknown): string => {
   }
   return '';
 };
+
+/** Never use a previous recall or a hidden extraction as evidence of a user's decision. */
+export async function latestUserMessage(request: Request, conversationId: string) {
+  const page = await request<MessagePage>(
+    'GET',
+    `/api/conversations/${encodeURIComponent(conversationId)}/messages?content_mode=full&limit=30`
+  );
+  const visible = page.items.findLast(
+    (message) => message.position === 'right' && !message.hidden && message.type === 'text'
+  );
+  return {
+    text: visible ? readText(visible.content).split(WOODY_MEMORY_MARKER)[0].trim().slice(-4000) : '',
+    id: visible?.msg_id || visible?.id,
+  };
+}
 
 export type HiddenTurn = {
   /** Resolves with the agent's answer text. */

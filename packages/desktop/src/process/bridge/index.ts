@@ -39,8 +39,8 @@ export function initAllBridges(_deps: BridgeDependencies = {}): void {
   initSourceControlBridge();
   initGitWorkbenchBridge();
   initStaticScanBridge();
-  initCodebaseMemoryBridge();
-  initMemoryBridge();
+  const codebase = initCodebaseMemoryBridge();
+  initMemoryBridge((workspace) => codebase.get(workspace));
   initWebsitePasswordsBridge();
   initSessionFilesBridge();
 }

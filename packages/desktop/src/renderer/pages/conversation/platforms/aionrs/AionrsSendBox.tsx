@@ -142,6 +142,13 @@ const AionrsSendBox: React.FC<{
       status: 'loaded',
     }));
   const { t } = useTranslation();
+  useEffect(
+    () =>
+      ipcBridge.memory?.changed?.on(({ recipients }) => {
+        if (recipients.includes(conversation_id)) Message.info(t('conversation.memory.updateNotice'));
+      }),
+    [conversation_id, t]
+  );
   const { checkAndUpdateTitle } = useAutoTitle();
   const { current_model } = modelSelection;
   const teamPermission = useTeamPermission();
@@ -284,7 +291,17 @@ const AionrsSendBox: React.FC<{
       try {
         void checkAndUpdateTitle(conversation_id, input);
         if (teamSendMessage) {
-          await teamSendMessage({ input, files });
+          let confirmTeam: (() => void) | undefined;
+          const enriched = await withRecalledMemory(
+            conversation_id,
+            input,
+            (confirm) => {
+              confirmTeam = confirm;
+            },
+            true
+          );
+          await teamSendMessage({ input: enriched, files });
+          confirmTeam?.();
           emitter.emit('chat.history.refresh');
           if (files.length > 0) {
             emitter.emit('aionrs.workspace.refresh');
@@ -294,14 +311,18 @@ const AionrsSendBox: React.FC<{
 
         markSendStarted();
         setWaitingResponse(true);
+        let confirmRecall: (() => void) | undefined;
         const res = await ipcBridge.conversation.sendMessage.invoke({
-          input: await withRecalledMemory(conversation_id, input),
+          input: await withRecalledMemory(conversation_id, input, (confirm) => {
+            confirmRecall = confirm;
+          }),
           conversation_id,
           files,
           // `@@` references. Omitting this makes the whole feature silently
           // no-op for this platform.
           sessions,
         });
+        confirmRecall?.();
         setActiveMsgId(res.msg_id);
         markSendAccepted(res.turn_id, res.runtime, res.msg_id);
         emitter.emit('chat.history.refresh');

@@ -341,6 +341,7 @@ export const ArchitectureWorkbench: React.FC<ArchitectureWorkbenchProps> = ({ re
       <ExcludeFoldersModal
         visible={scopeOpen}
         repoPath={repoPath}
+        defaultExcludeLibraries={status?.defaultExcludeLibraries}
         config={status?.config ?? { version: 1, enabled: false, mode: 'full' }}
         saving={busy === 'config'}
         canStartIndex={Boolean(status?.available && !isRunning)}

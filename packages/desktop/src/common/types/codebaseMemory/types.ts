@@ -165,7 +165,9 @@ export type CodebaseMemoryStatus = {
   repoPath: string;
   config: CodebaseMemoryConfig;
   available: boolean;
-  phase: 'idle' | 'running' | 'succeeded' | 'failed' | 'cancelled';
+  defaultExcludeLibraries?: boolean;
+  indexedAt?: number;
+  phase: 'idle' | 'stale' | 'running' | 'succeeded' | 'failed' | 'cancelled';
   log: string;
   error?: string;
   reason?: 'unreadable';

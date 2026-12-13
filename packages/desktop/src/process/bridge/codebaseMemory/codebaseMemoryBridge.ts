@@ -5,7 +5,7 @@ import { createCodebaseMemoryService } from '@process/services/codebaseMemory/se
 import { resolveCodebaseMemoryResources } from '@process/services/codebaseMemory/resources';
 import { onConfirmedQuit } from '@process/startup/quitCleanup';
 
-export function initCodebaseMemoryBridge(): void {
+export function initCodebaseMemoryBridge(): ReturnType<typeof createCodebaseMemoryService> {
   const service = createCodebaseMemoryService({
     ...resolveCodebaseMemoryResources({
       resourceRoot: app.isPackaged ? process.resourcesPath : path.join(app.getAppPath(), 'resources'),
@@ -47,4 +47,5 @@ export function initCodebaseMemoryBridge(): void {
       console.error('[CodebaseMemory] Lens shutdown failed', error);
     })
   );
+  return service;
 }

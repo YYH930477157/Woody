@@ -1168,6 +1168,19 @@ function terminateOwnedProcess(child) {
 /** Create an isolated project runtime. binaryArgs supports executable wrappers; null powerShell runs directly. */
 function createRuntime(options) {
   const jobs = new Map();
+  let symbolCache;
+  async function symbolRows(project, status) {
+    const key = project.name + ':' + status.indexedAt;
+    if (symbolCache?.key === key) return symbolCache.rows;
+    const rows = queryRows(project, FUNCTIONS_QUERY);
+    symbolCache = { key, rows };
+    try {
+      return await rows;
+    } catch (error) {
+      if (symbolCache?.rows === rows) symbolCache = undefined;
+      throw error;
+    }
+  }
   const processes = new Set();
   const powerShell = options.powerShell === undefined ? findPowerShell() : options.powerShell;
   const plainReader =
@@ -1226,6 +1239,17 @@ function createRuntime(options) {
   function available() {
     return fs.existsSync(options.binaryPath);
   }
+  // Worker count only affects scheduling. Scope affects which results are valid.
+  function scopeHash(root, config) {
+    return sha1(
+      JSON.stringify([
+        config.mode,
+        config.excludeLibraries ?? cFamilyProject(root),
+        [...(config.excludePaths ?? [])].sort(),
+        [...(config.includePaths ?? [])].sort(),
+      ])
+    );
+  }
   function current(project) {
     const config = readProjectConfig(project.root);
     const saved = readJson(project.statusFile) || {};
@@ -1236,9 +1260,24 @@ function createRuntime(options) {
       delete saved.summary;
       delete saved.skippedSources;
     }
+    if (saved.phase === 'succeeded' && saved.scopeHash !== scopeHash(project.root, config)) {
+      saved.phase = 'stale';
+      delete saved.architecture;
+      delete saved.moduleCards;
+      delete saved.skippedSources;
+      delete saved.summary;
+    }
     // The user deleted the architecture file: nothing to report about it any more.
     if (saved.architecture && !fs.existsSync(path.join(project.root, ARCHITECTURE_FILE))) delete saved.architecture;
-    return { repoPath: project.root, config, available: available(), phase: 'idle', log: '', ...saved };
+    return {
+      repoPath: project.root,
+      config,
+      defaultExcludeLibraries: cFamilyProject(project.root),
+      available: available(),
+      phase: 'idle',
+      log: '',
+      ...saved,
+    };
   }
   function persist(project, value) {
     const {
@@ -1276,6 +1315,7 @@ function createRuntime(options) {
       moduleCards,
       language,
       indexedAt,
+      scopeHash: value.scopeHash,
       projectName: project.name,
       updatedAt: Date.now(),
     });
@@ -2262,6 +2302,7 @@ function createRuntime(options) {
           // When the indexer started reading: a file saved while it ran may be missing from
           // the index, so the drift pre-check must count it.
           state.indexedAt = startedAt;
+          state.scopeHash = scopeHash(project.root, config);
           state.summary = JSON.stringify(result.structuredContent || result.content).slice(0, LOG_LIMIT);
           removeLegacyIndex(project);
           return result;
@@ -2673,7 +2714,7 @@ function createRuntime(options) {
         saved = undefined;
       }
       const activeExperts = saved?.experts || [];
-      const rows = await queryRows(project, FUNCTIONS_QUERY);
+      const rows = await symbolRows(project, status);
       const allDefs = [];
       for (const [name, file, start, end] of rows) {
         if (typeof name !== 'string' || typeof file !== 'string' || !/^[^<:/\\][^:]*$/.test(file)) continue;
@@ -2832,6 +2873,8 @@ function createRuntime(options) {
       const config = readProjectConfig(project.root);
       if (!config.enabled) throw new Error('Codebase memory is disabled for this project');
       const bound = boundArguments(project, tool, args, config);
+      if (tool !== 'index_repository' && current(project).phase === 'stale')
+        throw new Error('Index scope changed. Rebuild the index before querying it.');
       if (!project.worktreeRoot) return callBound(project, config, tool, bound);
       if (tool === 'detect_changes') return detectWorktreeChanges(project, bound);
       // The shared index is the main checkout's: say so wherever positions or text may differ.

@@ -15,6 +15,7 @@ export type ExcludeFoldersModalProps = {
   visible: boolean;
   repoPath: string;
   config: CodebaseMemoryConfig;
+  defaultExcludeLibraries?: boolean;
   saving?: boolean;
   canStartIndex?: boolean;
   onCancel: () => void;
@@ -42,6 +43,7 @@ export const ExcludeFoldersModal: React.FC<ExcludeFoldersModalProps> = ({
   visible,
   repoPath,
   config,
+  defaultExcludeLibraries = true,
   saving = false,
   canStartIndex = false,
   onCancel,
@@ -85,7 +87,7 @@ export const ExcludeFoldersModal: React.FC<ExcludeFoldersModalProps> = ({
     };
   }, [visible, repoPath]);
 
-  const excludeLibraries = localConfig.excludeLibraries !== false;
+  const excludeLibraries = localConfig.excludeLibraries ?? defaultExcludeLibraries;
   const excludeList = localConfig.excludePaths ?? [];
   const includeList = localConfig.includePaths ?? [];
 

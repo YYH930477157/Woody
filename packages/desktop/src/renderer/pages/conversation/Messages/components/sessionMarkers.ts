@@ -59,7 +59,7 @@ function extractBlock(
  * Remove the `[[WOODY_MEMORY]]` block Woody appended to an aionrs message before
  * sending it, and return the names of the memories it carried (its `### ` headings).
  */
-export function parseMemoryBlock(content: string): { text: string; memories: string[] } {
+export function parseMemoryBlock(content: string): { text: string; memories: string[]; reasons?: string[] } {
   const block = extractBlock(content, WOODY_MEMORY_MARKER, WOODY_MEMORY_END_MARKER);
   if (!block) return { text: content, memories: [] };
   const memories = block.body
@@ -72,7 +72,10 @@ export function parseMemoryBlock(content: string): { text: string; memories: str
         .trim()
     )
     .filter(Boolean);
-  return { text: block.text, memories };
+  const reasons = block.body
+    .filter((line) => line.startsWith('### '))
+    .map((line) => /\[(preference|hybrid|keyword|semantic|module|history|changed)\]$/.exec(line)?.[1] ?? '');
+  return { text: block.text, memories, ...(reasons.some(Boolean) ? { reasons } : {}) };
 }
 
 /**

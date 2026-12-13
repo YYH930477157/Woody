@@ -24,6 +24,29 @@ const memories = [
 ];
 
 describe('memory search', () => {
+  it('blocks inactive entries even for direct semantic matches and parses the two revision reasons', () => {
+    const notes = (['conflict', 'pending', 'retire'] as const).map((action, i) =>
+      Object.assign({}, memories[i], { revision: { action, id: String(i), number: 2 } })
+    );
+    expect(selectRecall(notes, '报警阈值', new Set(), new Map(notes.map((note) => [note.file, 1])))).toEqual([]);
+    const block = recallBlock([
+      { ...memories[0], reason: 'history' },
+      { ...memories[1], reason: 'changed' },
+    ]);
+    expect(parseMemoryBlock(block).reasons).toEqual(['history', 'changed']);
+  });
+  it('preserves repeated identifiers and skips expired or duplicate preferences', () => {
+    const pref = { ...memories[2], type: 'user' as const, origin: 'manual' as const };
+    expect(selectRecall(memories, '请帮我查询 EEPROM 配置', new Set())[0]?.file).toBe('alarm.md');
+    expect(selectRecall([pref, { ...pref, file: 'duplicate.md' }], 'unrelated', new Set())).toHaveLength(1);
+    expect(selectRecall([{ ...pref, expiresAt: 1 }], 'unrelated', new Set())).toEqual([]);
+  });
+  it('preserves the reason label and uses a smaller budget for long prompts', () => {
+    const notes = selectRecall([{ ...memories[0], body: '测试'.repeat(3000) }], '过流报警阈值', new Set());
+    const small = recallBlock(notes, 12000);
+    expect(parseMemoryBlock(small).reasons).toEqual(['keyword']);
+    expect(small.length).toBeLessThan(recallBlock(notes).length);
+  });
   it('splits Chinese into character pairs and code identifiers into words', () => {
     expect(tokenize('报警阈值')).toEqual(['报警', '警阈', '阈值']);
     expect(tokenize('SENSOR_SecondTick')).toEqual(['sensor', 'second', 'tick', 'sensor_secondtick']);
@@ -56,6 +79,14 @@ describe('memory search', () => {
     expect(parseMemoryBlock(`改一下阈值\n\n${block}`)).toEqual({
       text: '改一下阈值',
       memories: ['报警参数存放', 'Long'],
+    });
+  });
+  it('shows why an item matched without exposing note text in the visible message', () => {
+    const block = recallBlock([{ ...memories[0], reason: 'hybrid' }]);
+    expect(parseMemoryBlock(`改一下阈值\n\n${block}`)).toEqual({
+      text: '改一下阈值',
+      memories: ['报警参数存放'],
+      reasons: ['hybrid'],
     });
   });
 });

@@ -101,6 +101,7 @@ function FolderMemory({
   const phaseKeys = {
     idle: 'conversation.codebaseMemory.phase.idle',
     running: 'conversation.codebaseMemory.phase.running',
+    stale: 'conversation.codebaseMemory.phase.stale',
     succeeded: 'conversation.codebaseMemory.phase.succeeded',
     failed: 'conversation.codebaseMemory.phase.failed',
     cancelled: 'conversation.codebaseMemory.phase.cancelled',
@@ -184,7 +185,7 @@ function FolderMemory({
       </div>
       <div className='flex flex-col gap-4px'>
         <Checkbox
-          checked={draft.excludeLibraries !== false}
+          checked={draft.excludeLibraries ?? status?.defaultExcludeLibraries ?? true}
           disabled={locked || running}
           data-testid='codebase-exclude-libraries'
           onChange={(checked) => updateDraft({ ...draft, excludeLibraries: checked })}
@@ -345,6 +346,7 @@ function FolderMemory({
         visible={scopeModalOpen}
         repoPath={repoPath}
         config={draft}
+        defaultExcludeLibraries={status?.defaultExcludeLibraries}
         saving={busy === 'save' || busy === 'start'}
         canStartIndex={Boolean(status?.available && !running)}
         onCancel={() => setScopeModalOpen(false)}
