@@ -5,6 +5,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Message } from '@arco-design/web-react';
 import { useTranslation } from 'react-i18next';
 import { ipcBridge } from '@/common';
 import type {
@@ -37,7 +38,7 @@ export type ArchitectureBusyAction =
  * job is actively running, and exposes unified sync, coverage, symbol, and expert mutations.
  */
 export function useArchitectureInspector(repoPath: string, active: boolean) {
-  const { i18n } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [status, setStatus] = useState<CodebaseMemoryStatus | null>(null);
   const [inspection, setInspection] = useState<CodebaseMemoryInspection | null>(null);
   const [loading, setLoading] = useState(true);
@@ -236,23 +237,33 @@ export function useArchitectureInspector(repoPath: string, active: boolean) {
     () =>
       runAction('repair', async () => {
         const repaired = await ipcBridge.codebaseMemory.repairExperts.invoke({ repoPath });
-        if (status?.phase === 'succeeded' && repaired.saved?.experts.length) {
+        if (status?.phase === 'succeeded' && repaired?.saved?.experts.length) {
           await ipcBridge.codebaseMemory.moduleCards
             .invoke({ repoPath, refresh: true, language: i18n?.language })
             .catch((): void => undefined);
         }
         await loadAll(true);
+        Message.success(
+          t('conversation.codebaseMemory.modules.repairExpertsDone', {
+            kept: repaired?.saved?.experts.length ?? 0,
+            dropped: repaired?.dropped ?? 0,
+            backup: repaired?.backup ?? '',
+          })
+        );
       }),
-    [i18n?.language, loadAll, repoPath, runAction, status?.phase]
+    [i18n?.language, loadAll, repoPath, runAction, status?.phase, t]
   );
 
   const resetExperts = useCallback(
     () =>
       runAction('reset', async () => {
-        await ipcBridge.codebaseMemory.resetExperts.invoke({ repoPath });
+        const result = await ipcBridge.codebaseMemory.resetExperts.invoke({ repoPath });
         await loadAll(true);
+        if (result?.backup) {
+          Message.success(t('conversation.codebaseMemory.modules.resetExpertsDone', { backup: result.backup }));
+        }
       }),
-    [loadAll, repoPath, runAction]
+    [loadAll, repoPath, runAction, t]
   );
 
   const openExpertsFile = useCallback(

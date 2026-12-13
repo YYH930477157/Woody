@@ -132,15 +132,37 @@ export function createExpertsStore(options: ExpertsStoreOptions) {
         return { file, saved: null, cards: cards(root), business: hasBusiness(root) };
       }
       const repaired = repairExpertsFile(parsed);
+      const originalExperts =
+        typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)
+          ? (parsed as Record<string, unknown>).experts
+          : undefined;
+      const dropped = Array.isArray(originalExperts)
+        ? Math.max(0, originalExperts.length - repaired.experts.length)
+        : 0;
+      const backup = insideProject(root, `${file}.bak`);
+      fs.copyFileSync(file, backup);
       writeAtomically(file, repaired);
-      return { file, saved: readSaved(file), cards: cards(root), business: hasBusiness(root) };
+      return { file, saved: readSaved(file), cards: cards(root), business: hasBusiness(root), backup, dropped };
     },
-    /** Remove `.woody/experts.json` so the user can rebuild the expert list from scratch. */
+    /** Move `.woody/experts.json` to a backup so the user can rebuild the expert list from scratch. */
     reset(repoPath: string): ModuleExpertsState {
       const root = options.canonical(repoPath);
       const file = fileOf(root);
-      fs.rmSync(file, { force: true });
-      return { file, saved: null, cards: cards(root), business: hasBusiness(root) };
+      let backup: string | undefined;
+      const target = insideProject(root, `${file}.bak`);
+      try {
+        fs.renameSync(file, target);
+        backup = target;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+      }
+      return {
+        file,
+        saved: null,
+        cards: cards(root),
+        business: hasBusiness(root),
+        ...(backup ? { backup } : {}),
+      };
     },
   };
 }

@@ -37,6 +37,7 @@ export function initMemoryBridge(codeStatus?: CodeStatus): void {
   memory.save.provider(({ workspace, input }) => service.save(workspace, input));
   memory.remove.provider(({ workspace, file, version }) => service.remove(workspace, file, version));
   memory.importLegacy.provider(({ workspace, file, version }) => service.importLegacy(workspace, file, version));
+  memory.importAllLegacy.provider(({ workspace }) => service.importAllLegacy(workspace));
   memory.refresh.provider(({ workspace }) => service.refresh(workspace));
   memory.openFolder.provider(async ({ workspace }) => {
     const directory = service.directoryFor(workspace);

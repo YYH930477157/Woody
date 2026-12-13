@@ -164,6 +164,13 @@ export function useMemoryPanel(
         if (workspace) await ipcBridge.memory.importLegacy.invoke({ workspace, file, version });
         await load();
       }),
+    importAllLegacy: () =>
+      run('save', async () => {
+        if (!workspace) return undefined;
+        const result = await ipcBridge.memory.importAllLegacy.invoke({ workspace });
+        await load();
+        return result;
+      }),
     updateSettings: (next: MemorySettings) =>
       run('settings', async () => {
         setSettings(await ipcBridge.memory.setSettings.invoke(next));

@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -194,5 +194,75 @@ describe('createGitWorkingTreeService', () => {
     await expect(service.commit(SCOPE, { message: 'msg', amend: true, expectedHead: null })).rejects.toThrow(
       'Cannot amend'
     );
+  });
+
+  it('refuses to discard an untracked nested repository and leaves sibling untracked files intact', async () => {
+    const root = await makeTempRepo();
+    await mkdir(path.join(root, 'nested', '.git'), { recursive: true });
+    await writeFile(path.join(root, 'nested', 'keep.txt'), 'nested repo content\n', 'utf8');
+    await writeFile(path.join(root, 'sibling.txt'), 'sibling content\n', 'utf8');
+
+    const git: GitExecutor = vi.fn(async (_cwd, args): Promise<GitCommandOutput> => {
+      if (args[0] === 'rev-parse' && args[1] === '--show-toplevel') return { stdout: `${root}\n`, stderr: '', code: 0 };
+      return { stdout: '', stderr: '', code: 0 };
+    });
+
+    const service = createGitWorkingTreeService({
+      resolveRoot: async () => root,
+      git,
+      run: async (_r, op) => op(),
+    });
+
+    await expect(service.discard(SCOPE, { paths: [], untrackedPaths: ['sibling.txt', 'nested/'] })).rejects.toThrow(
+      'Untracked folders such as nested repositories cannot be discarded here'
+    );
+
+    await expect(access(path.join(root, 'nested', '.git'))).resolves.toBeUndefined();
+    await expect(access(path.join(root, 'nested', 'keep.txt'))).resolves.toBeUndefined();
+    await expect(access(path.join(root, 'sibling.txt'))).resolves.toBeUndefined();
+  });
+
+  it('rejects repository root references in untrackedPaths', async () => {
+    const root = await makeTempRepo();
+    const git: GitExecutor = vi.fn(async (_cwd, args): Promise<GitCommandOutput> => {
+      if (args[0] === 'rev-parse' && args[1] === '--show-toplevel') return { stdout: `${root}\n`, stderr: '', code: 0 };
+      return { stdout: '', stderr: '', code: 0 };
+    });
+
+    const service = createGitWorkingTreeService({
+      resolveRoot: async () => root,
+      git,
+      run: async (_r, op) => op(),
+    });
+
+    await expect(service.discard(SCOPE, { paths: [], untrackedPaths: ['.'] })).rejects.toThrow();
+    await expect(service.discard(SCOPE, { paths: [], untrackedPaths: ['./'] })).rejects.toThrow();
+    await expect(service.discard(SCOPE, { paths: [], untrackedPaths: ['./.'] })).rejects.toThrow();
+    await expect(access(root)).resolves.toBeUndefined();
+  });
+
+  it('delegates untracked file discard to the injected trash handler without deleting directly', async () => {
+    const root = await makeTempRepo();
+    const filePath = path.join(root, 'scratch.txt');
+    await writeFile(filePath, 'temporary\n', 'utf8');
+    const trash = vi.fn(async (_target: string) => {});
+
+    const git: GitExecutor = vi.fn(async (_cwd, args): Promise<GitCommandOutput> => {
+      if (args[0] === 'rev-parse' && args[1] === '--show-toplevel') return { stdout: `${root}\n`, stderr: '', code: 0 };
+      return { stdout: '', stderr: '', code: 0 };
+    });
+
+    const service = createGitWorkingTreeService({
+      resolveRoot: async () => root,
+      git,
+      run: async (_r, op) => op(),
+      trash,
+    });
+
+    await service.discard(SCOPE, { paths: [], untrackedPaths: ['scratch.txt'] });
+
+    expect(trash).toHaveBeenCalledTimes(1);
+    expect(trash).toHaveBeenCalledWith(filePath);
+    await expect(access(filePath)).resolves.toBeUndefined();
   });
 });

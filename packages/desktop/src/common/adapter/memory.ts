@@ -3,6 +3,7 @@ import type {
   MemoryDistillResult,
   MemoryEntry,
   MemoryHistory,
+  MemoryImportResult,
   MemoryInput,
   MemoryProject,
   MemoryRecall,
@@ -45,6 +46,7 @@ export const memory = {
   save: provider<MemoryEntry, WorkspaceRequest & { input: MemoryInput }>('memory.save'),
   remove: provider<void, WorkspaceRequest & { file: string; version?: string }>('memory.remove'),
   importLegacy: provider<void, WorkspaceRequest & { file: string; version: string }>('memory.import-legacy'),
+  importAllLegacy: provider<MemoryImportResult, WorkspaceRequest>('memory.import-all-legacy'),
   refresh: provider<void, WorkspaceRequest>('memory.refresh'),
   openFolder: provider<void, WorkspaceRequest>('memory.open-folder'),
   /** Distill memories from this conversation now. */

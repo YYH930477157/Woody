@@ -196,6 +196,19 @@ describe('distilling memories when a conversation goes quiet', () => {
     expect((await mem.list(a)).entries[0].body).toBe('pay');
     expect((await mem.list(b)).entries).toEqual([]);
   });
+  it('imports all remaining legacy notes and skips notes already present in the new folder', async () => {
+    const mem = service(backend(() => ANSWER));
+    const project = 'E:/项目/商城';
+    const old = legacyMemoryDirectory(project, path.join(root, 'appdata'), {});
+    fs.mkdirSync(old, { recursive: true });
+    fs.writeFileSync(path.join(old, 'existing.md'), '---\nname: Existing\ndescription: d1\n---\n\nsame body\n');
+    fs.writeFileSync(path.join(old, 'fresh.md'), '---\nname: Fresh\ndescription: d2\n---\n\nnew body\n');
+    await mem.save(project, { name: 'Existing', description: 'd1', body: 'same body' });
+
+    expect(await mem.importAllLegacy(project)).toEqual({ imported: 1, skipped: 0 });
+    expect((await mem.list(project)).entries.map((e) => e.name).toSorted()).toEqual(['Existing', 'Fresh']);
+    expect(await mem.importAllLegacy(project)).toEqual({ imported: 0, skipped: 0 });
+  });
   it('protects a manual correction even if distillation proposes an update', async () => {
     const api = backend(() =>
       JSON.stringify({

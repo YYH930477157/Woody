@@ -28,6 +28,10 @@ export type ModuleExpertsState = {
   cards: string[];
   /** Whether the business overview `.woody/business.md` exists. */
   business: boolean;
+  /** Set by repair and reset: where the previous file was saved. */
+  backup?: string;
+  /** Set by repair: experts that could not be recovered. */
+  dropped?: number;
 };
 
 export type ExpertIssue = 'id' | 'idTaken' | 'name' | 'nameTaken' | 'summary' | 'paths';

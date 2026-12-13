@@ -4,6 +4,7 @@ import path from 'node:path';
 import type {
   MemoryDistillResult,
   MemoryEntry,
+  MemoryImportResult,
   MemoryInput,
   MemoryProject,
   MemoryRecall,
@@ -69,6 +70,10 @@ function workspaceOf(row: ConversationRow): string | undefined {
   const extra = row.extra ?? {};
   if (extra.cron_job_id || extra.cronJobId || extra.team_id || extra.teamId) return undefined;
   return typeof extra.workspace === 'string' && extra.workspace.trim() ? extra.workspace : undefined;
+}
+
+function pendingLegacy(entries: MemoryEntry[], old: MemoryEntry[]): MemoryEntry[] {
+  return old.filter((item) => !entries.some((e) => e.name === item.name && e.body === item.body));
 }
 
 export function createMemoryService(options: MemoryServiceOptions) {
@@ -253,9 +258,7 @@ export function createMemoryService(options: MemoryServiceOptions) {
       listMemories(legacyMemoryDirectory(workspace, appData, env)).catch((): MemoryEntry[] => []),
       loadState(),
     ]);
-    const legacy = old
-      .filter((item) => !entries.some((e) => e.name === item.name && e.body === item.body))
-      .map(({ name, file, version }) => ({ name, file, version }));
+    const legacy = pendingLegacy(entries, old).map(({ name, file, version }) => ({ name, file, version }));
     if (current.settings.semantic && !statuses.has(directory) && !syncing.has(directory)) void refresh(workspace);
     return {
       workspace,
@@ -272,6 +275,32 @@ export function createMemoryService(options: MemoryServiceOptions) {
     const { name, description, type, body } = entry;
     await saveMemory(directoryFor(workspace), { name, description, type, body }, file.slice(0, -3), 'imported');
     void refresh(workspace);
+  }
+  async function importAllLegacy(workspace: string): Promise<MemoryImportResult> {
+    const directory = directoryFor(workspace);
+    const [entries, old] = await Promise.all([
+      visibleNotes(directory),
+      listMemories(legacyMemoryDirectory(workspace, appData, env)).catch((): MemoryEntry[] => []),
+    ]);
+    const pending = pendingLegacy(entries, old);
+    let imported = 0;
+    let skipped = 0;
+    try {
+      for (const entry of pending) {
+        const { name, description, type, body, file } = entry;
+        try {
+          // eslint-disable-next-line no-await-in-loop
+          await saveMemory(directory, { name, description, type, body }, file.slice(0, -3), 'imported');
+          imported++;
+        } catch (error) {
+          if (error instanceof MemoryConflict) skipped++;
+          else throw error;
+        }
+      }
+    } finally {
+      if (imported > 0) void refresh(workspace);
+    }
+    return { imported, skipped };
   }
 
   async function search(workspace: string, query: string, conversationId?: string): Promise<MemoryEntry[]> {
@@ -447,6 +476,7 @@ export function createMemoryService(options: MemoryServiceOptions) {
     history,
     review,
     importLegacy,
+    importAllLegacy,
     refresh,
     search,
     save,

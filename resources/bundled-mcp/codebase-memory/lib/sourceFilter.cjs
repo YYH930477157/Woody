@@ -185,14 +185,13 @@ const BUSINESS_ONLY_C_RULES = [
   '/software/Project/',
   '**/software/project/',
   '**/Software/Project/',
-  // Third-party & external libraries (root, source/, or nested)
+  // Third-party libraries (root, source/, or nested)
   '**/third_party/',
   '**/thirdparty/',
   '**/third-party/',
   '**/3rdparty/',
   '**/3rd_party/',
   '**/3rd-party/',
-  '**/3rd/',
   '**/ThirdParty/',
   '**/Third_Party/',
   '**/Third-Party/',
@@ -204,10 +203,6 @@ const BUSINESS_ONLY_C_RULES = [
   '**/vendor/',
   '**/Vendor/',
   '**/vendored/',
-  '**/external/',
-  '**/External/',
-  '**/externals/',
-  '**/Externals/',
   // Embedded chip / MCU driver, HAL, BSP, CMSIS, RTOS & SDK libraries
   '**/drv/',
   '**/Drv/',
@@ -222,9 +217,6 @@ const BUSINESS_ONLY_C_RULES = [
   '**/DriverLib/',
   '**/driver_lib/',
   '**/Driver_Lib/',
-  '**/drvlib/',
-  '**/DrvLib/',
-  '**/drv_lib/',
   '**/hal/',
   '**/Hal/',
   '**/HAL/',
@@ -233,27 +225,13 @@ const BUSINESS_ONLY_C_RULES = [
   '**/BSP/',
   '**/cmsis/',
   '**/CMSIS/',
-  '**/mcu/',
-  '**/Mcu/',
-  '**/MCU/',
-  '**/chip/',
-  '**/Chip/',
-  '**/CHIP/',
-  '**/chips/',
-  '**/Chips/',
-  '**/periph/',
-  '**/Periph/',
   '**/stdperiph/',
   '**/StdPeriph/',
-  '**/std_periph/',
-  '**/Std_Periph/',
   '**/fwlib/',
   '**/FWLib/',
   '**/FWLIB/',
   '**/stddriver/',
   '**/StdDriver/',
-  '**/libraries/',
-  '**/Libraries/',
   '**/freertos/',
   '**/FreeRTOS/',
   '**/lwip/',
@@ -270,8 +248,6 @@ const BUSINESS_ONLY_C_RULES = [
   '/Source/Startup/',
 ];
 
-const SOURCE_LIBRARY_DIR_PATTERN =
-  /^(?:drv|driver|drivers|driverlib|driver_lib|drvlib|drv_lib|hal|bsp|cmsis|mcu|chip|chips|periph|stdperiph|std_periph|stddriver|fwlib|device|startup|sdk|lib|libs|libraries|third[_-]?party|thirdparty|3rd[_-]?party|3rdparty|3rd|vendor|vendored|external|externals|freertos|lwip|mbedtls)(?:$|[_-])/i;
 const GLOBAL_LIBRARY_DIR_PATTERN =
   /^(?:third[_-]?party|thirdparty|3rd[_-]?party|3rdparty|vendor|vendored|cmsis|freertos|lwip|mbedtls)$/i;
 const GLOBAL_DRIVER_DIR_PATTERN = /^(?:drv|driver|drivers|driverlib|driver_lib|hal|bsp|stdperiph|fwlib|stddriver)$/i;
@@ -318,20 +294,10 @@ function discoverExactExcludedDirs(root, { excludeLibraries = false, excludePath
         continue;
       }
 
-      if (excludeLibraries) {
-        if (relLower === 'software/project' || relLower.endsWith('/software/project')) {
-          exactRules.add(`/${rel}/`);
-          continue;
-        }
-        const underSource = relLower.startsWith('source/') || /^[^/]+\/source\//.test(relLower);
-        if (
-          (underSource && SOURCE_LIBRARY_DIR_PATTERN.test(entry.name)) ||
-          GLOBAL_LIBRARY_DIR_PATTERN.test(entry.name) ||
-          GLOBAL_DRIVER_DIR_PATTERN.test(entry.name)
-        ) {
-          exactRules.add(`/${rel}/`);
-          continue;
-        }
+      const reason = classifyAutoExcludedDir(rel, entry.name, { excludeLibraries });
+      if (reason && reason !== 'build') {
+        exactRules.add(`/${rel}/`);
+        continue;
       }
 
       if (current.depth + 1 < 3) {
@@ -791,6 +757,7 @@ module.exports = {
   MARKER_START,
   SOURCE_ONLY_RULES,
   cFamilyRules,
+  classifyAutoExcludedDir,
   detectGit,
   discoverExactExcludedDirs,
   listProjectDirectories,

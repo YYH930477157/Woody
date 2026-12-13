@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Alert, Button, Input, Switch, Tag } from '@arco-design/web-react';
+import { Alert, Button, Input, Message, Popconfirm, Switch, Tag } from '@arco-design/web-react';
 import { useTranslation } from 'react-i18next';
 import { ipcBridge } from '@/common';
 import MemoryEditor from './MemoryEditor';
@@ -112,10 +112,28 @@ function ProjectMemory({ workspace, conversationId, visible = true, refreshToken
           </Button>
         </div>
       )}
-      {Boolean(project?.legacy?.length) && (
+      {project?.legacy && project.legacy.length > 0 && (
         <div className='flex flex-col gap-6px'>
           <Alert type='warning' content={t('conversation.memory.legacy')} />
-          {project?.legacy?.map((note) => (
+          <Popconfirm
+            title={t('conversation.memory.importAllConfirm', { count: project.legacy.length })}
+            okText={t('common.confirm')}
+            cancelText={t('common.cancel')}
+            onOk={() => {
+              void state.importAllLegacy().then((result) => {
+                if (result) {
+                  Message.success(
+                    t('conversation.memory.importAllDone', { imported: result.imported, skipped: result.skipped })
+                  );
+                }
+              });
+            }}
+          >
+            <Button type='primary' size='small' disabled={Boolean(busy)}>
+              {t('conversation.memory.importAll', { count: project.legacy.length })}
+            </Button>
+          </Popconfirm>
+          {project.legacy.map((note) => (
             <Button
               key={note.file}
               size='small'

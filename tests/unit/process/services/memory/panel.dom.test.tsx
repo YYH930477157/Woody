@@ -1,4 +1,5 @@
 import React from 'react';
+import { Message } from '@arco-design/web-react';
 import { MemoryRouter } from 'react-router-dom';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -16,6 +17,7 @@ const api = vi.hoisted(() => ({
   remove: vi.fn(),
   openFolder: vi.fn(),
   importLegacy: vi.fn(),
+  importAllLegacy: vi.fn(),
   refresh: vi.fn(),
   distill: vi.fn(),
   recall: vi.fn(),
@@ -30,6 +32,10 @@ vi.mock('@/common', () => ({
       Object.entries(api).map(([key, invoke]) => [key, key === 'changed' ? { on: invoke } : { invoke }])
     ),
   },
+}));
+vi.mock('@arco-design/web-react', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@arco-design/web-react')>()),
+  Message: { success: vi.fn(), warning: vi.fn(), error: vi.fn(), info: vi.fn() },
 }));
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 const key = (name: string) => `conversation.memory.${name}`;
@@ -133,6 +139,27 @@ describe('memory panel', () => {
     await waitFor(() =>
       expect(api.importLegacy).toHaveBeenCalledWith({ workspace: 'x', file: 'old.md', version: 'v1' })
     );
+  });
+  it('shows Import all for legacy notes and invokes importAllLegacy after confirming', async () => {
+    api.workspaceOf.mockResolvedValue(null);
+    api.importAllLegacy.mockResolvedValue({ imported: 2, skipped: 0 });
+    api.list.mockResolvedValue({
+      workspace: 'x',
+      directory: 'data',
+      entries: [],
+      legacy: [
+        { file: 'old1.md', name: 'first', version: 'v1' },
+        { file: 'old2.md', name: 'second', version: 'v2' },
+      ],
+    });
+    render(<MemoryPanel workspace='x' conversationId='mine' />);
+    const importAllButton = await screen.findByRole('button', { name: key('importAll') });
+    expect(api.importAllLegacy).not.toHaveBeenCalled();
+    fireEvent.click(importAllButton);
+    const confirmButton = await screen.findByRole('button', { name: 'common.confirm' });
+    fireEvent.click(confirmButton);
+    await waitFor(() => expect(api.importAllLegacy).toHaveBeenCalledWith({ workspace: 'x' }));
+    await waitFor(() => expect(Message.success).toHaveBeenCalledWith(key('importAllDone')));
   });
   it('shows an offline index and offers resync without blocking edits', async () => {
     api.getSettings.mockResolvedValue({ autoRecall: true, autoDistill: true, semantic: true });

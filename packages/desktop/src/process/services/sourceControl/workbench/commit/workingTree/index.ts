@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { readFile, rm, stat } from 'node:fs/promises';
+import { lstat, readFile, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 import type { GitCommitDiff, GitWorkbenchScope } from '@/common/types/sourceControl/workbenchTypes';
 import type {
@@ -33,10 +33,14 @@ import type { RepositoryRun } from '../../operations';
 
 const MAX_UNTRACKED_DIFF_BYTES = 256 * 1024;
 
+function isNotFoundError(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && 'code' in error && error.code === 'ENOENT';
+}
+
 function assertInsideRoot(root: string, relativeFile: string): string {
   const target = path.resolve(root, relativeFile);
   const rel = path.relative(root, target);
-  if (rel.startsWith('..') || path.isAbsolute(rel)) {
+  if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) {
     throw new OperationBlocked('Path escapes repository root', 'invalidInput');
   }
   return target;
@@ -51,11 +55,13 @@ export function createGitWorkingTreeService(
   options: GitWorkbenchOptions & {
     run?: RepositoryRun;
     git?: GitExecutor;
+    trash?: (target: string) => Promise<void>;
   }
 ) {
   const git = options.git ?? createGitExecutor(options.gitPath, true);
   const rootFor = createWorkbenchRootResolver(options, git);
   const run = options.run ?? repositoryCoordinator.run;
+  const trash = options.trash ?? ((target: string) => rm(target, { force: true }));
 
   const hasHead = async (root: string): Promise<string | null> => {
     const res = await git(root, ['rev-parse', '--verify', 'HEAD'], true);
@@ -134,12 +140,31 @@ export function createGitWorkingTreeService(
       const input = workingDiscardRequestSchema.parse(request);
       const root = await rootFor(scope);
       await run(root, async () => {
+        const untrackedTargets: string[] = [];
+        for (const relPath of input.untrackedPaths ?? []) {
+          const target = assertInsideRoot(root, relPath);
+          let info: Awaited<ReturnType<typeof lstat>>;
+          try {
+            // eslint-disable-next-line no-await-in-loop
+            info = await lstat(target);
+          } catch (error) {
+            if (isNotFoundError(error)) continue;
+            throw error;
+          }
+          if (info.isDirectory() && !info.isSymbolicLink()) {
+            throw new OperationBlocked(
+              'Untracked folders such as nested repositories cannot be discarded here',
+              'invalidInput'
+            );
+          }
+          untrackedTargets.push(target);
+        }
         if (input.paths.length > 0) {
           await forUserOperation(git)(root, ['checkout', '--', ...input.paths]);
         }
-        if (input.untrackedPaths && input.untrackedPaths.length > 0) {
-          const targets = input.untrackedPaths.map((relPath) => assertInsideRoot(root, relPath));
-          await Promise.all(targets.map((target) => rm(target, { recursive: true, force: true })));
+        for (const target of untrackedTargets) {
+          // eslint-disable-next-line no-await-in-loop
+          await trash(target);
         }
       });
     },

@@ -1,5 +1,5 @@
 import { ipcBridge } from '@/common';
-import { app } from 'electron';
+import { app, shell } from 'electron';
 import path from 'node:path';
 import { createGitMergeService } from '@process/services/sourceControl/workbench/merge';
 import {
@@ -71,6 +71,7 @@ export function initGitWorkbenchBridge(runtimePromise: Promise<GitBridgeRuntime>
       ...options,
       git: runtime.git,
       run: runtime.coordinator.run,
+      trash: (target) => shell.trashItem(target),
     });
     const rootFor = createWorkbenchRootResolver(options, runtime.git);
     return { service, operations, merge, teamWorktree, workingTree, rootFor };

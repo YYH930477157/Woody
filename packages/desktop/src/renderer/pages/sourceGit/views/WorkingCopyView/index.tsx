@@ -5,7 +5,7 @@
  */
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { Button } from '@arco-design/web-react';
+import { Button, Message } from '@arco-design/web-react';
 import { History, User } from '@renderer/components/icons';
 import { useTranslation } from 'react-i18next';
 import { gitWorkbench } from '@/common/adapter/ipcBridge';
@@ -36,6 +36,8 @@ export type WorkingCopyViewProps = {
   onRefresh: () => Promise<void>;
   onInspectFile: (filePath: string, mode: 'fileLog' | 'fileBlame') => void;
 };
+
+const isNestedRepo = (file: GitWorkingFile): boolean => Boolean(file.untracked && file.path.endsWith('/'));
 
 /**
  * SourceGit Local Changes view:
@@ -181,12 +183,18 @@ export const WorkingCopyView: React.FC<WorkingCopyViewProps> = ({
   };
 
   const handleDiscard = (files: GitWorkingFile[]) => {
-    const tracked = files.filter((f) => !f.untracked).map((f) => f.path);
-    const untracked = files.filter((f) => f.untracked).map((f) => f.path);
+    const skippedCount = files.filter(isNestedRepo).length;
+    const discardable = files.filter((file) => !isNestedRepo(file));
+    if (skippedCount > 0) {
+      Message.warning(t('sourceGit.workingCopy.nestedRepoSkipped', { count: skippedCount }));
+    }
+    if (discardable.length === 0) return;
+    const tracked = discardable.filter((f) => !f.untracked).map((f) => f.path);
+    const untracked = discardable.filter((f) => f.untracked).map((f) => f.path);
     setCheckedUnstaged((prev) => {
       if (prev.size === 0) return prev;
       const next = new Set(prev);
-      for (const f of files) next.delete(f.path);
+      for (const f of discardable) next.delete(f.path);
       return next;
     });
     void onDiscard(tracked, untracked);

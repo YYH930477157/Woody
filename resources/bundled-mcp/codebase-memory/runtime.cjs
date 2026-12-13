@@ -1260,6 +1260,15 @@ function createRuntime(options) {
       delete saved.summary;
       delete saved.skippedSources;
     }
+    if (saved.phase === 'succeeded' && saved.scopeHash === undefined) {
+      saved.scopeHash = scopeHash(project.root, config);
+      saved.legacyScope = true;
+      try {
+        persist(project, saved);
+      } catch {
+        // A failed write must not break the read; adoption repeats next time.
+      }
+    }
     if (saved.phase === 'succeeded' && saved.scopeHash !== scopeHash(project.root, config)) {
       saved.phase = 'stale';
       delete saved.architecture;
@@ -1316,6 +1325,7 @@ function createRuntime(options) {
       language,
       indexedAt,
       scopeHash: value.scopeHash,
+      legacyScope: value.legacyScope === true ? true : undefined,
       projectName: project.name,
       updatedAt: Date.now(),
     });

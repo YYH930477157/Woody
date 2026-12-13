@@ -123,15 +123,64 @@ describe('module experts store', () => {
   it('resets an unreadable experts file cleanly while keeping existing feature cards', () => {
     fs.mkdirSync(path.join(root, '.woody', 'features'), { recursive: true });
     fs.writeFileSync(path.join(root, '.woody', 'features', 'sensor.md'), '# card\n');
-    fs.writeFileSync(path.join(root, '.woody', 'experts.json'), '{ "version": 2, "experts": [] }');
+    const raw = '{ "version": 2, "experts": [] }';
+    fs.writeFileSync(path.join(root, '.woody', 'experts.json'), raw);
+    const backup = path.join(root, '.woody', 'experts.json.bak');
     const reset = store.reset(root);
     expect(reset).toEqual({
       file: path.join(root, '.woody', 'experts.json'),
       saved: null,
       cards: ['sensor'],
       business: false,
+      backup,
     });
     expect(fs.existsSync(path.join(root, '.woody', 'experts.json'))).toBe(false);
+    expect(fs.readFileSync(backup, 'utf8')).toBe(raw);
     expect(store.read(root).saved).toBeNull();
+  });
+
+  it('backs up the original file, overwrites an older backup, and reports dropped entries on repair', () => {
+    const woodyDir = path.join(root, '.woody');
+    const expertsPath = path.join(woodyDir, 'experts.json');
+    const backupPath = path.join(woodyDir, 'experts.json.bak');
+    fs.mkdirSync(woodyDir, { recursive: true });
+    fs.writeFileSync(backupPath, 'older backup');
+    const originalBytes = JSON.stringify({
+      version: 2,
+      experts: [
+        { id: 'sensor', name: 'Sensor 专家', summary: 'Sensor sampling', paths: ['sensor.c'] },
+        { id: '!!!', name: 'Invalid id', summary: 'Dropped', paths: ['a.c'] },
+        { id: 'no-paths', name: 'No paths', summary: 'Dropped', paths: [] },
+      ],
+      shared: [],
+    });
+    fs.writeFileSync(expertsPath, originalBytes);
+
+    const repaired = store.repair(root);
+    expect(repaired.backup).toBe(backupPath);
+    expect(repaired.dropped).toBe(2);
+    expect(repaired.saved?.experts).toHaveLength(1);
+    expect(fs.readFileSync(backupPath, 'utf8')).toBe(originalBytes);
+  });
+
+  it('moves experts.json to experts.json.bak on reset and returns no backup when no file exists', () => {
+    const woodyDir = path.join(root, '.woody');
+    const expertsPath = path.join(woodyDir, 'experts.json');
+    const backupPath = path.join(woodyDir, 'experts.json.bak');
+
+    const missingReset = store.reset(root);
+    expect(missingReset.backup).toBeUndefined();
+    expect('backup' in missingReset).toBe(false);
+    expect(fs.existsSync(backupPath)).toBe(false);
+
+    fs.mkdirSync(woodyDir, { recursive: true });
+    fs.writeFileSync(backupPath, 'stale backup');
+    const originalBytes = '{ "version": 2, "experts": [{ "id": "a" }] }';
+    fs.writeFileSync(expertsPath, originalBytes);
+
+    const reset = store.reset(root);
+    expect(reset.backup).toBe(backupPath);
+    expect(fs.existsSync(expertsPath)).toBe(false);
+    expect(fs.readFileSync(backupPath, 'utf8')).toBe(originalBytes);
   });
 });

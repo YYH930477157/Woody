@@ -136,6 +136,7 @@
     "discardConfirmTitle": "确认丢弃本地变更？",
     "discardConfirmSingle": "确认丢弃 {{file}} 中的全部未暂存变更？此操作不可撤销。",
     "discardConfirmMany": "确认丢弃 {{count}} 个文件中的全部未暂存变更？此操作不可撤销。",
+    "nestedRepoSkipped": "已跳过 {{count}} 个嵌套仓库。确实要删除的话，请在资源管理器里删除。",
     "noUnstaged": "暂无未暂存变更",
     "noStaged": "暂无已暂存变更"
   },

@@ -71,6 +71,28 @@ describe('project runtime', () => {
     await service.callTool(repo, 'index_repository', {});
     expect((await service.get(repo)).phase).toBe('succeeded');
   });
+  it('keeps serving legacy indexes without a scope fingerprint until scope changes or rebuild', async () => {
+    const service = runtime();
+    await service.save(repo, config);
+    await service.callTool(repo, 'index_repository', {});
+    const { identity } = require(runtimePath);
+    const project = identity(fs.realpathSync.native(repo), path.join(root, 'cache'));
+    const saved = JSON.parse(fs.readFileSync(project.statusFile, 'utf8'));
+    delete saved.scopeHash;
+    delete saved.legacyScope;
+    fs.writeFileSync(project.statusFile, JSON.stringify(saved));
+
+    const legacy = await service.get(repo);
+    expect(legacy.phase).toBe('succeeded');
+    expect(legacy.legacyScope).toBe(true);
+    await expect(service.callTool(repo, 'search_graph', { query: 'read' })).resolves.toBeTruthy();
+
+    expect((await service.save(repo, { ...config, excludePaths: ['drivers'] })).phase).toBe('stale');
+    await service.callTool(repo, 'index_repository', {});
+    const rebuilt = await service.get(repo);
+    expect(rebuilt.phase).toBe('succeeded');
+    expect(rebuilt.legacyScope).toBeUndefined();
+  });
   it('defaults disabled without creating project configuration', async () => {
     const result = await runtime().get(repo);
     expect(result.config).toEqual({ version: 1, enabled: false, mode: 'fast' });

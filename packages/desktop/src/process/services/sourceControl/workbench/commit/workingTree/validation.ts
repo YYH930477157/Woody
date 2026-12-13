@@ -7,7 +7,10 @@
 import { z } from 'zod';
 import { hashSchema, relativePathSchema } from '../../validation';
 
-const nonEmptyRelativePath = relativePathSchema.refine((value) => value.length > 0, 'Path is required');
+const nonEmptyRelativePath = relativePathSchema.refine(
+  (value) => value.length > 0 && value.split(/[\\/]/).some((segment) => segment.length > 0 && segment !== '.'),
+  'Path is required'
+);
 
 export const workingDiffRequestSchema = z
   .object({

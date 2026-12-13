@@ -98,6 +98,11 @@ export type MemoryInput = {
   body: string;
 };
 
+export type MemoryImportResult = {
+  imported: number;
+  skipped: number;
+};
+
 export type MemoryDistillResult = {
   added: number;
   updated: number;

@@ -320,6 +320,9 @@ function FolderMemory({
       {status && !(activeError && status.phase === 'succeeded') && (
         <div role='status'>{t(phaseKeys[status.phase])}</div>
       )}
+      {status?.legacyScope && status.phase === 'succeeded' && (
+        <Alert type='info' content={t('conversation.codebaseMemory.legacyScope')} />
+      )}
       {status?.phase === 'succeeded' && status.skippedSources && status.skippedSources.length > 0 && (
         <SkippedFolders
           folders={status.skippedSources}

@@ -46,7 +46,10 @@ const dependencies = vi.hoisted(() => {
   };
 });
 
-vi.mock('electron', () => ({ app: { getPath: vi.fn(() => 'D:/test-user-data') } }));
+vi.mock('electron', () => ({
+  app: { getPath: vi.fn(() => 'D:/test-user-data') },
+  shell: { trashItem: vi.fn(async () => {}) },
+}));
 vi.mock('@/common', () => ({
   ipcBridge: {
     gitWorkbench: Object.fromEntries(

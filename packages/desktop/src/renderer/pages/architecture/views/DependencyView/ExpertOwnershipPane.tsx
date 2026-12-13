@@ -160,9 +160,16 @@ export const ExpertOwnershipPane: React.FC<ExpertOwnershipPaneProps> = ({
                   {t('conversation.codebaseMemory.modules.expertsUnreadableHint')}
                 </div>
                 <div className='flex flex-wrap gap-6px'>
-                  <Button size='mini' type='primary' disabled={busy} onClick={() => void onRepairExperts()}>
-                    {t('conversation.codebaseMemory.modules.repairExperts')}
-                  </Button>
+                  <Popconfirm
+                    title={t('conversation.codebaseMemory.modules.repairExpertsConfirm')}
+                    okText={t('common.confirm')}
+                    cancelText={t('common.cancel')}
+                    onOk={() => void onRepairExperts()}
+                  >
+                    <Button size='mini' type='primary' disabled={busy}>
+                      {t('conversation.codebaseMemory.modules.repairExperts')}
+                    </Button>
+                  </Popconfirm>
                   <Button size='mini' disabled={busy} onClick={() => void onOpenExpertsFile()}>
                     {t('conversation.codebaseMemory.modules.openExpertsFile')}
                   </Button>

@@ -95,7 +95,7 @@ The desktop profile's `memory/state.json` stores settings and distillation times
   `<appData>/aionrs/woody-projects/<project-id>/memory`. The ID is a SHA-256 hash of
   the resolved workspace path, lowercased on Windows. Moving a checkout changes the ID.
 - Earlier `projects/<sanitized-workspace>/memory` folders can be shared by unrelated
-  paths. Review the names in the panel and import each applicable note individually.
+  paths. Review the names in the panel, then import single notes or use Import all.
   Import copies a snapshot and leaves the original in place. The separate AionCore
   backend can still use the old directory. Subsequent changes do not mirror between them.
 - Individual Markdown files are authoritative. `MEMORY.md` lists them. Writes are
@@ -124,8 +124,9 @@ The desktop profile's `memory/state.json` stores settings and distillation times
    note pause automatic recall. Review the note and save it to resume.
 3. A change to the code index mode, library exclusion or included/excluded paths
    invalidates the previous scan. Rebuild **Codebase memory** before querying
-   the architecture or using MCP again. Old indexes without a scope fingerprint
-   also require a rebuild. Worker count changes alone preserve the index.
+   the architecture or using MCP again. Indexes built before scope fingerprints
+   keep answering queries; the panel suggests a rebuild, and the next scope
+   change marks them stale. Worker count changes alone preserve the index.
 4. [Search](../../packages/desktop/src/process/services/memory/search.ts) combines
    BM25, code matches, manual preferences and optional semantic ranks. Mem0 OSS
    uses `infer: false` because AionCore already distilled the note. The collection

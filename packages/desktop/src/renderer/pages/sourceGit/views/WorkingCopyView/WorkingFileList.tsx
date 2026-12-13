@@ -131,6 +131,7 @@ export const WorkingFileList: React.FC<WorkingFileListProps> = ({
           : false;
     const bulkUnstagedActive = section === 'unstaged' && isChecked && checkedUnstagedFiles.length > 1;
     const bulkStagedActive = section === 'staged' && isChecked && checkedStagedFiles.length > 1;
+    const isNestedRepo = Boolean(file.untracked && file.path.endsWith('/'));
     const badge = section === 'conflicted' ? 'U' : section === 'staged' ? file.indexStatus : file.worktreeStatus;
     const menu = (
       <Menu
@@ -158,7 +159,7 @@ export const WorkingFileList: React.FC<WorkingFileListProps> = ({
             {t('sourceGit.workingCopy.unstageSelected', { count: checkedStagedFiles.length })}
           </Menu.Item>
         )}
-        {section === 'unstaged' && (
+        {section === 'unstaged' && !isNestedRepo && (
           <Menu.Item key='discard' className='text-danger'>
             {t('sourceGit.workingCopy.discardFile')}
           </Menu.Item>
@@ -229,21 +230,23 @@ export const WorkingFileList: React.FC<WorkingFileListProps> = ({
                     }}
                   />
                 </Tooltip>
-                <Tooltip content={t('sourceGit.workingCopy.discardFile')} mini>
-                  <Button
-                    size='mini'
-                    type='text'
-                    status='danger'
-                    disabled={busy}
-                    className='!w-20px !h-20px !p-0'
-                    icon={<Undo size='12' />}
-                    aria-label={t('sourceGit.workingCopy.discardFile')}
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      confirmDiscard([file]);
-                    }}
-                  />
-                </Tooltip>
+                {!isNestedRepo && (
+                  <Tooltip content={t('sourceGit.workingCopy.discardFile')} mini>
+                    <Button
+                      size='mini'
+                      type='text'
+                      status='danger'
+                      disabled={busy}
+                      className='!w-20px !h-20px !p-0'
+                      icon={<Undo size='12' />}
+                      aria-label={t('sourceGit.workingCopy.discardFile')}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        confirmDiscard([file]);
+                      }}
+                    />
+                  </Tooltip>
+                )}
               </>
             )}
             {section === 'staged' && (

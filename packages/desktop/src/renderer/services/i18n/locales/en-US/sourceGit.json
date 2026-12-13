@@ -136,6 +136,7 @@
     "discardConfirmTitle": "Discard local changes?",
     "discardConfirmSingle": "Discard all unstaged changes in {{file}}? This cannot be undone.",
     "discardConfirmMany": "Discard all unstaged changes in {{count}} files? This cannot be undone.",
+    "nestedRepoSkipped": "Skipped {{count}} nested repositories. Delete them in File Explorer if you really want to.",
     "noUnstaged": "No unstaged changes",
     "noStaged": "No staged changes"
   },

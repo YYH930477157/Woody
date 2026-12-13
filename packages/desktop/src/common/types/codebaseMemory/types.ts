@@ -186,6 +186,8 @@ export type CodebaseMemoryStatus = {
   skippedSources?: CodebaseMemorySkippedFolder[];
   /** Present once .woody/architecture.md exists; updated after every index. */
   architecture?: CodebaseMemoryArchitecture;
+  /** Built by an earlier version without a scope fingerprint: queries work, a rebuild applies the current folder exclusions. */
+  legacyScope?: boolean;
   updatedAt?: number;
 };
 

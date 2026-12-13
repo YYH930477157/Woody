@@ -4,30 +4,43 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
-const { detectGit, listProjectDirectories, prepareSourceOnlyOverlay } =
-  require('../../../resources/bundled-mcp/codebase-memory/lib/sourceFilter.cjs') as {
-    detectGit(root: string): { topLevel: string; infoExclude: string } | null;
-    listProjectDirectories(
-      root: string,
-      options?: { maxDepth?: number; limit?: number; excludeLibraries?: boolean }
-    ): Array<{ path: string; depth: number; autoExcluded: boolean; autoReason?: string }>;
-    prepareSourceOnlyOverlay(
-      root: string,
-      owner?: { indexLock?: string; indexToken?: string },
-      options?: {
-        cFamily?: boolean;
-        mode?: 'fast' | 'moderate' | 'full';
-        excludeLibraries?: boolean;
-        excludePaths?: string[];
-        includePaths?: string[];
-      }
-    ): {
-      gitTrackedOnly: boolean;
-      cSourcesOnly: boolean;
-      files: string[];
-      cleanup(): { restored: boolean; conflict?: string };
-    };
+const {
+  BUSINESS_ONLY_C_RULES,
+  classifyAutoExcludedDir,
+  detectGit,
+  discoverExactExcludedDirs,
+  listProjectDirectories,
+  prepareSourceOnlyOverlay,
+} = require('../../../resources/bundled-mcp/codebase-memory/lib/sourceFilter.cjs') as {
+  BUSINESS_ONLY_C_RULES: string[];
+  classifyAutoExcludedDir(
+    relPath: string,
+    entryName: string,
+    options?: { excludeLibraries?: boolean }
+  ): 'project' | 'driver' | 'thirdparty' | 'build' | undefined;
+  detectGit(root: string): { topLevel: string; infoExclude: string } | null;
+  discoverExactExcludedDirs(root: string, options?: { excludeLibraries?: boolean; excludePaths?: string[] }): string[];
+  listProjectDirectories(
+    root: string,
+    options?: { maxDepth?: number; limit?: number; excludeLibraries?: boolean }
+  ): Array<{ path: string; depth: number; autoExcluded: boolean; autoReason?: string }>;
+  prepareSourceOnlyOverlay(
+    root: string,
+    owner?: { indexLock?: string; indexToken?: string },
+    options?: {
+      cFamily?: boolean;
+      mode?: 'fast' | 'moderate' | 'full';
+      excludeLibraries?: boolean;
+      excludePaths?: string[];
+      includePaths?: string[];
+    }
+  ): {
+    gitTrackedOnly: boolean;
+    cSourcesOnly: boolean;
+    files: string[];
+    cleanup(): { restored: boolean; conflict?: string };
   };
+};
 
 const roots: string[] = [];
 
@@ -332,6 +345,62 @@ describe('source-only index overlay', () => {
         expect(isIgnored('software/project/keil.c')).toBe(true);
       } finally {
         overlay.cleanup();
+      }
+    });
+
+    it('keeps every wildcard rule in BUSINESS_ONLY_C_RULES aligned with classifyAutoExcludedDir', () => {
+      const wildcardNames = BUSINESS_ONLY_C_RULES.map((rule) => /^\*\*\/([^/]+)\/$/.exec(rule)?.[1]).filter(
+        (name): name is string => Boolean(name)
+      );
+      expect(wildcardNames.length).toBeGreaterThan(0);
+      for (const name of wildcardNames) {
+        expect(['driver', 'thirdparty'], `unexpected rule **/${name}/`).toContain(
+          classifyAutoExcludedDir(`app/${name}`, name)
+        );
+      }
+    });
+
+    it('excludes the exact same library/driver/project folders as listProjectDirectories shows', () => {
+      const root = makeRoot();
+      const folders = [
+        'app/mcu',
+        'src/chip',
+        'Libraries',
+        'app/external',
+        'meter/periph',
+        'drivers',
+        'source/Driver_STM32',
+        'Software/Project',
+        'third_party',
+      ];
+      for (const folder of folders) fs.mkdirSync(path.join(root, folder), { recursive: true });
+
+      const listed = listProjectDirectories(root);
+      const exactRules = new Set(discoverExactExcludedDirs(root, { excludeLibraries: true }));
+      const wildcardNames = new Set(
+        BUSINESS_ONLY_C_RULES.map((rule) => /^\*\*\/([^/]+)\/$/.exec(rule)?.[1]).filter((name): name is string =>
+          Boolean(name)
+        )
+      );
+
+      const excludedByRules = new Set(
+        listed
+          .filter(
+            (item) =>
+              exactRules.has(`/${item.path}/`) || item.path.split('/').some((segment) => wildcardNames.has(segment))
+          )
+          .map((item) => item.path)
+      );
+      const excludedByDialog = new Set(
+        listed.filter((item) => item.autoExcluded && item.autoReason !== 'build').map((item) => item.path)
+      );
+
+      expect(excludedByRules).toEqual(excludedByDialog);
+      for (const kept of ['app/mcu', 'src/chip', 'Libraries', 'app/external', 'meter/periph']) {
+        expect(excludedByRules.has(kept)).toBe(false);
+      }
+      for (const skipped of ['drivers', 'source/Driver_STM32', 'Software/Project', 'third_party']) {
+        expect(excludedByRules.has(skipped)).toBe(true);
       }
     });
   });

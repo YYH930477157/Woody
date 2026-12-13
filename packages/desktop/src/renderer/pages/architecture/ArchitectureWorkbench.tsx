@@ -5,7 +5,20 @@
  */
 
 import React, { useEffect, useState } from 'react';
-import { Alert, Button, Dropdown, Empty, Menu, Modal, Select, Spin, Switch, Tabs, Tag } from '@arco-design/web-react';
+import {
+  Alert,
+  Button,
+  Dropdown,
+  Empty,
+  Menu,
+  Modal,
+  Select,
+  Spin,
+  Switch,
+  Tabs,
+  Tag,
+  Tooltip,
+} from '@arco-design/web-react';
 import { FileCode, LinkOut, MoreOne, Refresh, SettingTwo } from '@renderer/components/icons';
 import { useTranslation } from 'react-i18next';
 import { ExcludeFoldersModal } from '@renderer/pages/conversation/CodebaseMemory/ExcludeFoldersModal';
@@ -107,6 +120,12 @@ export const ArchitectureWorkbench: React.FC<ArchitectureWorkbenchProps> = ({ re
               <Tag size='small' color='orange'>
                 {t(`conversation.codebaseMemory.phase.${status?.phase ?? 'idle'}`)}
               </Tag>
+            ) : status?.legacyScope ? (
+              <Tooltip content={t('conversation.codebaseMemory.legacyScope')}>
+                <Tag size='small' color='orange'>
+                  {t('conversation.codebaseMemory.workbench.legacyScopeBadge')}
+                </Tag>
+              </Tooltip>
             ) : driftCount > 0 ? (
               <Tag size='small' color='orange' data-testid='arch-drift-badge'>
                 {t('conversation.codebaseMemory.workbench.driftBadge', { count: driftCount })}
