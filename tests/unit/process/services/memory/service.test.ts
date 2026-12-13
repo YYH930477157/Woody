@@ -1,9 +1,9 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryService } from '@process/services/memory/service';
-import { memoryDirectory } from '@process/services/memory/paths';
+import { legacyMemoryDirectory, memoryDirectory } from '@process/services/memory/paths';
 
 type Row = { id: string; type: string; source?: string; modified_at: number; extra: Record<string, unknown> };
 type Message = { id: string; msg_id: string; position: string; type: string; hidden: boolean; content: unknown };
@@ -134,6 +134,7 @@ beforeEach(() => {
   clock = 10_000_000;
 });
 afterEach(() => {
+  vi.restoreAllMocks();
   fs.rmSync(root, { recursive: true, force: true });
 });
 
@@ -277,5 +278,63 @@ describe('recalling memories before a message is sent', () => {
     );
     await expect(distilling).rejects.toThrow(/cancelled|busy/);
     expect(fs.existsSync(directory())).toBe(false);
+  });
+});
+
+describe('migrating legacy non-ASCII workspace folders', () => {
+  it('returns notes from the old folder on the first list() call for a Chinese workspace', async () => {
+    const api = backend(() => ANSWER);
+    const env = { AIONRS_MEMORY_DIR: path.join(root, 'mem-base') };
+    const chineseWorkspace = 'E:\\项目\\电表';
+    const legacyDir = legacyMemoryDirectory(chineseWorkspace, 'ignored', env);
+    const expectedDir = memoryDirectory(chineseWorkspace, 'ignored', env);
+    fs.mkdirSync(legacyDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(legacyDir, 'meter.md'),
+      '---\nname: 电表协议\ndescription: Modbus RTU\ntype: project\n---\n\n波特率 9600。\n'
+    );
+    fs.writeFileSync(path.join(legacyDir, 'MEMORY.md'), '- [电表协议](meter.md) — Modbus RTU\n');
+
+    const memory = service(api, { env });
+    const project = await memory.list(chineseWorkspace);
+    expect(project.directory).toBe(expectedDir);
+    expect(project.entries).toHaveLength(1);
+    expect(project.entries[0]).toMatchObject({
+      file: 'meter.md',
+      name: '电表协议',
+      description: 'Modbus RTU',
+      body: '波特率 9600。',
+    });
+    expect(fs.existsSync(path.join(expectedDir, '.woody-migrated'))).toBe(true);
+    expect(fs.existsSync(path.join(legacyDir, 'meter.md'))).toBe(true);
+  });
+
+  it('warns once and continues when legacy copy fails, then retries on the next call', async () => {
+    const api = backend(() => ANSWER);
+    const env = { AIONRS_MEMORY_DIR: path.join(root, 'mem-base') };
+    const chineseWorkspace = 'E:\\资料\\水表';
+    const legacyDir = legacyMemoryDirectory(chineseWorkspace, 'ignored', env);
+    fs.mkdirSync(path.dirname(legacyDir), { recursive: true });
+    fs.writeFileSync(legacyDir, 'not a directory');
+
+    const warn = vi.spyOn(console, 'warn').mockImplementation((): void => {});
+    const memory = service(api, { env });
+
+    const first = await memory.list(chineseWorkspace);
+    expect(first.entries).toEqual([]);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0][0])).toContain(chineseWorkspace);
+
+    // A second failure still does not stop memory and does not spam warnings.
+    expect((await memory.list(chineseWorkspace)).entries).toEqual([]);
+    expect(warn).toHaveBeenCalledTimes(1);
+
+    // Once the legacy folder becomes readable, the next call retries and copies the note.
+    fs.rmSync(legacyDir);
+    fs.mkdirSync(legacyDir, { recursive: true });
+    fs.writeFileSync(path.join(legacyDir, 'water.md'), '---\nname: 水表协议\n---\n\nDL/T 645。\n');
+
+    const retried = await memory.list(chineseWorkspace);
+    expect(retried.entries.map((entry) => entry.file)).toEqual(['water.md']);
   });
 });

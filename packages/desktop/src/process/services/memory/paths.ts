@@ -1,5 +1,26 @@
 import path from 'node:path';
 
+const MAX_SANITIZED_LENGTH = 200;
+
+// Matches Rust's `str::is_ascii()`: every code point in U+0000..U+007F.
+// eslint-disable-next-line no-control-regex
+const ASCII_ONLY = /^[\x00-\x7F]*$/;
+
+function memoryBase(appData: string, env: NodeJS.ProcessEnv): string {
+  return env.AIONRS_MEMORY_DIR ? env.AIONRS_MEMORY_DIR : path.join(appData, 'aionrs');
+}
+
+function replaceNonAlphanumeric(workspace: string): string {
+  return Array.from(workspace, (char) => (/^[A-Za-z0-9]$/.test(char) ? char : '-')).join('');
+}
+
+/** Previous `sanitize_path` rule that hashed only paths longer than 200 characters. */
+function legacySanitizeWorkspace(workspace: string): string {
+  const sanitized = replaceNonAlphanumeric(workspace);
+  if (sanitized.length <= MAX_SANITIZED_LENGTH) return sanitized;
+  return `${sanitized.slice(0, MAX_SANITIZED_LENGTH)}-${rustStrHash(workspace)}`;
+}
+
 /**
  * The folder aionrs keeps a workspace's memories in. Woody must land on exactly the
  * same folder, so this mirrors aion-memory's `auto_memory_dir`:
@@ -7,16 +28,30 @@ import path from 'node:path';
  * or the platform config folder plus `aionrs`.
  */
 export function memoryDirectory(workspace: string, appData: string, env: NodeJS.ProcessEnv = process.env): string {
-  const base = env.AIONRS_MEMORY_DIR ? env.AIONRS_MEMORY_DIR : path.join(appData, 'aionrs');
-  return path.join(base, 'projects', sanitizeWorkspace(workspace), 'memory');
+  return path.join(memoryBase(appData, env), 'projects', sanitizeWorkspace(workspace), 'memory');
 }
 
-const MAX_SANITIZED_LENGTH = 200;
+/**
+ * The folder the previous sanitization rule produced (without hashing short non-ASCII
+ * paths). Used only for the one-time copy of legacy notes into the new folder.
+ */
+export function legacyMemoryDirectory(
+  workspace: string,
+  appData: string,
+  env: NodeJS.ProcessEnv = process.env
+): string {
+  return path.join(memoryBase(appData, env), 'projects', legacySanitizeWorkspace(workspace), 'memory');
+}
 
-/** aion-memory's `sanitize_path`: every character but ASCII letters and digits becomes `-`. */
+/**
+ * aion-memory's `sanitize_path`: every character but ASCII letters and digits becomes `-`.
+ * Pure ASCII paths up to 200 characters stay unchanged; longer paths and any non-ASCII
+ * path are truncated to 200 characters and suffixed with a hash of the original path so
+ * distinct non-ASCII workspaces do not collide into the same folder.
+ */
 export function sanitizeWorkspace(workspace: string): string {
-  const sanitized = Array.from(workspace, (char) => (/^[A-Za-z0-9]$/.test(char) ? char : '-')).join('');
-  if (sanitized.length <= MAX_SANITIZED_LENGTH) return sanitized;
+  const sanitized = replaceNonAlphanumeric(workspace);
+  if (ASCII_ONLY.test(workspace) && sanitized.length <= MAX_SANITIZED_LENGTH) return sanitized;
   return `${sanitized.slice(0, MAX_SANITIZED_LENGTH)}-${rustStrHash(workspace)}`;
 }
 

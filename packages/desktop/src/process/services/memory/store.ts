@@ -127,11 +127,12 @@ export async function listMemories(directory: string): Promise<MemoryEntry[]> {
   return entries.toSorted((a, b) => b.updatedAt - a.updatedAt);
 }
 
-const indexLine = (entry: { name: string; description: string }, file: string) =>
+/** Format one MEMORY.md index line linking `file`. */
+export const indexLine = (entry: { name: string; description: string }, file: string): string =>
   `- [${entry.name.replace(/[[\]\n]/g, ' ').trim()}](${file})${entry.description ? ` — ${entry.description.replace(/\n/g, ' ').trim()}` : ''}`;
 
 /** Replace the line that links `file`, or append one; every other line stays as it was. */
-async function updateIndex(directory: string, file: string, line: string | undefined): Promise<void> {
+export async function updateIndex(directory: string, file: string, line: string | undefined): Promise<void> {
   const indexPath = path.join(directory, INDEX_FILE);
   const current = (await readText(indexPath)) ?? '';
   const eol = current.includes('\r\n') ? '\r\n' : '\n';

@@ -11,7 +11,8 @@ import type {
 } from '@/common/types/memory';
 import { distillPrompt, parseDistilled } from './distill';
 import { HiddenTurnError, startHiddenTurn, type HiddenTurn, type Request } from './hiddenTurn';
-import { memoryDirectory } from './paths';
+import { copyLegacyNotes } from './migrateFolder';
+import { legacyMemoryDirectory, memoryDirectory } from './paths';
 import { rank, recallBlock, selectRecall } from './search';
 import { INDEX_FILE, listMemories, removeMemory, saveMemory } from './store';
 
@@ -75,6 +76,8 @@ export function createMemoryService(options: MemoryServiceOptions) {
   const running = new Map<string, HiddenTurn>();
   const given = new Map<string, Set<string>>();
   const workspaces = new Map<string, string | null>();
+  const prepared = new Map<string, Promise<void>>();
+  const warned = new Set<string>();
   let timer: ReturnType<typeof setInterval> | undefined;
   let ticking = false;
   let savingState: Promise<void> = Promise.resolve();
@@ -115,6 +118,26 @@ export function createMemoryService(options: MemoryServiceOptions) {
 
   const directoryFor = (workspace: string) => memoryDirectory(workspace, appData, env);
 
+  async function prepare(workspace: string): Promise<string> {
+    const directory = directoryFor(workspace);
+    let task = prepared.get(directory);
+    if (!task) {
+      const pending: Promise<void> = copyLegacyNotes(legacyMemoryDirectory(workspace, appData, env), directory)
+        .then((): void => {})
+        .catch((error: unknown) => {
+          if (prepared.get(directory) === pending) prepared.delete(directory);
+          if (!warned.has(directory)) {
+            warned.add(directory);
+            console.warn(`[Memory] Failed to copy legacy notes for ${workspace}`, error);
+          }
+        });
+      task = pending;
+      prepared.set(directory, task);
+    }
+    await task;
+    return directory;
+  }
+
   async function conversationWorkspace(conversationId: string): Promise<string | undefined> {
     if (workspaces.has(conversationId)) return workspaces.get(conversationId) ?? undefined;
     const row = await request<ConversationRow>('GET', `/api/conversations/${encodeURIComponent(conversationId)}`);
@@ -124,22 +147,22 @@ export function createMemoryService(options: MemoryServiceOptions) {
   }
 
   async function list(workspace: string): Promise<MemoryProject> {
-    const directory = directoryFor(workspace);
+    const directory = await prepare(workspace);
     return { workspace, directory, entries: await listMemories(directory) };
   }
 
   async function search(workspace: string, query: string): Promise<MemoryEntry[]> {
-    const entries = await listMemories(directoryFor(workspace));
+    const entries = await listMemories(await prepare(workspace));
     return query.trim() ? rank(entries, query).map((item) => item.entry) : entries;
   }
 
   const save = async (workspace: string, input: MemoryInput): Promise<MemoryEntry> => {
-    const saved = await saveMemory(directoryFor(workspace), input);
+    const saved = await saveMemory(await prepare(workspace), input);
     forgetFile(saved.file);
     return saved;
   };
   const remove = async (workspace: string, file: string): Promise<void> => {
-    await removeMemory(directoryFor(workspace), file, trash);
+    await removeMemory(await prepare(workspace), file, trash);
     forgetFile(file);
   };
 
@@ -148,7 +171,7 @@ export function createMemoryService(options: MemoryServiceOptions) {
     if (running.has(conversationId)) throw new Error('Memories are already being distilled from this conversation');
     const workspace = await conversationWorkspace(conversationId);
     if (!workspace) throw new Error('Only aionrs conversations with a workspace keep memories');
-    const directory = directoryFor(workspace);
+    const directory = await prepare(workspace);
     const entries = await listMemories(directory);
     const index = await fs.readFile(path.join(directory, INDEX_FILE), 'utf8').catch(() => '');
     const turn = startHiddenTurn(request, conversationId, distillPrompt(index), { wait, timeoutMs, now });
@@ -188,7 +211,7 @@ export function createMemoryService(options: MemoryServiceOptions) {
       const workspace = await conversationWorkspace(conversationId);
       if (!workspace) return { block: '', names: [] };
       const seen = given.get(conversationId) ?? new Set<string>();
-      const chosen = selectRecall(await listMemories(directoryFor(workspace)), text, seen);
+      const chosen = selectRecall(await listMemories(await prepare(workspace)), text, seen);
       for (const entry of chosen) seen.add(entry.file);
       given.set(conversationId, seen);
       return { block: recallBlock(chosen), names: chosen.map((entry) => entry.name) };
