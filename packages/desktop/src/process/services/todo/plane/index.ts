@@ -469,6 +469,10 @@ export function createPlaneService(deps: PlaneServiceDeps) {
     const comments = await optional(() => client.comments(projectId, issue.id));
     const links = await optional(() => client.links(projectId, issue.id));
     const attachments = await optional(() => client.attachments(projectId, issue.id));
+    // Plane 0.24 keeps people taken off the work item in its assignee list; the history tells them apart.
+    const listedAssignees = issueAssignees(issue);
+    const history = listedAssignees.length ? await optional(() => client.activities(projectId, issue.id)) : undefined;
+    const assignees = history ? listedAssignees.filter((id) => !unassignedInHistory(history, id)) : listedAssignees;
 
     const names = new Map<string, string>();
     for (const member of members ?? []) {
@@ -526,7 +530,7 @@ export function createPlaneService(deps: PlaneServiceDeps) {
       state_group: state?.group ?? ref?.state_group ?? null,
       priority: issue.priority || ref?.priority || 'none',
       project: project?.name ?? null,
-      assignees: issueAssignees(issue).map((id) => nameOf(id) ?? id),
+      assignees: assignees.map((id) => nameOf(id) ?? id),
       labels: (issue.labels ?? issue.label_ids ?? [])
         .map((value) =>
           typeof value === 'object' && value?.name ? value.name : (labelNames.get(idOf(value) ?? '') ?? '')

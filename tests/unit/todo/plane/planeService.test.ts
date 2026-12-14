@@ -616,6 +616,25 @@ describe('Plane service', () => {
     await expect(service.itemDetails({ todo_id: 'manual' })).rejects.toMatchObject({ code: 'NOT_FOUND' });
   });
 
+  it('leaves out of a work item’s assignees the people its history shows taken off (Plane 0.24)', async () => {
+    const workspace = sampleWorkspace({ token: 'intranet-token' });
+    Object.assign(workspace.issues.p1[0], { assignees: ['u-me', 'u-lead'] });
+    workspace.activities = {
+      i1: [
+        { field: 'assignees', new_identifier: 'u-me', created_at: '2026-12-01T09:00:00Z' },
+        { field: 'assignees', old_identifier: 'u-me', new_identifier: null, created_at: '2026-12-05T09:00:00Z' },
+        { field: 'assignees', new_identifier: 'u-lead', created_at: '2026-12-05T09:00:00Z' },
+      ],
+    };
+    intranet = fakePlane(workspace);
+    const service = createService();
+    await addBoth(service);
+
+    await expect(service.itemDetails({ identifier: 'BC-1' })).resolves.toMatchObject({ assignees: ['项目负责人'] });
+    // Without a history (BC-2 has none here) the assignee list stands as Plane sends it.
+    await expect(service.itemDetails({ identifier: 'BC-2' })).resolves.toMatchObject({ assignees: ['测试用户'] });
+  });
+
   it('reports an unreachable Plane rather than a not-found from the other one', async () => {
     const service = createService();
     await addBoth(service, true);
