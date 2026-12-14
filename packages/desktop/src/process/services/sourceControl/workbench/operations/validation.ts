@@ -143,9 +143,18 @@ export const operationSchema = z.discriminatedUnion('kind', [
       ...confirmed,
     })
     .strict(),
-  z.object({ kind: z.literal('tag.create'), name, target: revisionSchema }).strict(),
+  z.object({ kind: z.literal('tag.create'), name, target: revisionSchema, message: message.optional() }).strict(),
+  z.object({ kind: z.literal('tag.push'), name, remote, ...expectedRef }).strict(),
   z.object({ kind: z.literal('tag.delete'), name, ...expectedRef, ...confirmed }).strict(),
-  z.object({ kind: z.literal('fetch'), remote }).strict(),
+  z
+    .object({
+      kind: z.literal('fetch'),
+      remote,
+      allRemotes: z.boolean().optional(),
+      noTags: z.boolean().optional(),
+      prune: z.boolean().optional(),
+    })
+    .strict(),
   z
     .object({
       kind: z.literal('pull'),
@@ -153,6 +162,7 @@ export const operationSchema = z.discriminatedUnion('kind', [
       branch: name,
       remoteBranch: name,
       strategy: z.enum(['ff-only', 'rebase', 'merge']).optional(),
+      autoStash: z.boolean().optional(),
       ...expectedHead,
     })
     .strict(),
@@ -163,6 +173,9 @@ export const operationSchema = z.discriminatedUnion('kind', [
       branch: name,
       remoteBranch: name,
       setUpstream: z.boolean().optional(),
+      pushTags: z.boolean().optional(),
+      noVerify: z.boolean().optional(),
+      forceWithLease: hashSchema.optional(),
       ...expectedHead,
       ...confirmed,
     })

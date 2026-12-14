@@ -62,9 +62,31 @@ export type GitOperationRequest =
       force?: boolean;
       confirmed: true;
     }
-  | { kind: 'tag.create'; name: string; target: string }
+  | {
+      kind: 'tag.create';
+      name: string;
+      target: string;
+      /** Non-empty message creates an annotated tag (`git tag -a -m`). */
+      message?: string;
+    }
+  | {
+      kind: 'tag.push';
+      name: string;
+      remote: string;
+      /** Raw tag object hash (`objectHash ?? hash`) to guard against concurrent replacement. */
+      expectedRef: string;
+    }
   | { kind: 'tag.delete'; name: string; expectedRef: string; confirmed: true }
-  | { kind: 'fetch'; remote: string }
+  | {
+      kind: 'fetch';
+      remote: string;
+      /** Fetch all configured remotes (`--all`). */
+      allRemotes?: boolean;
+      /** Do not fetch tags (`--no-tags`). */
+      noTags?: boolean;
+      /** Prune remote-tracking branches removed on the remote (`--prune`). */
+      prune?: boolean;
+    }
   | {
       kind: 'pull';
       remote: string;
@@ -74,6 +96,8 @@ export type GitOperationRequest =
       remoteBranch: string;
       expectedHead: string;
       strategy?: GitPullStrategy;
+      /** Stash tracked local changes before merging and reapply them afterwards. */
+      autoStash?: boolean;
     }
   | {
       kind: 'push';
@@ -84,6 +108,12 @@ export type GitOperationRequest =
       remoteBranch: string;
       /** Set the pushed remote branch as the local branch's upstream (`--set-upstream`). */
       setUpstream?: boolean;
+      /** Also push all local tags (`--tags`). */
+      pushTags?: boolean;
+      /** Skip the pre-push hook (`--no-verify`). */
+      noVerify?: boolean;
+      /** Force push only if the remote branch is still at this commit hash (`--force-with-lease`). */
+      forceWithLease?: string;
       expectedHead: string;
       confirmed: true;
     }

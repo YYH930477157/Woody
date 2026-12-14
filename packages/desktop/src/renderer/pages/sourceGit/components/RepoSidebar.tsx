@@ -36,6 +36,7 @@ export type RepoSidebarProps = {
   changesCount: number;
   conflictCount: number;
   stashCount: number;
+  hasRemote: boolean;
   busy: boolean;
   onCheckoutBranch: (branchName: string) => void;
   onMergeBranch: (ref: GitWorkbenchRef) => void;
@@ -43,6 +44,7 @@ export type RepoSidebarProps = {
   onRenameBranch: (ref: GitWorkbenchRef) => void;
   onDeleteBranch: (ref: GitWorkbenchRef, force: boolean) => void;
   onCreateBranchFrom: (startPoint: string) => void;
+  onPushTag: (ref: GitWorkbenchRef) => void;
   onDeleteTag: (ref: GitWorkbenchRef) => void;
 };
 
@@ -90,6 +92,7 @@ export const RepoSidebar: React.FC<RepoSidebarProps> = ({
   changesCount,
   conflictCount,
   stashCount,
+  hasRemote,
   busy,
   onCheckoutBranch,
   onMergeBranch,
@@ -97,6 +100,7 @@ export const RepoSidebar: React.FC<RepoSidebarProps> = ({
   onRenameBranch,
   onDeleteBranch,
   onCreateBranchFrom,
+  onPushTag,
   onDeleteTag,
 }) => {
   const { t } = useTranslation();
@@ -388,12 +392,15 @@ export const RepoSidebar: React.FC<RepoSidebarProps> = ({
                     if (key === 'filter') {
                       onSelectRefFilter(tag.fullName);
                       onSelectView('commits');
+                    } else if (key === 'push') {
+                      onPushTag(tag);
                     } else if (key === 'delete') {
                       onDeleteTag(tag);
                     }
                   }}
                 >
                   <Menu.Item key='filter'>{t('sourceGit.sidebar.filterCommits')}</Menu.Item>
+                  {hasRemote && <Menu.Item key='push'>{t('sourceGit.sidebar.pushTag')}</Menu.Item>}
                   <Menu.Item key='delete' className='text-danger'>
                     {t('sourceGit.sidebar.deleteTag')}
                   </Menu.Item>

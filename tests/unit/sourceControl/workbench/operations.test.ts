@@ -515,6 +515,282 @@ describe('allowlisted Git operations', { timeout: 30_000 }, () => {
       })
     ).toMatchObject({ state: 'blocked', reason: 'invalidName' });
   });
+  it('supports fetch prune, noTags, and allRemotes across multiple bare remotes', async () => {
+    const bare1 = path.join(root, 'remote1.git');
+    const bare2 = path.join(root, 'remote2.git');
+    git('init', '-q', '--bare', bare1);
+    git('init', '-q', '--bare', bare2);
+    git('remote', 'add', 'origin', bare1);
+    git('remote', 'add', 'backup', bare2);
+    git('branch', 'temp');
+    git('push', '-q', 'origin', 'main', 'temp');
+    git('push', '-q', 'backup', 'main');
+    git('fetch', '-q', 'origin');
+    expect(git('for-each-ref', '--format=%(refname)', 'refs/remotes/origin/temp')).toBe('refs/remotes/origin/temp');
+
+    const peer1 = path.join(root, 'peer1');
+    git('clone', '-q', '-b', 'main', bare1, peer1);
+    const peer1Git = (...args: string[]) => git('-C', peer1, ...args);
+    peer1Git('config', 'user.name', 'Peer1');
+    peer1Git('config', 'user.email', 'peer1@example.test');
+    peer1Git('config', 'commit.gpgsign', 'false');
+    peer1Git('push', '-q', 'origin', '--delete', 'temp');
+    await writeFile(path.join(peer1, 'p1.txt'), 'peer1\n');
+    peer1Git('add', 'p1.txt');
+    peer1Git('commit', '-qm', 'peer1 commit');
+    const peer1Head = peer1Git('rev-parse', 'HEAD');
+    peer1Git('tag', 'remote-only-tag');
+    peer1Git('push', '-q', 'origin', 'main', 'remote-only-tag');
+
+    const fetched = await operate({ kind: 'fetch', remote: 'origin', prune: true, noTags: true });
+    expect(fetched.state, fetched.output).toBe('complete');
+    expect(git('for-each-ref', '--format=%(refname)', 'refs/remotes/origin/temp')).toBe('');
+    expect(git('tag', '--list', 'remote-only-tag')).toBe('');
+    expect(git('rev-parse', 'refs/remotes/origin/main')).toBe(peer1Head);
+
+    await writeFile(path.join(peer1, 'p1.txt'), 'peer1 second\n');
+    peer1Git('commit', '-qam', 'peer1 second');
+    const peer1Head2 = peer1Git('rev-parse', 'HEAD');
+    peer1Git('push', '-q', 'origin', 'main');
+
+    const peer2 = path.join(root, 'peer2');
+    git('clone', '-q', '-b', 'main', bare2, peer2);
+    const peer2Git = (...args: string[]) => git('-C', peer2, ...args);
+    peer2Git('config', 'user.name', 'Peer2');
+    peer2Git('config', 'user.email', 'peer2@example.test');
+    peer2Git('config', 'commit.gpgsign', 'false');
+    await writeFile(path.join(peer2, 'p2.txt'), 'peer2\n');
+    peer2Git('add', 'p2.txt');
+    peer2Git('commit', '-qm', 'peer2 commit');
+    const peer2Head = peer2Git('rev-parse', 'HEAD');
+    peer2Git('push', '-q', 'origin', 'main');
+
+    const fetchedAll = await operate({ kind: 'fetch', remote: 'origin', allRemotes: true });
+    expect(fetchedAll.state, fetchedAll.output).toBe('complete');
+    expect(git('rev-parse', 'refs/remotes/origin/main')).toBe(peer1Head2);
+    expect(git('rev-parse', 'refs/remotes/backup/main')).toBe(peer2Head);
+  });
+  it('auto-stashes tracked local changes during pull and drops stash on clean reapply', async () => {
+    const bare = path.join(root, 'remote.git');
+    git('init', '-q', '--bare', bare);
+    git('remote', 'add', 'origin', bare);
+    git('push', '-q', 'origin', 'main');
+    const peer = path.join(root, 'peer');
+    git('clone', '-q', '-b', 'main', bare, peer);
+    const peerGit = (...args: string[]) => git('-C', peer, ...args);
+    peerGit('config', 'user.name', 'Peer');
+    peerGit('config', 'user.email', 'peer@example.test');
+    peerGit('config', 'commit.gpgsign', 'false');
+    await writeFile(path.join(peer, 'peer.txt'), 'from peer\n');
+    peerGit('add', 'peer.txt');
+    peerGit('commit', '-qm', 'peer commit');
+    const peerHead = peerGit('rev-parse', 'HEAD');
+    peerGit('push', '-q', 'origin', 'main');
+
+    // The user's own older stash must survive: only the auto-stash is applied and dropped.
+    await writeFile(path.join(root, 'file.txt'), 'user stash\n');
+    git('stash', 'push', '-q', '-m', 'user stash');
+    const userStash = git('rev-parse', 'refs/stash');
+    await writeFile(path.join(root, 'file.txt'), 'local edit\n');
+
+    const pulled = await operate({
+      kind: 'pull',
+      remote: 'origin',
+      branch: 'main',
+      remoteBranch: 'main',
+      expectedHead: head,
+      autoStash: true,
+    });
+    expect(pulled.state, pulled.output).toBe('complete');
+    expect(git('rev-parse', 'HEAD')).toBe(peerHead);
+    expect(await readFile(path.join(root, 'peer.txt'), 'utf8')).toBe('from peer\n');
+    expect(await readFile(path.join(root, 'file.txt'), 'utf8')).toBe('local edit\n');
+    expect(git('stash', 'list').split(/\r?\n/).filter(Boolean)).toHaveLength(1);
+    expect(git('rev-parse', 'refs/stash')).toBe(userStash);
+  });
+  it('keeps the auto-stash with reason autoStashKept when reapplying conflicts with incoming edits', async () => {
+    const bare = path.join(root, 'remote.git');
+    git('init', '-q', '--bare', bare);
+    git('remote', 'add', 'origin', bare);
+    git('push', '-q', 'origin', 'main');
+    const peer = path.join(root, 'peer');
+    git('clone', '-q', '-b', 'main', bare, peer);
+    const peerGit = (...args: string[]) => git('-C', peer, ...args);
+    peerGit('config', 'user.name', 'Peer');
+    peerGit('config', 'user.email', 'peer@example.test');
+    peerGit('config', 'commit.gpgsign', 'false');
+    await writeFile(path.join(peer, 'file.txt'), 'remote line\n');
+    peerGit('commit', '-qam', 'remote edit');
+    peerGit('push', '-q', 'origin', 'main');
+
+    await writeFile(path.join(root, 'file.txt'), 'local conflicting line\n');
+
+    const pulled = await operate({
+      kind: 'pull',
+      remote: 'origin',
+      branch: 'main',
+      remoteBranch: 'main',
+      expectedHead: head,
+      autoStash: true,
+    });
+    expect(pulled).toMatchObject({ state: 'conflict', reason: 'autoStashKept' });
+    expect(git('stash', 'list').split(/\r?\n/).filter(Boolean)).toHaveLength(1);
+  });
+  it('restores local changes and drops stash when autoStash ff-only pull fails on a diverged branch', async () => {
+    const bare = path.join(root, 'remote.git');
+    git('init', '-q', '--bare', bare);
+    git('remote', 'add', 'origin', bare);
+    git('push', '-q', 'origin', 'main');
+    const peer = path.join(root, 'peer');
+    git('clone', '-q', '-b', 'main', bare, peer);
+    const peerGit = (...args: string[]) => git('-C', peer, ...args);
+    peerGit('config', 'user.name', 'Peer');
+    peerGit('config', 'user.email', 'peer@example.test');
+    peerGit('config', 'commit.gpgsign', 'false');
+    await writeFile(path.join(peer, 'peer.txt'), 'peer\n');
+    peerGit('add', 'peer.txt');
+    peerGit('commit', '-qm', 'peer commit');
+    peerGit('push', '-q', 'origin', 'main');
+
+    await writeFile(path.join(root, 'local-commit.txt'), 'local commit\n');
+    git('add', 'local-commit.txt');
+    git('commit', '-qm', 'local diverge');
+    head = git('rev-parse', 'HEAD');
+    await writeFile(path.join(root, 'file.txt'), 'unsaved local work\n');
+
+    const pulled = await operate({
+      kind: 'pull',
+      remote: 'origin',
+      branch: 'main',
+      remoteBranch: 'main',
+      expectedHead: head,
+      strategy: 'ff-only',
+      autoStash: true,
+    });
+    expect(pulled.state).not.toBe('complete');
+    expect(git('rev-parse', 'HEAD')).toBe(head);
+    expect(await readFile(path.join(root, 'file.txt'), 'utf8')).toBe('unsaved local work\n');
+    expect(git('stash', 'list')).toBe('');
+  });
+  it('supports forceWithLease push, maps staleLease and pushRejected, and pushes tags with pushTags', async () => {
+    const bare = path.join(root, 'remote.git');
+    git('init', '-q', '--bare', bare);
+    git('remote', 'add', 'origin', bare);
+    git('push', '-q', 'origin', 'main');
+    const initialRemoteHead = head;
+
+    await writeFile(path.join(root, 'file.txt'), 'amended\n');
+    git('commit', '-qam', 'amended commit', '--amend');
+    const amendedHead = git('rev-parse', 'HEAD');
+
+    const leased = await operate({
+      kind: 'push',
+      remote: 'origin',
+      branch: 'main',
+      remoteBranch: 'main',
+      forceWithLease: initialRemoteHead,
+      expectedHead: amendedHead,
+      confirmed: true,
+    });
+    expect(leased.state, leased.output).toBe('complete');
+    expect(git('ls-remote', '--heads', bare, 'main')).toContain(`${amendedHead}\trefs/heads/main`);
+
+    const peer = path.join(root, 'peer');
+    git('clone', '-q', '-b', 'main', bare, peer);
+    const peerGit = (...args: string[]) => git('-C', peer, ...args);
+    peerGit('config', 'user.name', 'Peer');
+    peerGit('config', 'user.email', 'peer@example.test');
+    peerGit('config', 'commit.gpgsign', 'false');
+    await writeFile(path.join(peer, 'peer.txt'), 'peer ahead\n');
+    peerGit('add', 'peer.txt');
+    peerGit('commit', '-qm', 'peer ahead');
+    const peerHead = peerGit('rev-parse', 'HEAD');
+    peerGit('push', '-q', 'origin', 'main');
+
+    await writeFile(path.join(root, 'file.txt'), 'amended again\n');
+    git('commit', '-qam', 'amended again', '--amend');
+    const localHead2 = git('rev-parse', 'HEAD');
+
+    const rejected = await operate({
+      kind: 'push',
+      remote: 'origin',
+      branch: 'main',
+      remoteBranch: 'main',
+      expectedHead: localHead2,
+      confirmed: true,
+    });
+    expect(rejected).toMatchObject({ state: 'error', reason: 'pushRejected' });
+    expect(git('ls-remote', '--heads', bare, 'main')).toContain(`${peerHead}\trefs/heads/main`);
+
+    const stale = await operate({
+      kind: 'push',
+      remote: 'origin',
+      branch: 'main',
+      remoteBranch: 'main',
+      forceWithLease: amendedHead,
+      expectedHead: localHead2,
+      confirmed: true,
+    });
+    expect(stale).toMatchObject({ state: 'error', reason: 'staleLease' });
+    expect(git('ls-remote', '--heads', bare, 'main')).toContain(`${peerHead}\trefs/heads/main`);
+
+    git('tag', 'v1.0.0');
+    const withTags = await operate({
+      kind: 'push',
+      remote: 'origin',
+      branch: 'main',
+      remoteBranch: 'main',
+      forceWithLease: peerHead,
+      pushTags: true,
+      expectedHead: localHead2,
+      confirmed: true,
+    });
+    expect(withTags.state, withTags.output).toBe('complete');
+    expect(git('ls-remote', '--tags', bare)).toContain('refs/tags/v1.0.0');
+  });
+  it('creates an annotated tag, pushes it with expectedRef guard, and rejects invalid inputs', async () => {
+    const bare = path.join(root, 'remote.git');
+    git('init', '-q', '--bare', bare);
+
+    expect(await operate({ kind: 'fetch', remote: 'origin', allRemotes: true })).toMatchObject({
+      state: 'blocked',
+      reason: 'invalidInput',
+    });
+
+    git('remote', 'add', 'origin', bare);
+    const created = await operate({ kind: 'tag.create', name: 'v2.0.0', target: head, message: 'Release 2.0.0' });
+    expect(created.state, created.output).toBe('complete');
+    expect(git('cat-file', '-t', 'v2.0.0')).toBe('tag');
+    const tagHash = git('rev-parse', 'refs/tags/v2.0.0');
+
+    expect(
+      await operate({ kind: 'tag.push', name: 'v2.0.0', remote: 'origin', expectedRef: '0'.repeat(40) })
+    ).toMatchObject({ state: 'blocked', reason: 'refChanged' });
+    expect(git('ls-remote', '--tags', bare)).toBe('');
+
+    const pushed = await operate({ kind: 'tag.push', name: 'v2.0.0', remote: 'origin', expectedRef: tagHash });
+    expect(pushed.state, pushed.output).toBe('complete');
+    expect(git('ls-remote', '--tags', bare)).toContain(`${tagHash}\trefs/tags/v2.0.0`);
+
+    expect(
+      await operate({
+        kind: 'push',
+        remote: 'origin',
+        branch: 'main',
+        remoteBranch: 'main',
+        forceWithLease: 'abc',
+        expectedHead: head,
+        confirmed: true,
+      })
+    ).toMatchObject({ state: 'blocked', reason: 'invalidInput' });
+    expect(
+      await operate({
+        kind: 'fetch',
+        remote: 'origin',
+        unexpectedField: true,
+      } as unknown as GitOperationRequest)
+    ).toMatchObject({ state: 'blocked', reason: 'invalidInput' });
+  });
   it('serializes checked preparation against operations in a linked worktree sharing refs', async () => {
     const linked = path.join(root, 'linked');
     git('worktree', 'add', '-q', '-b', 'linked', linked);

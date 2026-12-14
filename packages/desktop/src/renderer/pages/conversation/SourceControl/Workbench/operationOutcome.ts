@@ -18,10 +18,13 @@ const EXPLAINED = new Set([
   'gitTooOld',
   'historyInterrupted',
   'cancelled',
+  'autoStashKept',
+  'staleLease',
+  'pushRejected',
 ]);
 
 /** Git's own text replaces nothing it alone can say, except this lock message, which names the file to look at. */
-const KEEPS_OUTPUT = new Set(['gitLocked']);
+const KEEPS_OUTPUT = new Set(['gitLocked', 'autoStashKept', 'staleLease', 'pushRejected']);
 
 /** The user's-language summary of an outcome when there is one, and whatever raw output still adds to it. */
 export function explainOutcome(outcome: GitOperationOutcome, t: TFunction): { summary?: string; details: string } {

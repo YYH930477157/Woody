@@ -44,7 +44,7 @@ export type RepoToolbarProps = {
   sidebarCollapsed: boolean;
   revision: number;
   onToggleSidebar: () => void;
-  onFetch: (remote: string) => void;
+  onOpenFetch: () => void;
   onOpenPull: () => void;
   onOpenPush: () => void;
   onCancelOperation: () => void;
@@ -80,7 +80,7 @@ export const RepoToolbar: React.FC<RepoToolbarProps> = ({
   sidebarCollapsed,
   revision,
   onToggleSidebar,
-  onFetch,
+  onOpenFetch,
   onOpenPull,
   onOpenPush,
   onCancelOperation,
@@ -96,8 +96,7 @@ export const RepoToolbar: React.FC<RepoToolbarProps> = ({
   onClearOutcome,
 }) => {
   const { t } = useTranslation();
-  const defaultRemote = defaultRemoteName(remotes);
-  const hasRemote = Boolean(defaultRemote);
+  const hasRemote = Boolean(defaultRemoteName(remotes));
   const canPullPush = hasRemote && Boolean(workingTree?.branch) && Boolean(workingTree?.head);
   const activeOp = workingTree?.operation;
   const conflictCount = workingTree?.conflicted.length ?? 0;
@@ -160,7 +159,7 @@ export const RepoToolbar: React.FC<RepoToolbarProps> = ({
               disabled={busy || !hasRemote}
               icon={<Download size='13' />}
               data-testid='sourcegit-btn-fetch'
-              onClick={() => defaultRemote && onFetch(defaultRemote)}
+              onClick={onOpenFetch}
             >
               {t('sourceGit.toolbar.fetch')}
             </Button>

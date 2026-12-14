@@ -1317,7 +1317,10 @@
         "rewriteUnsupported": "These commits cannot be rewritten. Root commits, merge commits and squashing non-adjacent commits are not supported.",
         "gitTooOld": "Editing history needs Git 2.40 or newer. Configure a newer Git.",
         "cancelled": "Cancelled. Part of the work may already be done, so refresh before trying again.",
-        "historyInterrupted": "A history rewrite was interrupted, so Git operations are paused for this repository. Restore it to continue."
+        "historyInterrupted": "A history rewrite was interrupted, so Git operations are paused for this repository. Restore it to continue.",
+        "autoStashKept": "Local changes were saved as a stash. After resolving conflicts, restore them from Stashes & History.",
+        "staleLease": "The remote branch was updated after your last fetch, so overwriting it was refused. Fetch first and review the incoming commits.",
+        "pushRejected": "The remote branch has commits you do not have locally, so the push was rejected. Pull first, then push."
       },
       "recoverWarning": "This returns the repository to where it was before the rewrite. Edits you made to those files since then will be lost.",
       "progress": {

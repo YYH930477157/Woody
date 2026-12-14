@@ -57,7 +57,7 @@ export const SourceGitWorkbench: React.FC<SourceGitWorkbenchProps> = ({
   const [searchVisible, setSearchVisible] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [dialog, setDialog] = useState<SourceGitDialogState>(null);
-  const [syncMode, setSyncMode] = useState<'pull' | 'push' | null>(null);
+  const [syncMode, setSyncMode] = useState<'fetch' | 'pull' | 'push' | null>(null);
   const [gitRuntime, setGitRuntime] = useState<GitRuntimeStatus>();
 
   // Fetch project entries if repoPaths weren't supplied by caller (e.g., WorkbenchPage mount).
@@ -158,6 +158,7 @@ export const SourceGitWorkbench: React.FC<SourceGitWorkbenchProps> = ({
   const wt = repo.workingTree;
   const changesCount = (wt?.unstaged.length ?? 0) + (wt?.staged.length ?? 0);
   const conflictCount = wt?.conflicted.length ?? 0;
+  const hasLocalChanges = Boolean(wt && (wt.staged.length > 0 || wt.unstaged.some((f) => !f.untracked)));
 
   const openFileInspector = useCallback(
     (filePath: string, mode: FileInspectorMode) => {
@@ -398,7 +399,7 @@ export const SourceGitWorkbench: React.FC<SourceGitWorkbenchProps> = ({
         sidebarCollapsed={sidebarCollapsed}
         revision={repo.revision}
         onToggleSidebar={() => setSidebarCollapsed((v) => !v)}
-        onFetch={(remote) => void repo.runOperation({ kind: 'fetch', remote }, { cancellable: true })}
+        onOpenFetch={() => setSyncMode('fetch')}
         onOpenPull={() => setSyncMode('pull')}
         onOpenPush={() => setSyncMode('push')}
         onCancelOperation={() => void repo.cancelActiveOperation()}
@@ -432,6 +433,7 @@ export const SourceGitWorkbench: React.FC<SourceGitWorkbenchProps> = ({
             changesCount={changesCount}
             conflictCount={conflictCount}
             stashCount={repo.stashes.length}
+            hasRemote={repo.remotes.length > 0}
             busy={repo.busy}
             onCheckoutBranch={handleCheckoutBranch}
             onMergeBranch={handleMergeBranch}
@@ -439,6 +441,7 @@ export const SourceGitWorkbench: React.FC<SourceGitWorkbenchProps> = ({
             onRenameBranch={(ref) => setDialog({ kind: 'renameBranch', ref })}
             onDeleteBranch={handleDeleteBranch}
             onCreateBranchFrom={(startPoint) => setDialog({ kind: 'createBranch', startPoint })}
+            onPushTag={(ref) => setDialog({ kind: 'pushTag', ref })}
             onDeleteTag={handleDeleteTag}
           />
         )}
@@ -579,18 +582,39 @@ export const SourceGitWorkbench: React.FC<SourceGitWorkbenchProps> = ({
         mode={syncMode}
         busy={repo.busy}
         workingTree={wt}
+        hasLocalChanges={hasLocalChanges}
         remotes={repo.remotes}
         refs={repo.refs}
         onClose={() => setSyncMode(null)}
-        onPull={async (remote, remoteBranch, strategy: GitPullStrategy) => {
+        onFetch={async (remote, options) => {
+          await repo.runOperation(
+            {
+              kind: 'fetch',
+              remote,
+              ...(options.allRemotes ? { allRemotes: true } : {}),
+              ...(options.noTags ? { noTags: true } : {}),
+              ...(options.prune ? { prune: true } : {}),
+            },
+            { cancellable: true }
+          );
+        }}
+        onPull={async (remote, remoteBranch, strategy: GitPullStrategy, autoStash) => {
           if (!wt?.branch || !wt.head) return;
           const outcome = await repo.runOperation(
-            { kind: 'pull', remote, branch: wt.branch, remoteBranch, expectedHead: wt.head, strategy },
+            {
+              kind: 'pull',
+              remote,
+              branch: wt.branch,
+              remoteBranch,
+              expectedHead: wt.head,
+              strategy,
+              ...(autoStash ? { autoStash: true } : {}),
+            },
             { cancellable: true }
           );
           if (outcome.state === 'conflict') setActiveView('changes');
         }}
-        onPush={async (remote, remoteBranch, setUpstream) => {
+        onPush={async (remote, remoteBranch, options) => {
           if (!wt?.branch || !wt.head) return;
           await repo.runOperation(
             {
@@ -598,7 +622,10 @@ export const SourceGitWorkbench: React.FC<SourceGitWorkbenchProps> = ({
               remote,
               branch: wt.branch,
               remoteBranch,
-              setUpstream,
+              ...(options.setUpstream ? { setUpstream: true } : {}),
+              ...(options.pushTags ? { pushTags: true } : {}),
+              ...(options.noVerify ? { noVerify: true } : {}),
+              ...(options.forceWithLease ? { forceWithLease: options.forceWithLease } : {}),
               expectedHead: wt.head,
               confirmed: true,
             },
@@ -610,6 +637,7 @@ export const SourceGitWorkbench: React.FC<SourceGitWorkbenchProps> = ({
       <ActionDialogs
         dialog={dialog}
         busy={repo.busy}
+        remotes={repo.remotes}
         onClose={() => setDialog(null)}
         onCreateBranch={async (name, startPoint, checkoutAfter) => {
           if (!wt?.head) return;
@@ -629,8 +657,30 @@ export const SourceGitWorkbench: React.FC<SourceGitWorkbenchProps> = ({
             confirmed: true,
           });
         }}
-        onCreateTag={async (name, target) => {
-          await repo.runOperation({ kind: 'tag.create', name, target });
+        onCreateTag={async (name, target, options) => {
+          const res = await repo.runOperation({
+            kind: 'tag.create',
+            name,
+            target,
+            ...(options.message ? { message: options.message } : {}),
+          });
+          if (res.state === 'complete' && options.pushTo) {
+            const freshRefs = await gitWorkbench.refs.invoke({ scope });
+            const created = freshRefs.find((r) => r.type === 'tag' && r.name === name);
+            const expectedRef = created?.objectHash ?? created?.hash;
+            if (expectedRef) {
+              await repo.runOperation(
+                { kind: 'tag.push', name, remote: options.pushTo, expectedRef },
+                { cancellable: true }
+              );
+            }
+          }
+        }}
+        onPushTag={async (ref, remote) => {
+          await repo.runOperation(
+            { kind: 'tag.push', name: ref.name, remote, expectedRef: ref.objectHash ?? ref.hash },
+            { cancellable: true }
+          );
         }}
         onSaveStash={async (message, includeUntracked) => {
           if (!wt?.head) return;

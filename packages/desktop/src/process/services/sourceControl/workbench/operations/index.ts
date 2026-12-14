@@ -14,6 +14,7 @@ import { parseFiles } from '../parsers';
 import { operationIdSchema, operationSchema, remoteUrlSchema } from './validation';
 import { recoverInterruptedHistory } from './historyWorkspace';
 import { createHistoryRewrite } from './rewrite';
+import { withAutoStash } from './autoStash';
 import {
   OperationBlocked,
   conflictedFiles,
@@ -101,7 +102,7 @@ export function createGitOperationService(
           reason: 'gitTooOld',
           output: 'History editing requires Git 2.40 or newer; configure a supported Git executable.',
         };
-      const cancellable = operationId !== undefined && ['fetch', 'pull', 'push'].includes(req.kind);
+      const cancellable = operationId !== undefined && ['fetch', 'pull', 'push', 'tag.push'].includes(req.kind);
       if (operationId && active.has(operationId)) return { state: 'blocked', output: 'Operation ID is already active' };
       const controller = new AbortController();
       const checkCancelled = () => {
@@ -132,6 +133,7 @@ export function createGitOperationService(
               args
             );
           };
+          const runPlain = (args: string[]) => runConflictAware(root, forUserOperation(git), args);
           if (req.kind === 'history.recover') {
             await recoverInterruptedHistory(root, git);
             return complete({});
@@ -336,14 +338,45 @@ export function createGitOperationService(
               return execute(['branch', req.force ? '-D' : '-d', req.name]);
             case 'tag.create':
               await validateName(root, req.name, true);
-              return execute(['tag', '--no-sign', req.name, await resolve(root, req.target)]);
+              return execute([
+                'tag',
+                '--no-sign',
+                ...(req.message ? ['-a', '-m', req.message] : []),
+                req.name,
+                await resolve(root, req.target),
+              ]);
+            case 'tag.push':
+              await validateName(root, req.name, true);
+              await verifyRemote(root, req.remote, true);
+              await matches(root, `refs/tags/${req.name}`, req.expectedRef, false);
+              return execute([
+                '-c',
+                `remote.${req.remote}.mirror=false`,
+                'push',
+                '--progress',
+                '--no-force',
+                '--no-follow-tags',
+                '--recurse-submodules=no',
+                req.remote,
+                `refs/tags/${req.name}:refs/tags/${req.name}`,
+              ]);
             case 'tag.delete':
               await validateName(root, req.name, true);
               await matches(root, `refs/tags/${req.name}`, req.expectedRef, false);
               return execute(['update-ref', '-d', `refs/tags/${req.name}`, req.expectedRef]);
-            case 'fetch':
+            case 'fetch': {
+              const flags = [...(req.noTags ? ['--no-tags'] : []), ...(req.prune ? ['--prune'] : [])];
+              if (req.allRemotes) {
+                const names = (await git(root, ['remote'])).stdout.trim().split(/\r?\n/).filter(Boolean);
+                if (names.length === 0) throw new OperationBlocked('No remote configured', 'invalidInput');
+                for (const name of names) {
+                  await verifyRemote(root, name);
+                }
+                return execute(['fetch', '--progress', '--no-recurse-submodules', '--all', ...flags]);
+              }
               await verifyRemote(root, req.remote);
-              return execute(['fetch', '--progress', '--no-recurse-submodules', '--', req.remote]);
+              return execute(['fetch', '--progress', '--no-recurse-submodules', ...flags, '--', req.remote]);
+            }
             case 'pull': {
               const checkBranch = async () => {
                 if (
@@ -369,36 +402,53 @@ export function createGitOperationService(
               await matches(root, 'HEAD', req.expectedHead);
               const fetchedCommit = await resolve(root, 'FETCH_HEAD');
               const strategy = req.strategy ?? 'ff-only';
-              if (strategy === 'rebase') {
-                return execute([
-                  'rebase',
-                  '--no-autostash',
-                  ...(options.capabilities?.updateRefs !== false ? ['--no-update-refs'] : []),
-                  fetchedCommit,
-                ]);
-              }
-              if (strategy === 'merge') {
-                return execute(['merge', '--no-edit', ...noAutostash, fetchedCommit]);
-              }
-              return execute(['merge', '--ff-only', '--no-edit', ...noAutostash, fetchedCommit]);
+              const merge = () => {
+                if (strategy === 'rebase') {
+                  return execute([
+                    'rebase',
+                    '--no-autostash',
+                    ...(options.capabilities?.updateRefs !== false ? ['--no-update-refs'] : []),
+                    fetchedCommit,
+                  ]);
+                }
+                if (strategy === 'merge') {
+                  return execute(['merge', '--no-edit', ...noAutostash, fetchedCommit]);
+                }
+                return execute(['merge', '--ff-only', '--no-edit', ...noAutostash, fetchedCommit]);
+              };
+              return req.autoStash
+                ? withAutoStash(root, git, runPlain, merge, 'Woody: auto-stash before pull')
+                : merge();
             }
-            case 'push':
+            case 'push': {
               await validateName(root, req.branch);
               await validateName(root, req.remoteBranch);
               await verifyRemote(root, req.remote, true);
               await matches(root, `refs/heads/${req.branch}`, req.expectedHead);
-              return execute([
+              const outcome = await execute([
                 '-c',
                 `remote.${req.remote}.mirror=false`,
                 'push',
                 '--progress',
-                '--no-force',
+                ...(req.forceWithLease
+                  ? [`--force-with-lease=refs/heads/${req.remoteBranch}:${req.forceWithLease}`]
+                  : ['--no-force']),
                 '--no-follow-tags',
                 '--recurse-submodules=no',
                 ...(req.setUpstream ? ['--set-upstream'] : []),
+                ...(req.noVerify ? ['--no-verify'] : []),
+                ...(req.pushTags ? ['--tags'] : []),
                 req.remote,
                 `refs/heads/${req.branch}:refs/heads/${req.remoteBranch}`,
               ]);
+              if (outcome.state === 'error') {
+                if (/\(stale info\)/.test(outcome.output)) return { ...outcome, reason: 'staleLease' };
+                if (/\[rejected\][^\n]*\((?:non-fast-forward|fetch first)\)/.test(outcome.output)) {
+                  return { ...outcome, reason: 'pushRejected' };
+                }
+              }
+              return outcome;
+            }
             case 'remote.add':
               return execute(['remote', 'add', req.name, req.url]);
             case 'remote.setUrl':
