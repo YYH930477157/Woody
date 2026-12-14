@@ -369,7 +369,17 @@ describe('Plane service', () => {
     const start = ['/users/me/', '/workspaces/meter-team/members/', '/workspaces/meter-team/projects/'];
     const bc1 = () => store.data.todos.find((todo) => todo.plane_ref?.identifier === 'BC-1');
 
-    expect(await sync()).toEqual([...start, '/states/', '/labels/', ...lists, '/issues/i1/', '/issues/i2/']);
+    // This Plane has no work item history: each sync asks once (and tries /work-items/), then stops.
+    const noHistory = (id: string) => [`/issues/${id}/activities/`, `/work-items/${id}/activities/`];
+    expect(await sync()).toEqual([
+      ...start,
+      '/states/',
+      '/labels/',
+      ...lists,
+      ...noHistory('i1'),
+      '/issues/i1/',
+      '/issues/i2/',
+    ]);
     const listed = intranet.calls.filter((call) => call.path.endsWith('/issues/'));
     expect(listed.every((call) => call.query.includes('fields=') && !call.query.includes('description'))).toBe(true);
     const listedBytes = listed.reduce((sum, call) => sum + (call.bytes ?? 0), 0);
@@ -377,7 +387,7 @@ describe('Plane service', () => {
     expect(bc1()?.notes).toBe('补齐字段说明');
 
     // Nothing changed: no description, state or label is read again.
-    expect(await sync()).toEqual([...start, ...lists]);
+    expect(await sync()).toEqual([...start, ...lists, ...noHistory('i1')]);
     expect(bc1()?.notes).toBe('补齐字段说明');
 
     // One of the user's work items changes and moves to a state the sync has not seen yet.
@@ -387,8 +397,93 @@ describe('Plane service', () => {
       updated_at: '2026-12-05T09:00:00Z',
       description_html: '<p>改过的说明</p>',
     });
-    expect(await sync()).toEqual([...start, ...lists, '/states/', '/labels/', '/issues/i1/']);
+    expect(await sync()).toEqual([...start, ...lists, '/states/', '/labels/', ...noHistory('i1'), '/issues/i1/']);
     expect(bc1()).toMatchObject({ notes: '改过的说明', plane_ref: { state_name: '待评审' } });
+  });
+
+  it('drops the todo of a work item handed to someone else, though Plane 0.24 still lists the user', async () => {
+    const workspace = sampleWorkspace({ token: 'intranet-token' });
+    const added = (user: string, at: string) => ({ field: 'assignees', new_identifier: user, created_at: at });
+    const removed = (user: string, at: string) => ({
+      field: 'assignees',
+      old_identifier: user,
+      new_identifier: null,
+      created_at: at,
+    });
+    workspace.activities = {
+      i1: [{ field: 'state', created_at: '2026-12-01T09:00:00Z' }, added('u-me', '2026-12-01T09:00:00Z')],
+      i2: [{ field: 'name', created_at: '2026-12-01T09:00:00Z' }],
+    };
+    intranet = fakePlane(workspace);
+    const service = createService();
+    await addBoth(service);
+    const sync = async () => {
+      intranet.calls.length = 0;
+      expect((await service.sync()).results).toEqual([expect.objectContaining({ ok: true })]);
+      return intranet.calls.filter((call) => call.path.endsWith('/activities/')).map((call) => call.path);
+    };
+    const bc = () =>
+      store.data.todos
+        .filter((todo) => todo.plane_ref)
+        .map((todo) => todo.plane_ref?.identifier)
+        .toSorted();
+    const history = (id: string) => `/workspaces/meter-team/projects/p1/issues/${id}/activities/`;
+
+    expect(await sync()).toEqual([history('i1'), history('i2')]);
+    expect(bc()).toEqual(['BC-1', 'BC-2']);
+    // Each history is read once per change of its work item.
+    expect(await sync()).toEqual([]);
+
+    // Handed to a tester in Plane: the API keeps listing the user as an assignee (Plane 0.24).
+    const i1 = workspace.issues.p1[0];
+    Object.assign(i1, { assignees: ['u-me', 'u-tester'], updated_at: '2026-12-06T09:00:00Z' });
+    workspace.activities.i1.push(removed('u-me', '2026-12-06T09:00:00Z'), added('u-tester', '2026-12-06T09:00:00Z'));
+    expect(await sync()).toEqual([history('i1')]);
+    expect(bc()).toEqual(['BC-2']);
+    // Remembered across restarts, kept out of the settings page.
+    const stored = JSON.parse(fs.readFileSync(configFile, 'utf8')) as {
+      connections: { unassigned?: Record<string, string> }[];
+    };
+    expect(stored.connections[0].unassigned).toEqual({ i1: '2026-12-06T09:00:00Z' });
+    expect(JSON.stringify(service.view())).not.toContain('unassigned');
+    intranet.calls.length = 0;
+    expect(await createService().sync()).toMatchObject({ results: [expect.objectContaining({ ok: true })] });
+    expect(intranet.calls.filter((call) => call.path.endsWith('/activities/'))).toEqual([]);
+    expect(bc()).toEqual(['BC-2']);
+
+    // The tester closes it: it does not come back as one of the user's done todos.
+    Object.assign(i1, { state: 's-done', completed_at: '2026-12-06T10:00:00Z', updated_at: '2026-12-06T10:00:00Z' });
+    expect(await sync()).toEqual([history('i1')]);
+    expect(bc()).toEqual(['BC-2']);
+
+    // Reopened and handed back to the user: the todo returns.
+    Object.assign(i1, { state: 's-doing', completed_at: null, updated_at: '2026-12-06T11:00:00Z' });
+    workspace.activities.i1.push(added('u-me', '2026-12-06T11:00:00Z'));
+    expect(await sync()).toEqual([history('i1')]);
+    expect(bc()).toEqual(['BC-1', 'BC-2']);
+  });
+
+  it('reads the history of todos synced before the check existed, even when unchanged', async () => {
+    const workspace = sampleWorkspace({ token: 'intranet-token' });
+    intranet = fakePlane(workspace);
+    const service = createService();
+    await addBoth(service);
+    // A Plane without the history: the assignee list decides, as before.
+    await service.sync();
+    expect(store.data.todos.filter((todo) => todo.plane_ref)).toHaveLength(2);
+    expect(store.data.todos.some((todo) => todo.plane_ref?.assignee_checked_at !== undefined)).toBe(false);
+
+    // The user had already handed BC-2 over before this version; nothing about the item changes now.
+    workspace.activities = {
+      i2: [
+        { field: 'assignees', new_identifier: 'u-me', created_at: '2026-12-01T09:00:00Z' },
+        { field: 'assignees', old_identifier: 'U-ME', new_identifier: '', created_at: '2026-12-02T09:00:00Z' },
+      ],
+    };
+    await service.sync();
+    expect(store.data.todos.filter((todo) => todo.plane_ref).map((todo) => todo.plane_ref?.identifier)).toEqual([
+      'BC-1',
+    ]);
   });
 
   it('leaves the todo as it was when Plane refuses the change', async () => {

@@ -7,6 +7,7 @@
 import type { PlaneErrorCode, PlaneUser } from '@/common/types/todo/planeTypes';
 import {
   toPlaneUser,
+  type PlaneActivity,
   type PlaneAttachment,
   type PlaneComment,
   type PlaneIssue,
@@ -312,6 +313,13 @@ export class PlaneClient {
   comments(projectId: string, issueId: string): Promise<PlaneComment[]> {
     return this.withIssuePath((segment) =>
       this.list<PlaneComment>(`${this.workspace}/projects/${projectId}/${segment}/${issueId}/comments/`)
+    );
+  }
+
+  /** A work item's history, oldest first (Plane leaves comments out of it). */
+  activities(projectId: string, issueId: string): Promise<PlaneActivity[]> {
+    return this.withIssuePath((segment) =>
+      this.list<PlaneActivity>(`${this.workspace}/projects/${projectId}/${segment}/${issueId}/activities/`)
     );
   }
 

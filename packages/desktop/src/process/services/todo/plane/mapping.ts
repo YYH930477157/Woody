@@ -102,6 +102,14 @@ export type PlaneComment = {
 
 export type PlaneLink = { id: string; title?: string | null; url?: string | null };
 
+/** One entry of a work item's history. An assignee change names the user in old_identifier or new_identifier. */
+export type PlaneActivity = {
+  field?: string | null;
+  old_identifier?: string | null;
+  new_identifier?: string | null;
+  created_at?: string | null;
+};
+
 export type PlaneAttachment = {
   id: string;
   attributes?: { name?: string; size?: number; type?: string } | null;
@@ -360,6 +368,25 @@ export function isUserItem(issue: PlaneIssue, states: PlaneState[], meId: string
   if (!isDoneGroup(state?.group ?? 'unstarted')) return true;
   const finishedAt = Date.parse(issue.completed_at ?? issue.updated_at ?? '') || now;
   return now - finishedAt <= RECENT_DONE_MS;
+}
+
+/**
+ * Whether a work item's history ends with the user taken off its assignees. Plane 0.24 keeps a
+ * removed assignee in the API's assignee list, so the list alone cannot tell a handed-over item.
+ * Entries at the same time count in list order, the order Plane sends them in.
+ */
+export function unassignedInHistory(activities: PlaneActivity[], userId: string): boolean {
+  const user = userId.toLowerCase();
+  let latest: { at: number; removed: boolean } | undefined;
+  for (const activity of activities) {
+    if (activity.field !== 'assignees') continue;
+    const added = activity.new_identifier?.toLowerCase() === user;
+    const removed = !added && activity.old_identifier?.toLowerCase() === user;
+    if (!added && !removed) continue;
+    const at = Date.parse(activity.created_at ?? '') || 0;
+    if (!latest || at >= latest.at) latest = { at, removed };
+  }
+  return latest?.removed ?? false;
 }
 
 /** Todo fields for one work item, or null when it is not the user's or is long done. */

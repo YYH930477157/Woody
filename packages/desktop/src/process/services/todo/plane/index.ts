@@ -48,6 +48,7 @@ import {
   pickReopenState,
   snapshotTodos,
   targetDateFromDue,
+  unassignedInHistory,
   type PlaneLabel,
   type PlaneIssue,
   type PlaneMember,
@@ -270,6 +271,43 @@ export function createPlaneService(deps: PlaneServiceDeps) {
             todo.plane_ref?.connection_id === connection.id ? [[todo.plane_ref.issue_id, todo] as const] : []
           )
       );
+      const wasUnassigned = connection.unassigned ?? {};
+      const unassigned: Record<string, string> = {};
+      // Work items whose history showed the user still assigned: issue id → the updated_at it holds for.
+      const checked = new Map<string, string>();
+      // This Plane did not serve a work item history this time: the sync stops asking and trusts
+      // the assignee list, remembering nothing, so the next sync asks once more.
+      let noHistory = false;
+      /**
+       * Whether a work item the API lists the user on is still theirs by its history, read once per
+       * change of the work item.
+       */
+      const stillAssigned = async (projectId: string, issue: PlaneIssue): Promise<boolean> => {
+        const version = issue.updated_at ?? '';
+        if (wasUnassigned[issue.id] === version) {
+          unassigned[issue.id] = version;
+          return false;
+        }
+        if (stored.get(issue.id)?.plane_ref?.assignee_checked_at === version) {
+          checked.set(issue.id, version);
+          return true;
+        }
+        if (noHistory) return true;
+        const activities = await client.activities(projectId, issue.id).catch((error: unknown): undefined => {
+          if (!(error instanceof PlaneApiError) || !['NOT_FOUND', 'FORBIDDEN', 'HTTP'].includes(error.code)) {
+            throw error;
+          }
+          noHistory = true;
+          return undefined;
+        });
+        if (!activities) return true;
+        if (unassignedInHistory(activities, me.id)) {
+          unassigned[issue.id] = version;
+          return false;
+        }
+        checked.set(issue.id, version);
+        return true;
+      };
       for (const project of projects) {
         const key = `${connection.id}\n${project.id}`;
         if ((refusedUntil.get(key) ?? 0) > now()) {
@@ -281,7 +319,16 @@ export function createPlaneService(deps: PlaneServiceDeps) {
           const issues = await client.issues(project.id, SYNC_FIELDS);
           const assigned = issues.filter((issue) => isUserItem(issue, [], me.id, now()));
           if (!knownTo(meta, assigned)) meta = await projectMeta(client, connection.id, project.id, true);
-          for (const issue of assigned.filter((candidate) => isUserItem(candidate, meta.states, me.id, now()))) {
+          const mine = assigned.filter((candidate) => isUserItem(candidate, meta.states, me.id, now()));
+          // Handed to someone else, though Plane 0.24 still lists the user: those todos leave the list.
+          const handedOver = new Set<string>();
+          for (const issue of mine) {
+            const state = meta.states.find((candidate) => candidate.id === issueStateId(issue));
+            // A done one is checked only when it was handed over before, so it does not come back as done.
+            if (isDoneGroup(state?.group ?? 'unstarted') && wasUnassigned[issue.id] === undefined) continue;
+            if (!(await stillAssigned(project.id, issue))) handedOver.add(issue.id);
+          }
+          for (const issue of mine.filter((candidate) => !handedOver.has(candidate.id))) {
             // The deployment sent descriptions anyway.
             if (issue.description_html !== undefined || issue.description_stripped !== undefined) continue;
             const todo = stored.get(issue.id);
@@ -299,7 +346,12 @@ export function createPlaneService(deps: PlaneServiceDeps) {
             issue.description_html = full?.description_html;
             issue.description_stripped = full ? full.description_stripped : kept;
           }
-          data.push({ project, states: meta.states, labels: meta.labels, issues });
+          data.push({
+            project,
+            states: meta.states,
+            labels: meta.labels,
+            issues: issues.filter((issue) => !handedOver.has(issue.id)),
+          });
         } catch (error) {
           // Refused although the token works (a Plane that does not say who is a member): skip
           // the project and keep its todos as they are.
@@ -320,6 +372,10 @@ export function createPlaneService(deps: PlaneServiceDeps) {
         },
         at
       );
+      for (const fields of incoming) {
+        const version = checked.get(fields.plane_ref.issue_id);
+        if (version !== undefined) fields.plane_ref.assignee_checked_at = version;
+      }
       const merged = await deps.store.withLock((store) => {
         const result = mergePlaneTodos(store.todos, incoming, {
           connectionId: connection.id,
@@ -344,6 +400,7 @@ export function createPlaneService(deps: PlaneServiceDeps) {
         last_sync_error: null,
         last_sync_count: open,
         projects: listed,
+        unassigned,
       });
       try {
         deps.onProjects?.(connection.id, listed);
@@ -596,7 +653,9 @@ export function createPlaneService(deps: PlaneServiceDeps) {
           url: input.url.trim(),
           active: input.active,
           ...(token ? { token: config.encryptToken(token) } : {}),
-          ...(sameAccount ? {} : { user: null, last_sync_at: null, last_sync_error: null, last_sync_count: null }),
+          ...(sameAccount
+            ? {}
+            : { user: null, last_sync_at: null, last_sync_error: null, last_sync_count: null, unassigned: {} }),
         };
         config.put(next);
         forget(next.id);

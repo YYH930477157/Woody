@@ -36,6 +36,11 @@ export type StoredConnection = {
   last_sync_error: PlaneErrorCode | null;
   last_sync_count: number | null;
   projects?: PlaneProjectSummary[];
+  /**
+   * Work items the API still lists the user on although their history shows the user taken off
+   * (Plane 0.24): issue id → the updated_at that history was read at. Main process only.
+   */
+  unassigned?: Record<string, string>;
 };
 
 type StoredConfig = { version: 1; connections: StoredConnection[] };
@@ -117,7 +122,7 @@ export class PlaneConfigStore {
   }
 
   private connectionView(connection: StoredConnection): PlaneConnectionView {
-    const { token: _token, ...rest } = connection;
+    const { token: _token, unassigned: _unassigned, ...rest } = connection;
     return { ...rest, has_token: this.token(connection) !== null };
   }
 

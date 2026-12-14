@@ -5,6 +5,7 @@
  */
 
 import type {
+  PlaneActivity,
   PlaneAttachment,
   PlaneComment,
   PlaneIssue,
@@ -30,6 +31,8 @@ export type FakePlaneData = {
   /** Per work item id. */
   comments?: Record<string, PlaneComment[]>;
   links?: Record<string, PlaneLink[]>;
+  /** Work item history per work item id; without it /activities/ answers 404. */
+  activities?: Record<string, PlaneActivity[]>;
   attachments?: Record<string, PlaneAttachment[]>;
   /** Asset download URLs keyed by asset id; when undefined, /assets/{id}/ answers 404 (older Plane). */
   assets?: Record<string, { url: string }>;
@@ -193,6 +196,8 @@ export function fakePlane(data: FakePlaneData) {
     const attachmentsPath = issueCollection === 'issues' ? 'issue-attachments' : 'attachments';
     if (method === 'GET' && sub === 'comments') return json(200, page(data.comments?.[issue.id] ?? [], url));
     if (method === 'GET' && sub === 'links' && data.links) return json(200, data.links[issue.id] ?? []);
+    if (method === 'GET' && sub === 'activities' && data.activities)
+      return json(200, page(data.activities[issue.id] ?? [], url));
     if (method === 'GET' && sub === attachmentsPath && data.attachments)
       return json(200, data.attachments[issue.id] ?? []);
     if (sub) return json(404, { detail: 'Not found' });

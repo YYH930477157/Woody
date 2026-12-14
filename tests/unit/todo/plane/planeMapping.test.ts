@@ -19,6 +19,7 @@ import {
   richText,
   snapshotTodos,
   targetDateFromDue,
+  unassignedInHistory,
   type PlaneSnapshot,
   type PlaneState,
 } from '@process/services/todo/plane/mapping';
@@ -274,5 +275,42 @@ describe('mergePlaneTodos', () => {
     });
     expect(result.updated).toBe(0);
     expect(result.todos[0]).toBe(current);
+  });
+});
+
+describe('unassignedInHistory', () => {
+  const entry = (field: string, at: string, change: { old?: string; new?: string }) => ({
+    field,
+    old_identifier: change.old ?? null,
+    new_identifier: change.new ?? null,
+    created_at: at,
+  });
+
+  it('goes by the latest assignee change that names the user', () => {
+    expect(unassignedInHistory([], 'u-me')).toBe(false);
+    const handedOver = [
+      entry('assignees', '2026-12-01T09:00:00Z', { new: 'u-me' }),
+      entry('assignees', '2026-12-02T09:00:00Z', { old: 'u-me' }),
+      entry('assignees', '2026-12-02T09:00:00Z', { new: 'u-tester' }),
+      // Another field or another person changes nothing for the user.
+      entry('state', '2026-12-03T09:00:00Z', { old: 'u-me', new: 's-done' }),
+      entry('assignees', '2026-12-03T09:00:00Z', { old: 'u-tester' }),
+    ];
+    expect(unassignedInHistory(handedOver, 'u-me')).toBe(true);
+    expect(unassignedInHistory(handedOver, 'u-tester')).toBe(true);
+    expect(unassignedInHistory(handedOver.slice(0, 1), 'u-me')).toBe(false);
+    // Newest first, as an order_by=-created_at answer would be: the time decides, not the order.
+    expect(unassignedInHistory(handedOver.toReversed(), 'u-me')).toBe(true);
+    const back = [...handedOver, entry('assignees', '2026-12-04T09:00:00Z', { new: 'u-me' })];
+    expect(unassignedInHistory(back.toReversed(), 'u-me')).toBe(false);
+  });
+
+  it('lets the later entry win at the same time, and compares ids without case', () => {
+    const sameTime = [
+      entry('assignees', '2026-12-02T09:00:00Z', { old: 'U-ME' }),
+      entry('assignees', '2026-12-02T09:00:00Z', { new: 'u-me' }),
+    ];
+    expect(unassignedInHistory(sameTime, 'u-me')).toBe(false);
+    expect(unassignedInHistory(sameTime.toReversed(), 'u-me')).toBe(true);
   });
 });

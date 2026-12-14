@@ -34,6 +34,8 @@ export interface TodoPlaneRef {
   priority: PlanePriority;
   /** When the work item last changed in Plane; an unchanged one keeps its notes without reading the description again. */
   updated_at?: string;
+  /** The updated_at at which the work item's history last showed the user still assigned; checked again once it changes. */
+  assignee_checked_at?: string;
 }
 
 export type PlaneUser = { id: string; display_name: string; email?: string };
