@@ -55,6 +55,13 @@ type BranchGroup = {
   branches: GitWorkbenchRef[];
 };
 
+/**
+ * Arco renders a `long` Button as a centered block, and gives app icons (`span.i-icon`) no gap.
+ * Sidebar buttons are left-aligned flex rows instead, matching the branch rows: icon, label,
+ * then any count pushed to the end.
+ */
+const ROW_BUTTON_CLASS = '!flex !items-center !gap-6px !px-8px !text-left';
+
 function groupBranchesByPrefix(branches: GitWorkbenchRef[]): { flat: GitWorkbenchRef[]; groups: BranchGroup[] } {
   const flat: GitWorkbenchRef[] = [];
   const map = new Map<string, GitWorkbenchRef[]>();
@@ -248,7 +255,8 @@ export const RepoSidebar: React.FC<RepoSidebarProps> = ({
           long
           size='small'
           className={classNames(
-            '!justify-start !px-8px !h-34px !text-14px',
+            ROW_BUTTON_CLASS,
+            '!h-34px !text-14px',
             activeView === 'commits' && !activeRefFilter ? '!bg-aou-2 !text-t-primary font-500' : '!text-t-secondary'
           )}
           icon={<GitCommit size='15' />}
@@ -258,7 +266,7 @@ export const RepoSidebar: React.FC<RepoSidebarProps> = ({
             onSelectView('commits');
           }}
         >
-          {t('sourceGit.sidebar.commits')}
+          <span className='flex-1 min-w-0 truncate'>{t('sourceGit.sidebar.commits')}</span>
         </Button>
 
         <Button
@@ -266,14 +274,15 @@ export const RepoSidebar: React.FC<RepoSidebarProps> = ({
           long
           size='small'
           className={classNames(
-            '!justify-start !px-8px !h-34px !text-14px',
+            ROW_BUTTON_CLASS,
+            '!h-34px !text-14px',
             activeView === 'changes' ? '!bg-aou-2 !text-t-primary font-500' : '!text-t-secondary'
           )}
           icon={<FileDiff size='15' />}
           data-testid='sourcegit-nav-changes'
           onClick={() => onSelectView('changes')}
         >
-          <span className='flex-1 text-left truncate'>{t('sourceGit.sidebar.localChanges')}</span>
+          <span className='flex-1 min-w-0 truncate'>{t('sourceGit.sidebar.localChanges')}</span>
           {conflictCount > 0 ? (
             <Badge count={conflictCount} dotStyle={{ background: 'rgb(var(--danger-6))', boxShadow: 'none' }} />
           ) : changesCount > 0 ? (
@@ -286,14 +295,15 @@ export const RepoSidebar: React.FC<RepoSidebarProps> = ({
           long
           size='small'
           className={classNames(
-            '!justify-start !px-8px !h-34px !text-14px',
+            ROW_BUTTON_CLASS,
+            '!h-34px !text-14px',
             activeView === 'stashes' ? '!bg-aou-2 !text-t-primary font-500' : '!text-t-secondary'
           )}
           icon={<Archive size='15' />}
           data-testid='sourcegit-nav-stashes'
           onClick={() => onSelectView('stashes')}
         >
-          <span className='flex-1 text-left truncate'>{t('sourceGit.sidebar.stashesAndHistory')}</span>
+          <span className='flex-1 min-w-0 truncate'>{t('sourceGit.sidebar.stashesAndHistory')}</span>
           {stashCount > 0 && <span className='text-12px text-t-tertiary'>{stashCount}</span>}
         </Button>
       </div>
@@ -304,11 +314,13 @@ export const RepoSidebar: React.FC<RepoSidebarProps> = ({
           type='text'
           long
           size='small'
-          className='!justify-start !px-8px !h-32px !text-13px !font-600 !text-t-secondary'
+          className={classNames(ROW_BUTTON_CLASS, '!h-32px !text-13px !font-600 !text-t-secondary')}
           icon={openSections.local ? <Down size='14' /> : <Right size='14' />}
           onClick={() => toggleSection('local')}
         >
-          {t('sourceGit.sidebar.localBranches')} ({localBranches.length})
+          <span className='min-w-0 truncate'>
+            {t('sourceGit.sidebar.localBranches')} ({localBranches.length})
+          </span>
         </Button>
         {openSections.local && (
           <div className='flex flex-col gap-1px'>
@@ -321,12 +333,12 @@ export const RepoSidebar: React.FC<RepoSidebarProps> = ({
                     type='text'
                     long
                     size='small'
-                    className='!justify-start !px-8px !h-30px !text-13px !text-t-secondary'
+                    className={classNames(ROW_BUTTON_CLASS, '!h-30px !text-13px !text-t-secondary')}
                     icon={expanded ? <FolderOpen size='14' /> : <FolderClose size='14' />}
                     onClick={() => toggleFolder(`local:${group.prefix}`)}
                   >
-                    <span className='truncate'>{group.prefix}</span>
-                    <span className='ms-auto text-11px text-t-tertiary'>{group.branches.length}</span>
+                    <span className='min-w-0 truncate'>{group.prefix}</span>
+                    <span className='ms-auto shrink-0 text-11px text-t-tertiary'>{group.branches.length}</span>
                   </Button>
                   {expanded && (
                     <div className='ps-12px flex flex-col gap-1px'>
@@ -348,11 +360,13 @@ export const RepoSidebar: React.FC<RepoSidebarProps> = ({
           type='text'
           long
           size='small'
-          className='!justify-start !px-8px !h-32px !text-13px !font-600 !text-t-secondary'
+          className={classNames(ROW_BUTTON_CLASS, '!h-32px !text-13px !font-600 !text-t-secondary')}
           icon={openSections.remotes ? <Down size='14' /> : <Right size='14' />}
           onClick={() => toggleSection('remotes')}
         >
-          {t('sourceGit.sidebar.remotes')} ({remoteBranches.length})
+          <span className='min-w-0 truncate'>
+            {t('sourceGit.sidebar.remotes')} ({remoteBranches.length})
+          </span>
         </Button>
         {openSections.remotes && (
           <div className='flex flex-col gap-1px'>
@@ -364,12 +378,12 @@ export const RepoSidebar: React.FC<RepoSidebarProps> = ({
                     type='text'
                     long
                     size='small'
-                    className='!justify-start !px-8px !h-30px !text-13px !text-t-secondary'
+                    className={classNames(ROW_BUTTON_CLASS, '!h-30px !text-13px !text-t-secondary')}
                     icon={<LinkCloud size='14' />}
                     onClick={() => toggleFolder(`remote:${group.prefix}`)}
                   >
-                    <span className='truncate'>{group.prefix}</span>
-                    <span className='ms-auto text-11px text-t-tertiary'>{group.branches.length}</span>
+                    <span className='min-w-0 truncate'>{group.prefix}</span>
+                    <span className='ms-auto shrink-0 text-11px text-t-tertiary'>{group.branches.length}</span>
                   </Button>
                   {expanded && (
                     <div className='ps-12px flex flex-col gap-1px'>
@@ -389,11 +403,13 @@ export const RepoSidebar: React.FC<RepoSidebarProps> = ({
           type='text'
           long
           size='small'
-          className='!justify-start !px-8px !h-32px !text-13px !font-600 !text-t-secondary'
+          className={classNames(ROW_BUTTON_CLASS, '!h-32px !text-13px !font-600 !text-t-secondary')}
           icon={openSections.tags ? <Down size='14' /> : <Right size='14' />}
           onClick={() => toggleSection('tags')}
         >
-          {t('sourceGit.sidebar.tags')} ({tags.length})
+          <span className='min-w-0 truncate'>
+            {t('sourceGit.sidebar.tags')} ({tags.length})
+          </span>
         </Button>
         {openSections.tags && (
           <div className='flex flex-col gap-1px'>
@@ -459,11 +475,13 @@ export const RepoSidebar: React.FC<RepoSidebarProps> = ({
             type='text'
             long
             size='small'
-            className='!justify-start !px-8px !h-32px !text-13px !font-600 !text-t-secondary'
+            className={classNames(ROW_BUTTON_CLASS, '!h-32px !text-13px !font-600 !text-t-secondary')}
             icon={openSections.worktrees ? <Down size='14' /> : <Right size='14' />}
             onClick={() => toggleSection('worktrees')}
           >
-            {t('sourceGit.sidebar.worktrees')} ({worktrees.length})
+            <span className='min-w-0 truncate'>
+              {t('sourceGit.sidebar.worktrees')} ({worktrees.length})
+            </span>
           </Button>
           {openSections.worktrees && (
             <div className='flex flex-col gap-2px px-6px'>
