@@ -51,8 +51,8 @@ function readTab(team_id: string): WorkbenchTab {
 
 /**
  * One project's workbench: its code team (the team page), the todos of its project names, its
- * requirement documents and the documentation expert. `?tab=`, `?todo=` and `?member=` open a tab,
- * a todo or a team member's chat.
+ * requirement documents and the documentation expert. `?tab=`, `?todo=`, `?member=` and
+ * `?requirement=` open a tab, a todo, a team member's chat or a requirement card.
  */
 const WorkbenchPage: React.FC<{ team: TTeam }> = ({ team }) => {
   const { t } = useTranslation();
@@ -61,15 +61,16 @@ const WorkbenchPage: React.FC<{ team: TTeam }> = ({ team }) => {
   const urlTab = params.get('tab');
   const urlTodo = params.get('todo');
   const urlMember = params.get('member');
+  const urlRequirement = params.get('requirement');
   const [tab, setTabState] = useState<WorkbenchTab>(() =>
-    urlMember ? 'team' : isTab(urlTab) ? urlTab : readTab(team.id)
+    urlMember || urlRequirement ? 'team' : isTab(urlTab) ? urlTab : readTab(team.id)
   );
   // The team page, SourceGit changes view, and Architecture workbench mount on first view and stay alive.
   const [teamMounted, setTeamMounted] = useState(tab === 'team');
   const [changesMounted, setChangesMounted] = useState(tab === 'changes');
   const [architectureMounted, setArchitectureMounted] = useState(tab === 'architecture');
   const [teamFocus, setTeamFocus] = useState<TeamFocusRequest | null>(() =>
-    urlMember ? { slot_id: urlMember, nonce: 1 } : null
+    urlMember ? { slot_id: urlMember, nonce: 1 } : urlRequirement ? { requirement: urlRequirement, nonce: 1 } : null
   );
   const [todoFocus, setTodoFocus] = useState<{ id: string | null; nonce: number }>({ id: urlTodo, nonce: 0 });
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -187,6 +188,20 @@ const WorkbenchPage: React.FC<{ team: TTeam }> = ({ team }) => {
     },
     [setTab]
   );
+  const openRequirement = useCallback(
+    (requirement: string) => {
+      setTeamFocus((current) => ({ requirement, nonce: (current?.nonce ?? 0) + 1 }));
+      setTab('team');
+    },
+    [setTab]
+  );
+  const openHandoff = useCallback(
+    (_teamId: string, requirement?: string) => {
+      if (requirement) openRequirement(requirement);
+      else setTab('team');
+    },
+    [openRequirement, setTab]
+  );
   const openTodo = useCallback(
     (id: string) => {
       setTodoFocus((current) => ({ id, nonce: current.nonce + 1 }));
@@ -195,18 +210,19 @@ const WorkbenchPage: React.FC<{ team: TTeam }> = ({ team }) => {
     [setTab]
   );
 
-  // A new link to this workbench (?tab=, ?todo=, ?member=) moves the open page;
+  // A new link to this workbench (?tab=, ?todo=, ?member=, ?requirement=) moves the open page;
   // the link it opened with is already applied above. Keying on locationKey ensures
   // a repeated navigation to the same URL still counts as a new link.
-  const handledLink = useRef(`${locationKey}|${urlTab}|${urlTodo}|${urlMember}`);
+  const handledLink = useRef(`${locationKey}|${urlTab}|${urlTodo}|${urlMember}|${urlRequirement}`);
   useEffect(() => {
-    const link = `${locationKey}|${urlTab}|${urlTodo}|${urlMember}`;
+    const link = `${locationKey}|${urlTab}|${urlTodo}|${urlMember}|${urlRequirement}`;
     if (handledLink.current === link) return;
     handledLink.current = link;
     if (isTab(urlTab)) setTab(urlTab);
     if (urlTodo) setTodoFocus((current) => ({ id: urlTodo, nonce: current.nonce + 1 }));
     if (urlMember) openMember(urlMember);
-  }, [locationKey, urlTab, urlTodo, urlMember, setTab, openMember]);
+    else if (urlRequirement) openRequirement(urlRequirement);
+  }, [locationKey, urlTab, urlTodo, urlMember, urlRequirement, setTab, openMember, openRequirement]);
 
   const tabTitle = (key: WorkbenchTab) => {
     const label = t(`team.workbench.tabs.${key}`);
@@ -333,6 +349,7 @@ const WorkbenchPage: React.FC<{ team: TTeam }> = ({ team }) => {
             onOpenTodo={openTodo}
             onOpenTab={setTab}
             onOpenMember={openMember}
+            onOpenHandoff={openHandoff}
           />
         )}
         {tab === 'todos' && <TodoPage key={todoFocus.nonce} scope={workbench} initialSelectedId={todoFocus.id} />}

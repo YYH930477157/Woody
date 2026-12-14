@@ -5,11 +5,13 @@
  */
 
 import React from 'react';
-import { Button, Popconfirm } from '@arco-design/web-react';
+import { Button, Popconfirm, Tag } from '@arco-design/web-react';
 import { Right, Workbench } from '@renderer/components/icons';
 import { useTranslation } from 'react-i18next';
 import type { ITodoItem } from '@/common/types/todo/todoTypes';
 import { formatFullDate } from '../todoModel';
+import type { HandoffProgress } from './handoffProgress';
+import HandoffProgressTag from './HandoffProgressTag';
 import type { WorkbenchEntry } from './useWorkbenches';
 
 /**
@@ -20,15 +22,20 @@ export default function WorkbenchSection({
   item,
   workbench,
   pending,
+  progress,
   onHandOff,
   onOpen,
+  onOpenProgress,
 }: {
   item: ITodoItem;
   workbench: WorkbenchEntry | null;
   pending: boolean;
+  progress?: HandoffProgress | null;
   onHandOff: () => void;
   /** Opens the workbench; left out inside the workbench itself. */
   onOpen?: () => void;
+  /** Opens the team or requirement card for this handed-off todo. */
+  onOpenProgress?: () => void;
 }) {
   const { t, i18n } = useTranslation();
   if (!workbench) return null;
@@ -71,11 +78,24 @@ export default function WorkbenchSection({
         )}
       </div>
       {handoff && (
-        <div className='text-12px text-t-secondary' data-testid='todo-handoff-status'>
-          {t('todo.workbench.handedOff', {
-            name: handoff.team_name,
-            time: formatFullDate(handoff.at, locale, true),
-          })}
+        <div
+          className='flex flex-wrap items-center gap-6px text-12px text-t-secondary'
+          data-testid='todo-handoff-status'
+        >
+          <span>
+            {t('todo.workbench.handedOff', {
+              name: handoff.team_name,
+              time: formatFullDate(handoff.at, locale, true),
+            })}
+          </span>
+          {item.status !== 'done' &&
+            (progress ? (
+              <HandoffProgressTag progress={progress} onOpen={onOpenProgress} />
+            ) : (
+              <Tag size='small' color='green' className='shrink-0'>
+                {t('todo.workbench.handedOffShort')}
+              </Tag>
+            ))}
         </div>
       )}
       {item.status !== 'done' && (

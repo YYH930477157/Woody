@@ -403,6 +403,31 @@ describe('TeamOverview', () => {
     localStorage.clear();
   });
 
+  it('opens the requirement a todo link names, and again only on a new request', async () => {
+    const view = (focusRequirement: { key: string; nonce: number }) => (
+      <TeamOverview
+        team={team}
+        slotWorkBySlot={{}}
+        reworkLimit={2}
+        focusRequirement={focusRequirement}
+        onOpenMember={vi.fn()}
+      />
+    );
+    const { rerender } = render(view({ key: 'r2', nonce: 1 }));
+    await waitFor(() => expect(screen.getAllByTestId('overview-card')).toHaveLength(2));
+    expect(screen.getByTestId('overview-detail').getAttribute('data-requirement')).toBe('R2');
+
+    // The user picks another card; the same request does not take it back.
+    const r1 = screen.getAllByTestId('overview-card').find((card) => card.getAttribute('data-requirement') === 'R1')!;
+    await userEvent.click(r1);
+    rerender(view({ key: 'R2', nonce: 1 }));
+    expect(screen.getByTestId('overview-detail').getAttribute('data-requirement')).toBe('R1');
+
+    // A new request (new nonce) selects the card again.
+    rerender(view({ key: 'R2', nonce: 2 }));
+    await waitFor(() => expect(screen.getByTestId('overview-detail').getAttribute('data-requirement')).toBe('R2'));
+  });
+
   it('clears an unsent revision draft when switching to another requirement', async () => {
     renderOverview();
     await waitFor(() => expect(screen.getAllByTestId('overview-card')).toHaveLength(2));

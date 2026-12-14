@@ -12,6 +12,9 @@ import { useTranslation } from 'react-i18next';
 import type { ITodoItem } from '@/common/types/todo/todoTypes';
 import { PlaneBadge } from '../plane/PlaneDetail';
 import { dueInfo, formatDue, projectOf, requesterOf, subtaskProgress, summaryOf } from '../todoModel';
+import type { HandoffProgress } from '../workbench/handoffProgress';
+import HandoffProgressTag from '../workbench/HandoffProgressTag';
+import { useHandoffProgressContext } from '../workbench/useHandoffProgress';
 import styles from './TodoRow.module.css';
 
 const DUE_TONE = {
@@ -26,6 +29,8 @@ const DUE_TONE = {
 export default function TodoRow({
   item,
   selected,
+  handoffProgress,
+  onOpenHandoff,
   onSelect,
   onToggle,
   onUnblock,
@@ -34,6 +39,8 @@ export default function TodoRow({
 }: {
   item: ITodoItem;
   selected: boolean;
+  handoffProgress?: HandoffProgress | null;
+  onOpenHandoff?: () => void;
   onSelect: () => void;
   onToggle: (done: boolean) => void;
   onUnblock: () => void;
@@ -41,6 +48,9 @@ export default function TodoRow({
   onRemove: () => void;
 }) {
   const { t, i18n } = useTranslation();
+  const handoffCtx = useHandoffProgressContext();
+  const resolvedHandoffProgress = handoffProgress !== undefined ? handoffProgress : handoffCtx?.progress.get(item.id);
+  const resolvedOpenHandoff = onOpenHandoff ?? (handoffCtx ? () => handoffCtx.onOpen(item) : undefined);
   const locale = i18n?.language || 'en-US';
   const done = item.status === 'done';
   const waiting = item.status === 'waiting';
@@ -66,16 +76,26 @@ export default function TodoRow({
         <span className='truncate'>{item.blocked_reason || t('todo.drawer.waiting.default')}</span>
       </span>
     ),
-    item.handoff && !done && (
-      <span
-        key='handoff'
-        className='shrink-0 inline-flex items-center gap-4px max-w-140px min-w-0 text-success'
-        data-testid='todo-row-handoff'
-      >
-        <Peoples theme='outline' fill='currentColor' size='12' className='shrink-0' />
-        <span className='truncate'>{t('todo.workbench.handedOffShort')}</span>
-      </span>
-    ),
+    item.handoff &&
+      !done &&
+      (resolvedHandoffProgress ? (
+        <HandoffProgressTag
+          key='handoff'
+          progress={resolvedHandoffProgress}
+          onOpen={resolvedOpenHandoff}
+          testId='todo-row-handoff'
+          className='max-w-220px'
+        />
+      ) : (
+        <span
+          key='handoff'
+          className='shrink-0 inline-flex items-center gap-4px max-w-140px min-w-0 text-success'
+          data-testid='todo-row-handoff'
+        >
+          <Peoples theme='outline' fill='currentColor' size='12' className='shrink-0' />
+          <span className='truncate'>{t('todo.workbench.handedOffShort')}</span>
+        </span>
+      )),
     project && (
       <span key='project' className='shrink-0 inline-flex items-center gap-4px max-w-160px min-w-0 text-t-secondary'>
         <FolderClose theme='outline' fill='currentColor' size='12' className='shrink-0' />

@@ -108,6 +108,7 @@ describe('handing a todo to the code team', () => {
     expect(text).toContain('需求文档：\\\\fileserver\\北辰A1\\需求文档');
     expect(text).toContain('plane_item');
     expect(text).toContain('workbench_info');
+    expect(text).toContain('todo_link_requirement');
     expect(text).not.toMatch(/\{\{|todo\.workbench/);
   });
 
@@ -120,6 +121,7 @@ describe('handing a todo to the code team', () => {
     expect(text).not.toContain('Requirement documents');
     expect(text).not.toContain('Due:');
     expect(text).not.toContain('plane_item');
+    expect(text).toContain('todo_link_requirement');
   });
 
   it('sends the message to the lead, then marks the todo', async () => {

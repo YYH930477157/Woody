@@ -734,6 +734,26 @@ async function toolTodoUpdate(params) {
   });
 }
 
+const REQUIREMENT_KEY_PATTERN = /^R\d{1,4}$/;
+
+async function toolTodoLinkRequirement(params) {
+  const id = params && typeof params.id === 'string' ? params.id.trim() : '';
+  if (!id) throw new Error('id is required');
+  const requirement = params && typeof params.requirement === 'string' ? params.requirement.trim().toUpperCase() : '';
+  if (!REQUIREMENT_KEY_PATTERN.test(requirement)) {
+    throw new Error('requirement must match R1, R2, … (e.g. R3)');
+  }
+  return withLock((store) => {
+    const item = store.todos.find((todo) => todo.id === id);
+    if (!item) return { linked: false, reason: 'not found' };
+    if (!item.handoff) return { linked: false, reason: 'this todo was not handed to a team' };
+    const now = Date.now();
+    item.handoff = { ...item.handoff, requirement_key: requirement, linked_at: now };
+    item.updated_at = now;
+    return { linked: true, todo: item };
+  });
+}
+
 async function toolTodoComplete(params) {
   if (!params || !params.id) throw new Error('id is required');
   const done = params.done === undefined ? true : Boolean(params.done);
@@ -1038,6 +1058,19 @@ const TOOLS = [
     },
   },
   {
+    name: 'todo_link_requirement',
+    description:
+      'Record which requirement (R1, R2, …) of your team handles a todo the user handed to the team, so the user sees its progress on the todo. Call it once, right after the requirement number exists. It changes nothing in Plane.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'Todo id (from the hand-off message or todo_list).' },
+        requirement: { type: 'string', description: 'Requirement number in your team, e.g. R1, R3.' },
+      },
+      required: ['id', 'requirement'],
+    },
+  },
+  {
     name: 'todo_complete',
     description: 'Mark a todo done (or pending again with done=false) by id.',
     inputSchema: {
@@ -1096,6 +1129,7 @@ const TOOL_HANDLERS = {
   doc_library: toolDocLibrary,
   todo_create: toolTodoCreate,
   todo_update: toolTodoUpdate,
+  todo_link_requirement: toolTodoLinkRequirement,
   todo_complete: toolTodoComplete,
   todo_delete: toolTodoDelete,
   email_snapshot_read: toolEmailSnapshotRead,

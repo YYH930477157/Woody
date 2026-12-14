@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Input, Message, Spin } from '@arco-design/web-react';
 import { useTranslation } from 'react-i18next';
 import { ipcBridge } from '@/common';
@@ -30,6 +30,7 @@ type Props = {
   projectId?: string | null;
   slotWorkBySlot: Readonly<Record<string, ITeamSlotWork>>;
   reworkLimit?: number | null;
+  focusRequirement?: { key: string; nonce: number } | null;
   onOpenMember: (slotId: string) => void;
 };
 
@@ -78,7 +79,14 @@ const RequestComposer: React.FC<{ teamId: string }> = ({ teamId }) => {
  * The team overview: flat split-view with waiting actions, grouped requirement pipeline,
  * member 30-minute timelines, and a collapsible sticky-chrome requirement inspector.
  */
-const TeamOverview: React.FC<Props> = ({ team, projectId, slotWorkBySlot, reworkLimit, onOpenMember }) => {
+const TeamOverview: React.FC<Props> = ({
+  team,
+  projectId,
+  slotWorkBySlot,
+  reworkLimit,
+  focusRequirement,
+  onOpenMember,
+}) => {
   const { assistants, colorOf } = useTeamTabs();
   const isMobile = useLayoutContext()?.isMobile ?? false;
   const questionContext = useTeamQuestionContext();
@@ -113,11 +121,25 @@ const TeamOverview: React.FC<Props> = ({ team, projectId, slotWorkBySlot, rework
   const cards = useMemo(() => buildOverviewCards(items, leadBusy), [items, leadBusy]);
   const inbox = useMemo(() => buildInbox(cards, questions), [cards, questions]);
 
-  const [selectedKey, setSelectedKey] = useState<string>();
+  const [selectedKey, setSelectedKey] = useState<string | undefined>(
+    () => focusRequirement?.key.trim().toUpperCase() || undefined
+  );
   const [inspectorOpen, setInspectorOpen] = useState(true);
+  const prevTeamId = useRef(team.id);
   useEffect(() => {
+    if (prevTeamId.current === team.id) return;
+    prevTeamId.current = team.id;
     setSelectedKey(undefined);
   }, [team.id]);
+  const handledFocusNonce = useRef<number | null>(focusRequirement ? focusRequirement.nonce : null);
+  useEffect(() => {
+    if (!focusRequirement || handledFocusNonce.current === focusRequirement.nonce) return;
+    handledFocusNonce.current = focusRequirement.nonce;
+    const key = focusRequirement.key.trim().toUpperCase();
+    if (!key) return;
+    setSelectedKey(key);
+    setInspectorOpen(true);
+  }, [focusRequirement]);
   const selected =
     cards.find((card) => card.item.key === selectedKey) ?? cards.find((card) => card.waiting) ?? cards[0];
 

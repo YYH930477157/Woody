@@ -79,4 +79,25 @@ describe('the workbench part of a todo', () => {
     expect(screen.queryByTestId('todo-handoff-btn')).toBeNull();
     expect(screen.getByTestId('todo-handoff-status')).toBeTruthy();
   });
+
+  it('shows live handoff progress next to the handed-off line and opens on click', () => {
+    const onOpenProgress = vi.fn();
+    const handed = {
+      ...item,
+      handoff: { team_id: 'team-1', team_name: '北辰 A1', at: Date.now(), requirement_key: 'R3' },
+    };
+    render(
+      <WorkbenchSection
+        item={handed}
+        workbench={workbench}
+        pending={false}
+        progress={{ kind: 'requirement', key: 'R3', title: '日冻结补冻', stage: 'implement', done: 1, total: 3 }}
+        onHandOff={vi.fn()}
+        onOpenProgress={onOpenProgress}
+      />
+    );
+    expect(screen.getByTestId('todo-handoff-status').textContent).toContain('todo.workbench.handedOff');
+    fireEvent.click(screen.getByTestId('handoff-progress-tag'));
+    expect(onOpenProgress).toHaveBeenCalledTimes(1);
+  });
 });

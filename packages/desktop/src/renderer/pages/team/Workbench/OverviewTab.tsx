@@ -18,7 +18,10 @@ import { isElectronDesktop } from '@/renderer/utils/platform';
 import { useScm } from '@renderer/pages/conversation/SourceControl/scmStore';
 import { requestSourceGitNavigation } from '@renderer/pages/sourceGit';
 import { dueInfo, formatDue } from '@renderer/pages/todo/todoModel';
+import type { HandoffProgress } from '@renderer/pages/todo/workbench/handoffProgress';
+import HandoffProgressTag from '@renderer/pages/todo/workbench/HandoffProgressTag';
 import { useHandOff } from '@renderer/pages/todo/workbench/useHandOff';
+import { useHandoffProgress } from '@renderer/pages/todo/workbench/useHandoffProgress';
 import type { WorkbenchEntry } from '@renderer/pages/todo/workbench/useWorkbenches';
 import { resolveAssistantAvatar } from '@renderer/utils/model/assistantAvatar';
 import AgentStatusBadge from '../components/AgentStatusBadge';
@@ -90,13 +93,17 @@ function Card({
 function TodoLine({
   item,
   pending,
+  progress,
   onOpen,
   onHandOff,
+  onOpenProgress,
 }: {
   item: ITodoItem;
   pending: boolean;
+  progress?: HandoffProgress | null;
   onOpen: () => void;
   onHandOff: () => void;
+  onOpenProgress?: () => void;
 }) {
   const { t, i18n } = useTranslation();
   const locale = i18n?.language || 'en-US';
@@ -123,9 +130,18 @@ function TodoLine({
           {item.plane_ref && defect ? `${item.plane_ref.identifier} ${item.title}` : item.title}
         </span>
         {item.handoff ? (
-          <Tag size='small' color='green' className='shrink-0' data-testid='workbench-todo-handed'>
-            {t('todo.workbench.handedOffShort')}
-          </Tag>
+          progress ? (
+            <HandoffProgressTag
+              progress={progress}
+              onOpen={onOpenProgress}
+              testId='workbench-todo-handed'
+              className='max-w-200px'
+            />
+          ) : (
+            <Tag size='small' color='green' className='shrink-0' data-testid='workbench-todo-handed'>
+              {t('todo.workbench.handedOffShort')}
+            </Tag>
+          )
         ) : (
           <Button size='mini' loading={pending} data-testid='workbench-todo-handoff' onClick={onHandOff}>
             {t('todo.workbench.handOff')}
@@ -287,6 +303,7 @@ export default function OverviewTab({
   onOpenTodo,
   onOpenTab,
   onOpenMember,
+  onOpenHandoff,
 }: {
   workbench: WorkbenchEntry;
   projectId?: string | null;
@@ -294,11 +311,13 @@ export default function OverviewTab({
   onOpenTodo: (id: string) => void;
   onOpenTab: (tab: 'team' | 'changes' | 'todos' | 'docs') => void;
   onOpenMember: (slot_id: string) => void;
+  onOpenHandoff?: (teamId: string, requirement?: string) => void;
 }) {
   const { t } = useTranslation();
   const { team } = workbench;
   const live = useLiveMemberStatus(team.id);
   const { handOff, pendingId } = useHandOff(() => void todos.refresh());
+  const handoffProgress = useHandoffProgress(todos.open);
   const requirements = useWorkbenchDocuments(team.id, 'requirements', true);
   const outputs = useWorkbenchDocuments(team.id, 'output', true);
   const { colorOf } = useTeamMemberColors(team.id, team.assistants);
@@ -336,15 +355,29 @@ export default function OverviewTab({
                 overdue: todos.counts.overdue,
               })}
             </div>
-            {todos.open.slice(0, TODOS_SHOWN).map((item) => (
-              <TodoLine
-                key={item.id}
-                item={item}
-                pending={pendingId === item.id}
-                onOpen={() => onOpenTodo(item.id)}
-                onHandOff={() => void handOff(item, workbench)}
-              />
-            ))}
+            {todos.open.slice(0, TODOS_SHOWN).map((item) => {
+              const progress = handoffProgress.get(item.id);
+              const requirementKey = progress?.kind === 'requirement' ? progress.key : undefined;
+              const handoffTeamId = item.handoff?.team_id;
+              return (
+                <TodoLine
+                  key={item.id}
+                  item={item}
+                  pending={pendingId === item.id}
+                  progress={progress}
+                  onOpen={() => onOpenTodo(item.id)}
+                  onHandOff={() => void handOff(item, workbench)}
+                  onOpenProgress={
+                    handoffTeamId
+                      ? () => {
+                          if (onOpenHandoff) onOpenHandoff(handoffTeamId, requirementKey);
+                          else onOpenTab('team');
+                        }
+                      : undefined
+                  }
+                />
+              );
+            })}
           </>
         )}
       </Card>

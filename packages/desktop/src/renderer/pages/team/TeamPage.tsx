@@ -55,8 +55,8 @@ import { setCurrentConversation } from '@/renderer/pages/conversation/explorer/c
 import { getSnapshotConversationProjectId } from '@/renderer/pages/conversation/GroupedHistory/hooks/useConversationListSync';
 import { isBackendHttpError } from '@/common/adapter/httpBridge';
 
-/** A member chat the workbench asks to show; a new nonce asks again. */
-export type TeamFocusRequest = { slot_id: string; nonce: number };
+/** A member chat or requirement card the workbench asks to show; a new nonce asks again. */
+export type TeamFocusRequest = { slot_id: string; nonce: number } | { requirement: string; nonce: number };
 
 type Props = {
   team: TTeam;
@@ -756,14 +756,23 @@ const TeamPageContent: React.FC<TeamPageContentProps> = ({
     [switchTab, setViewMode]
   );
 
-  // The workbench opens a member's chat, e.g. the documentation expert after giving it a task.
-  // Each request is handled once; later tab clicks stay the user's.
+  const [focusRequirement, setFocusRequirement] = useState<{ key: string; nonce: number } | undefined>(() =>
+    focus && 'requirement' in focus ? { key: focus.requirement, nonce: focus.nonce } : undefined
+  );
+
+  // The workbench opens a member's chat or a requirement card on the overview.
+  // Each request is handled once; later tab or card clicks stay the user's.
   const handledFocus = useRef<number | null>(null);
   useEffect(() => {
     if (!focus || handledFocus.current === focus.nonce) return;
     handledFocus.current = focus.nonce;
-    openMemberChat(focus.slot_id);
-  }, [focus, openMemberChat]);
+    if ('slot_id' in focus) {
+      openMemberChat(focus.slot_id);
+      return;
+    }
+    setFocusRequirement({ key: focus.requirement, nonce: focus.nonce });
+    setViewMode('overview');
+  }, [focus, openMemberChat, setViewMode]);
 
   // Track pending permission confirmation counts per assistant (requirements 5, 6, 7, 8)
   const { pendingCounts } = useTeamPendingPermissions(team.id, allConversationIds);
@@ -974,6 +983,7 @@ const TeamPageContent: React.FC<TeamPageContentProps> = ({
                           projectId={teamProjectId}
                           slotWorkBySlot={teamRun.state.slotWorkBySlot}
                           reworkLimit={governance.guardrails.max_rework_cycles}
+                          focusRequirement={focusRequirement}
                           onOpenMember={openMemberChat}
                         />
                       </div>

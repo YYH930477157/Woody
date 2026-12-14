@@ -258,8 +258,19 @@
       "requester": "提出人：{{name}}",
       "notes": "摘要：{{notes}}",
       "requirements": "需求文档：{{dir}}",
-      "steps": "请先弄清楚这个待办，需要时用 workbench_info 找到需求文档，再把工作分派给合适的成员。完成后向我汇报结论；待办由我来关闭。",
-      "stepsPlane": "请先用 plane_item（传上面的待办 id）读 Plane 上的完整描述和评论，需要时用 workbench_info 找到需求文档，再把工作分派给合适的成员。完成后向我汇报结论；待办由我来关闭。"
+      "steps": "请先弄清楚这个待办，需要时用 workbench_info 找到需求文档，再把工作分派给合适的成员。给这项工作编好需求号（R1、R2…）后，用 todo_link_requirement 把需求号记到这个待办上。完成后向我汇报结论；待办由我来关闭。",
+      "stepsPlane": "请先用 plane_item（传上面的待办 id）读 Plane 上的完整描述和评论，需要时用 workbench_info 找到需求文档，再把工作分派给合适的成员。给这项工作编好需求号（R1、R2…）后，用 todo_link_requirement 把需求号记到这个待办上。完成后向我汇报结论；待办由我来关闭。"
+    },
+    "progress": {
+      "confirm": "等你确认需求",
+      "accept": "等你验收",
+      "requirement": "{{key}} · {{stage}}",
+      "requirementWithTasks": "{{key}} · {{stage}} · 任务 {{done}}/{{total}}",
+      "question": "组长在等你回答 {{count}} 个问题",
+      "waitingLead": "已发给组长，等组长接手",
+      "missing": "团队看板上没有 {{key}}",
+      "tooltipRequirement": "{{key}}：{{title}} · 点击查看",
+      "tooltipOpen": "{{label}} · 点击进入团队"
     }
   }
 }

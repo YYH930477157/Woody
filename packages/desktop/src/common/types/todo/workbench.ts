@@ -70,7 +70,15 @@ export type WorkbenchDocumentList = {
 };
 
 /** A todo the user handed to a workbench's code team. */
-export type TodoHandoff = { team_id: string; team_name: string; at: number };
+export type TodoHandoff = {
+  team_id: string;
+  team_name: string;
+  at: number;
+  /** Requirement key (e.g. `R3`) handling this todo; set by the lead with `todo_link_requirement`. */
+  requirement_key?: string;
+  /** When the lead linked the requirement to this todo (epoch ms). */
+  linked_at?: number;
+};
 
 /** Longest alias kept, and how many. */
 export const WORKBENCH_ALIAS_MAX = 80;

@@ -133,7 +133,8 @@ vi.mock('@renderer/pages/team/TeamPage', () => ({
     return (
       <div
         data-testid='mock-team-page'
-        data-focus-slot={focus?.slot_id ?? ''}
+        data-focus-slot={focus && 'slot_id' in focus ? focus.slot_id : ''}
+        data-focus-requirement={focus && 'requirement' in focus ? focus.requirement : ''}
         data-focus-nonce={focus ? String(focus.nonce) : ''}
         data-has-header-target={headerActionsTarget ? 'true' : 'false'}
       />
@@ -225,6 +226,21 @@ describe('WorkbenchPage member link handling', () => {
 
     expect(screen.getByTestId('workbench-tabs')).toHaveAttribute('data-active-tab', 'team');
     expect(screen.getByTestId('mock-team-page')).toHaveAttribute('data-focus-slot', 'slot-lead');
+  });
+
+  it('opens the team tab on the requirement card a todo link names', () => {
+    localStorage.setItem('workbench.tab.team-1', 'todos');
+
+    render(
+      <MemoryRouter initialEntries={['/team/team-1?tab=team&requirement=R3']}>
+        <WorkbenchPage team={sampleTeam} />
+      </MemoryRouter>
+    );
+
+    expect(screen.getByTestId('workbench-tabs')).toHaveAttribute('data-active-tab', 'team');
+    expect(screen.getByTestId('mock-team-page')).toHaveAttribute('data-focus-requirement', 'R3');
+    expect(screen.getByTestId('mock-team-page')).toHaveAttribute('data-focus-slot', '');
+    expect(screen.getByTestId('mock-team-page')).toHaveAttribute('data-focus-nonce', '1');
   });
 
   it('focuses new members with increasing nonces on subsequent member links', () => {

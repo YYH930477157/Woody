@@ -35,7 +35,9 @@ import {
   type TodoView,
 } from './todoModel';
 import { useTodos, type TodoDraft } from './useTodos';
+import { handoffTargetUrl } from './workbench/handoffProgress';
 import { useHandOff } from './workbench/useHandOff';
+import { HandoffProgressProvider, useHandoffProgress } from './workbench/useHandoffProgress';
 import { useWorkbenches, WORKBENCH_SETTINGS_KEY, type WorkbenchEntry } from './workbench/useWorkbenches';
 import WorkbenchAssign from './workbench/WorkbenchAssign';
 import WorkbenchSection from './workbench/WorkbenchSection';
@@ -43,6 +45,7 @@ import WorkbenchSection from './workbench/WorkbenchSection';
 // Page widths (px) at which the side columns fit beside a readable list.
 const SIDEBAR_MIN_WIDTH = 900;
 const DETAIL_COLUMN_MIN_WIDTH = 1240;
+const EMPTY_TODOS: ITodoItem[] = [];
 
 /** Whether the grouped list or the heatmap fills the middle column; remembered between visits. */
 type TodoLayout = 'list' | 'heatmap';
@@ -87,6 +90,18 @@ const TodoPage: React.FC<TodoPageProps> = ({ scope, initialSelectedId = null }) 
   });
   const { workbenches, workbenchOf, refresh: refreshWorkbenches } = useWorkbenches(isDesktop && !scope);
   const { handOff, pendingId } = useHandOff(() => void data.refresh());
+  const handoffProgress = useHandoffProgress(isDesktop ? todos : EMPTY_TODOS);
+  const openHandoff = useCallback(
+    (item: ITodoItem) => {
+      if (!item.handoff) return;
+      void navigate(handoffTargetUrl(item.handoff.team_id, handoffProgress.get(item.id)));
+    },
+    [handoffProgress, navigate]
+  );
+  const handoffContext = useMemo(
+    () => ({ progress: handoffProgress, onOpen: openHandoff }),
+    [handoffProgress, openHandoff]
+  );
 
   const [view, setView] = useState<TodoView>('all');
   const [layout, setLayoutState] = useState<TodoLayout>(readLayout);
@@ -231,7 +246,9 @@ const TodoPage: React.FC<TodoPageProps> = ({ scope, initialSelectedId = null }) 
             item={selected}
             workbench={selectedWorkbench}
             pending={pendingId === selected.id}
+            progress={handoffProgress.get(selected.id)}
             onHandOff={() => void handOff(selected, selectedWorkbench)}
+            onOpenProgress={() => openHandoff(selected)}
             onOpen={
               scope
                 ? undefined
@@ -274,147 +291,149 @@ const TodoPage: React.FC<TodoPageProps> = ({ scope, initialSelectedId = null }) 
   );
 
   return (
-    <div
-      ref={rootRef}
-      className='relative w-full h-full min-h-0 box-border flex overflow-hidden bg-base text-t-primary'
-    >
-      {!compact && (
-        <TodoSidebar
-          view={view}
-          counts={counts}
-          onViewChange={openView}
-          heatmapActive={heatmap}
-          onOpenHeatmap={openHeatmap}
-          load={load}
-          selectedDay={day}
-          onSelectDay={selectDay}
-          projects={projects}
-          selectedProject={project}
-          onSelectProject={setProject}
-          onCreate={openCreate}
-        />
-      )}
-      <TodoList
-        title={viewTitle}
-        view={view}
-        onViewChange={openView}
-        heatmap={heatmap}
-        onOpenHeatmap={openHeatmap}
-        compact={compact}
-        query={query}
-        onQueryChange={setQuery}
-        dayLabel={day !== null ? formatDay(day) : null}
-        onClearDay={() => setDay(null)}
-        projectLabel={project === null ? null : project === NO_PROJECT_KEY ? t('todo.noProject') : project}
-        onClearProject={() => setProject(null)}
-        scanInfo={data.scanInfo}
-        scanning={data.scanning}
-        onScan={() => void data.scan()}
-        syncAction={
-          <PlaneSyncButton
-            connections={planeControls.active}
-            syncing={planeControls.syncing}
-            compact={compact}
-            onSync={() => void planeControls.sync()}
+    <HandoffProgressProvider value={handoffContext}>
+      <div
+        ref={rootRef}
+        className='relative w-full h-full min-h-0 box-border flex overflow-hidden bg-base text-t-primary'
+      >
+        {!compact && (
+          <TodoSidebar
+            view={view}
+            counts={counts}
+            onViewChange={openView}
+            heatmapActive={heatmap}
+            onOpenHeatmap={openHeatmap}
+            load={load}
+            selectedDay={day}
+            onSelectDay={selectDay}
+            projects={projects}
+            selectedProject={project}
+            onSelectProject={setProject}
+            onCreate={openCreate}
           />
-        }
-        skippedCount={scope ? 0 : data.skipped.length}
-        onOpenSkipped={() => setSkippedOpen(true)}
-        onCreate={openCreate}
-        onQuickAdd={
-          heatmap || (view === 'done' && day === null)
-            ? null
-            : (title) =>
-                saveDraft(
-                  {
-                    title,
-                    notes: '',
-                    requester: '',
-                    project: createDefaults.project ?? '',
-                    due_at: createDefaults.due_at ?? null,
-                    status: createDefaults.status,
-                  },
-                  null
-                )
-        }
-        loading={data.loading}
-        hasTodos={todos.length > 0}
-        sections={sections}
-        groupTitle={groupTitle}
-        selectedId={selectedId}
-        actions={rowActions}
-        count={heatmap ? openItems.length : undefined}
-        content={
-          heatmap ? (
-            <TodoHeatmap
-              items={openItems}
-              selection={heatSelection}
-              onSelect={setHeatSelection}
-              selectedId={selectedId}
-              actions={rowActions}
+        )}
+        <TodoList
+          title={viewTitle}
+          view={view}
+          onViewChange={openView}
+          heatmap={heatmap}
+          onOpenHeatmap={openHeatmap}
+          compact={compact}
+          query={query}
+          onQueryChange={setQuery}
+          dayLabel={day !== null ? formatDay(day) : null}
+          onClearDay={() => setDay(null)}
+          projectLabel={project === null ? null : project === NO_PROJECT_KEY ? t('todo.noProject') : project}
+          onClearProject={() => setProject(null)}
+          scanInfo={data.scanInfo}
+          scanning={data.scanning}
+          onScan={() => void data.scan()}
+          syncAction={
+            <PlaneSyncButton
+              connections={planeControls.active}
+              syncing={planeControls.syncing}
               compact={compact}
+              onSync={() => void planeControls.sync()}
             />
-          ) : undefined
-        }
-      />
-      {detailColumn ? (
-        <aside
-          className={
-            selected
-              ? 'w-380px shrink-0 min-h-0 border-l border-[var(--border-base)]'
-              : 'w-320px shrink-0 min-h-0 border-l border-[var(--border-base)]'
           }
-        >
-          {detail || <TodoDetailPlaceholder />}
-        </aside>
-      ) : (
-        detail && (
-          <div
+          skippedCount={scope ? 0 : data.skipped.length}
+          onOpenSkipped={() => setSkippedOpen(true)}
+          onCreate={openCreate}
+          onQuickAdd={
+            heatmap || (view === 'done' && day === null)
+              ? null
+              : (title) =>
+                  saveDraft(
+                    {
+                      title,
+                      notes: '',
+                      requester: '',
+                      project: createDefaults.project ?? '',
+                      due_at: createDefaults.due_at ?? null,
+                      status: createDefaults.status,
+                    },
+                    null
+                  )
+          }
+          loading={data.loading}
+          hasTodos={todos.length > 0}
+          sections={sections}
+          groupTitle={groupTitle}
+          selectedId={selectedId}
+          actions={rowActions}
+          count={heatmap ? openItems.length : undefined}
+          content={
+            heatmap ? (
+              <TodoHeatmap
+                items={openItems}
+                selection={heatSelection}
+                onSelect={setHeatSelection}
+                selectedId={selectedId}
+                actions={rowActions}
+                compact={compact}
+              />
+            ) : undefined
+          }
+        />
+        {detailColumn ? (
+          <aside
             className={
-              isMobile
-                ? 'absolute inset-0 z-20'
-                : 'absolute right-0 top-0 bottom-0 z-20 w-380px max-w-full border-l border-[var(--border-base)] shadow-lg'
+              selected
+                ? 'w-380px shrink-0 min-h-0 border-l border-[var(--border-base)]'
+                : 'w-320px shrink-0 min-h-0 border-l border-[var(--border-base)]'
             }
           >
-            {detail}
-          </div>
-        )
-      )}
-      <SkippedEmails
-        open={skippedOpen}
-        emails={data.skipped}
-        onClose={() => setSkippedOpen(false)}
-        onRestore={(email) => {
-          setSkippedOpen(false);
-          setEditor({ open: true, item: null, restore: email });
-        }}
-      />
-      <TodoEditor
-        open={editor.open}
-        item={editor.item}
-        defaults={restoreDefaults ?? createDefaults}
-        heading={editor.restore ? t('todo.skipped.restore') : undefined}
-        projects={knownProjects}
-        onCancel={() => {
-          // Back to the list the email came from.
-          if (editor.restore) setSkippedOpen(true);
-          setEditor({ open: false, item: null });
-        }}
-        onSave={async (draft) => {
-          if (editor.restore) {
-            const result = await data.restore(editor.restore, draft);
-            if (result.ok) {
-              if (result.item) setSelectedId(result.item.id);
-              setEditor({ open: false, item: null });
+            {detail || <TodoDetailPlaceholder />}
+          </aside>
+        ) : (
+          detail && (
+            <div
+              className={
+                isMobile
+                  ? 'absolute inset-0 z-20'
+                  : 'absolute right-0 top-0 bottom-0 z-20 w-380px max-w-full border-l border-[var(--border-base)] shadow-lg'
+              }
+            >
+              {detail}
+            </div>
+          )
+        )}
+        <SkippedEmails
+          open={skippedOpen}
+          emails={data.skipped}
+          onClose={() => setSkippedOpen(false)}
+          onRestore={(email) => {
+            setSkippedOpen(false);
+            setEditor({ open: true, item: null, restore: email });
+          }}
+        />
+        <TodoEditor
+          open={editor.open}
+          item={editor.item}
+          defaults={restoreDefaults ?? createDefaults}
+          heading={editor.restore ? t('todo.skipped.restore') : undefined}
+          projects={knownProjects}
+          onCancel={() => {
+            // Back to the list the email came from.
+            if (editor.restore) setSkippedOpen(true);
+            setEditor({ open: false, item: null });
+          }}
+          onSave={async (draft) => {
+            if (editor.restore) {
+              const result = await data.restore(editor.restore, draft);
+              if (result.ok) {
+                if (result.item) setSelectedId(result.item.id);
+                setEditor({ open: false, item: null });
+              }
+              return result.ok;
             }
-            return result.ok;
-          }
-          const ok = await saveDraft(draft, editor.item);
-          if (ok) setEditor({ open: false, item: null });
-          return ok;
-        }}
-      />
-    </div>
+            const ok = await saveDraft(draft, editor.item);
+            if (ok) setEditor({ open: false, item: null });
+            return ok;
+          }}
+        />
+      </div>
+    </HandoffProgressProvider>
   );
 };
 

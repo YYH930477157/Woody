@@ -162,6 +162,58 @@ describe('bundled Todo MCP', () => {
     expect(deleted).toMatchObject({ deleted: false, reason: expect.stringContaining('Plane work item') });
     expect(readStoreFile().todos[0]).toMatchObject({ title: 'Plane item', status: 'pending' });
   });
+
+  it('links a handed-off todo (including a Plane work item) to a requirement and upper-cases the key', async () => {
+    const tools = (await request('tools/list')).result.tools?.map((tool) => tool.name);
+    expect(tools).toContain('todo_link_requirement');
+
+    const local = JSON.parse(await callTool('todo_create', { title: 'Local handed todo' }));
+    const plane = JSON.parse(await callTool('todo_create', { title: 'Plane handed todo' }));
+    const stored = readStoreFile();
+    stored.todos[0] = {
+      ...stored.todos[0],
+      handoff: { team_id: 'team-1', team_name: '北辰 A1', at: 1000 },
+    };
+    stored.todos[1] = {
+      ...stored.todos[1],
+      source: 'plane',
+      plane_ref: { connection_id: 'c1', issue_id: 'i1', project_id: 'p1', identifier: 'BC-1' },
+      handoff: { team_id: 'team-1', team_name: '北辰 A1', at: 2000 },
+    };
+    fs.writeFileSync(path.join(todoDir, 'todo.json'), JSON.stringify(stored));
+
+    const linkedLocal = JSON.parse(await callTool('todo_link_requirement', { id: local.todo.id, requirement: ' r3 ' }));
+    const linkedPlane = JSON.parse(await callTool('todo_link_requirement', { id: plane.todo.id, requirement: 'R12' }));
+
+    expect(linkedLocal).toMatchObject({
+      linked: true,
+      todo: { id: local.todo.id, handoff: { team_id: 'team-1', requirement_key: 'R3', linked_at: expect.any(Number) } },
+    });
+    expect(linkedPlane).toMatchObject({
+      linked: true,
+      todo: {
+        id: plane.todo.id,
+        handoff: { team_id: 'team-1', requirement_key: 'R12', linked_at: expect.any(Number) },
+      },
+    });
+    expect(readStoreFile().todos[0].handoff?.requirement_key).toBe('R3');
+    expect(readStoreFile().todos[1].handoff?.requirement_key).toBe('R12');
+  });
+
+  it('refuses todo_link_requirement for unhanded, missing or malformed requirement keys', async () => {
+    const unhanded = JSON.parse(await callTool('todo_create', { title: 'Not handed off' }));
+
+    const noHandoff = JSON.parse(await callTool('todo_link_requirement', { id: unhanded.todo.id, requirement: 'R1' }));
+    const missing = JSON.parse(await callTool('todo_link_requirement', { id: 'missing', requirement: 'R1' }));
+    const invalidKey = await request('tools/call', {
+      name: 'todo_link_requirement',
+      arguments: { id: unhanded.todo.id, requirement: 'X1' },
+    });
+
+    expect(noHandoff).toEqual({ linked: false, reason: 'this todo was not handed to a team' });
+    expect(missing).toEqual({ linked: false, reason: 'not found' });
+    expect(invalidKey.result.isError).toBe(true);
+  });
 });
 
 describe('bundled Todo MCP email snapshot', () => {
@@ -248,7 +300,13 @@ function writeMailbox(emails: Array<Record<string, unknown>>): void {
 }
 
 function readStoreFile(): {
-  todos: Array<{ id: string; email_ref?: { thread_id?: string; subject?: string } }>;
+  todos: Array<{
+    id: string;
+    source?: string;
+    email_ref?: { thread_id?: string; subject?: string };
+    plane_ref?: Record<string, unknown>;
+    handoff?: { team_id: string; team_name: string; at: number; requirement_key?: string; linked_at?: number };
+  }>;
   skipped_emails?: Array<Record<string, unknown>>;
 } {
   return JSON.parse(fs.readFileSync(path.join(todoDir, 'todo.json'), 'utf8'));

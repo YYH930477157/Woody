@@ -258,8 +258,19 @@
       "requester": "Requested by: {{name}}",
       "notes": "Summary: {{notes}}",
       "requirements": "Requirement documents: {{dir}}",
-      "steps": "Understand the todo first, find the requirement documents with workbench_info when needed, then hand the work to the right members. Report the result to me when done; I close the todo myself.",
-      "stepsPlane": "First read the full description and comments in Plane with plane_item (pass the todo id above), find the requirement documents with workbench_info when needed, then hand the work to the right members. Report the result to me when done; I close the todo myself."
+      "steps": "Understand the todo first, find the requirement documents with workbench_info when needed, then hand the work to the right members. Once this work has a requirement number (R1, R2, …), record it on this todo with todo_link_requirement. Report the result to me when done; I close the todo myself.",
+      "stepsPlane": "First read the full description and comments in Plane with plane_item (pass the todo id above), find the requirement documents with workbench_info when needed, then hand the work to the right members. Once this work has a requirement number (R1, R2, …), record it on this todo with todo_link_requirement. Report the result to me when done; I close the todo myself."
+    },
+    "progress": {
+      "confirm": "Confirm requirement",
+      "accept": "Ready to accept",
+      "requirement": "{{key}} · {{stage}}",
+      "requirementWithTasks": "{{key}} · {{stage}} · Tasks {{done}}/{{total}}",
+      "question": "Lead is waiting for your answer ({{count}})",
+      "waitingLead": "Sent to lead, waiting to start",
+      "missing": "{{key}} is not on the team board",
+      "tooltipRequirement": "{{key}}: {{title}} · Click to open in team",
+      "tooltipOpen": "{{label}} · Click to open team"
     }
   }
 }
