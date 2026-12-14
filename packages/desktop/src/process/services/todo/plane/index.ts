@@ -31,8 +31,9 @@ import {
   type PlaneItemQuery,
   type PlaneItemTarget,
 } from './details';
+import { createPlaneImageStore } from './images';
 import {
-  descriptionText,
+  createImageCollector,
   idOf,
   isDoneGroup,
   issueAssignees,
@@ -45,7 +46,6 @@ import {
   parsePlaneUrl,
   pickDoneState,
   pickReopenState,
-  richText,
   snapshotTodos,
   targetDateFromDue,
   type PlaneLabel,
@@ -122,6 +122,10 @@ export type PlaneServiceDeps = {
   appVersion?: string;
   /** After each successful sync of a connection: the projects the user is a member of. */
   onProjects?: (connection_id: string, projects: PlaneProjectSummary[]) => void;
+  /** Folder where downloaded Plane work item images are stored. */
+  imagesDir?: string;
+  /** Called after each sync finishes (manual or scheduled), whether it succeeded or not. */
+  onSynced?: () => void;
 };
 
 type PlaneTodo = ITodoItem & { plane_ref: TodoPlaneRef };
@@ -155,6 +159,7 @@ const escapeHtml = (text: string): string =>
 export function createPlaneService(deps: PlaneServiceDeps) {
   const config = new PlaneConfigStore(deps.configFile, deps.cipher);
   const now = deps.now ?? Date.now;
+  const imageStore = deps.imagesDir ? createPlaneImageStore({ root: deps.imagesDir, now }) : null;
   const newConnectionId = deps.newConnectionId ?? (() => `plane_${randomUUID().slice(0, 8)}`);
   // Keyed by connection and project.
   const statesCache = new Map<string, PlaneState[]>();
@@ -373,7 +378,11 @@ export function createPlaneService(deps: PlaneServiceDeps) {
   };
 
   /** One work item with its comments, links and attachments; a part Plane does not serve is left out. */
-  const readItem = async (connection: StoredConnection, target: PlaneItemTarget): Promise<PlaneItemDetails> => {
+  const readItem = async (
+    connection: StoredConnection,
+    target: PlaneItemTarget,
+    downloadImages: boolean
+  ): Promise<PlaneItemDetails> => {
     const client = clientOf(connection);
     const issue =
       target.kind === 'identifier'
@@ -425,6 +434,31 @@ export function createPlaneService(deps: PlaneServiceDeps) {
       target.kind === 'ref'
         ? target.todo_id
         : deps.store.list().find((todo) => todo.plane_ref?.issue_id === issue.id)?.id;
+    const collector = createImageCollector();
+    const description = collector.text(
+      issue.description_html,
+      issue.description_stripped,
+      DESCRIPTION_MAX,
+      'description'
+    );
+    const shownComments = ordered.slice(-COMMENTS_SHOWN).map((comment) => {
+      const author =
+        memberName(comment.actor_detail ?? undefined) ?? nameOf(comment.actor ?? comment.created_by) ?? 'someone';
+      return {
+        author,
+        at: localTime(comment.created_at),
+        text:
+          collector.text(comment.comment_html, comment.comment_stripped, COMMENT_MAX, 'comment', author) || '(empty)',
+      };
+    });
+    for (const file of attachments ?? []) collector.addAttachment(file);
+    const downloaded = Boolean(downloadImages);
+    const images =
+      downloaded && collector.images.length > 0
+        ? imageStore
+          ? await imageStore.fetchImages(client, connection, issue.id, collector.images)
+          : collector.images.map((image) => ({ ...image, error: 'image download is not set up' }))
+        : collector.images;
     return {
       connection: connection.name,
       identifier,
@@ -448,13 +482,8 @@ export function createPlaneService(deps: PlaneServiceDeps) {
       updated_at: localTime(issue.updated_at),
       completed_at: localTime(issue.completed_at),
       parent: parentId ? issueUrl(connection.base_url, connection.workspace_slug, projectId, parentId) : null,
-      description: descriptionText(issue, DESCRIPTION_MAX),
-      comments: ordered.slice(-COMMENTS_SHOWN).map((comment) => ({
-        author:
-          memberName(comment.actor_detail ?? undefined) ?? nameOf(comment.actor ?? comment.created_by) ?? 'someone',
-        at: localTime(comment.created_at),
-        text: richText(comment.comment_html, comment.comment_stripped, COMMENT_MAX) || '(empty)',
-      })),
+      description,
+      comments: shownComments,
       older_comments: Math.max(0, ordered.length - COMMENTS_SHOWN),
       links: (links ?? [])
         .filter((link) => link.url)
@@ -465,6 +494,8 @@ export function createPlaneService(deps: PlaneServiceDeps) {
           file.attributes?.size ? { size: file.attributes.size } : {}
         )
       ),
+      images,
+      downloaded,
       unread: [
         ...(comments ? [] : (['comments'] as const)),
         ...(links ? [] : (['links'] as const)),
@@ -477,12 +508,20 @@ export function createPlaneService(deps: PlaneServiceDeps) {
   /** Every active connection, or the one named (when it is active). */
   const syncNow = async (id?: string): Promise<PlaneSyncResult> => {
     const results: PlaneConnectionSyncResult[] = [];
-    for (const connection of config.connections()) {
-      if (id !== undefined && connection.id !== id) continue;
-      if (!syncable(connection)) continue;
-      results.push(await syncConnection(connection));
+    try {
+      for (const connection of config.connections()) {
+        if (id !== undefined && connection.id !== id) continue;
+        if (!syncable(connection)) continue;
+        results.push(await syncConnection(connection));
+      }
+      return { results };
+    } finally {
+      try {
+        deps.onSynced?.();
+      } catch (error) {
+        console.warn('[Plane] onSynced callback failed:', error);
+      }
     }
-    return { results };
   };
 
   const stop = (): void => {
@@ -660,12 +699,18 @@ export function createPlaneService(deps: PlaneServiceDeps) {
       const errors: unknown[] = [];
       for (const connection of connections) {
         try {
-          return await readItem(connection, target);
+          return await readItem(connection, target, Boolean(query.images));
         } catch (error) {
           errors.push(error);
         }
       }
       throw errors.find((error) => codeOf(error) !== 'NOT_FOUND') ?? errors[0];
+    },
+
+    /** Delete downloaded images of done todos and stale detached work items. */
+    async pruneImages(): Promise<void> {
+      if (!imageStore) return;
+      await imageStore.prune(deps.store.list());
     },
 
     /**

@@ -31,6 +31,10 @@ export type FakePlaneData = {
   comments?: Record<string, PlaneComment[]>;
   links?: Record<string, PlaneLink[]>;
   attachments?: Record<string, PlaneAttachment[]>;
+  /** Asset download URLs keyed by asset id; when undefined, /assets/{id}/ answers 404 (older Plane). */
+  assets?: Record<string, { url: string }>;
+  /** Binary files keyed by full URL, served for any matching GET (recording apiKey in calls). */
+  files?: Record<string, Uint8Array>;
   /** Serve work items only under /work-items/, as newer Plane does. */
   workItemsOnly?: boolean;
   /** Page size for lists, to exercise cursor paging; otherwise the per_page the client asks for. */
@@ -60,6 +64,7 @@ export type FakePlaneData = {
 
 export type FakeCall = {
   method: string;
+  url: string;
   path: string;
   /** The query string, e.g. ?per_page=1000&fields=id,name. */
   query: string;
@@ -88,12 +93,21 @@ export function fakePlane(data: FakePlaneData) {
   const fetch = async (input: string, init?: RequestInit): Promise<Response> => {
     if (down) throw new TypeError('fetch failed');
     const url = new URL(input);
+    const fullUrl = url.toString();
     const method = init?.method ?? 'GET';
     const headers = (init?.headers ?? {}) as Record<string, string>;
     const body = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
     const path = url.pathname.replace(/^\/api\/v1/, '');
-    const call: FakeCall = { method, path, query: url.search, body, apiKey: headers['X-API-Key'] };
+    const call: FakeCall = { method, url: fullUrl, path, query: url.search, body, apiKey: headers['X-API-Key'] };
     calls.push(call);
+    if (method === 'GET' && data.files && Object.hasOwn(data.files, fullUrl)) {
+      const fileBytes = data.files[fullUrl];
+      call.bytes = fileBytes.byteLength;
+      return new Response(new Uint8Array(fileBytes), {
+        status: 200,
+        headers: { 'Content-Length': String(fileBytes.byteLength) },
+      });
+    }
     const response = respond(url, method, path, headers, body);
     call.bytes = (await response.clone().text()).length;
     return response;
@@ -120,6 +134,18 @@ export function fakePlane(data: FakePlaneData) {
     const rest = path.slice(workspace.length);
     if (rest === '/members/') return data.guest ? refused() : json(200, data.members);
     if (rest === '/projects/') return json(200, page(data.projects, url));
+    const assetMatch = rest.match(/^\/assets\/([^/]+)\/$/);
+    if (assetMatch && method === 'GET') {
+      const assetId = decodeURIComponent(assetMatch[1]);
+      const asset = data.assets?.[assetId];
+      if (!asset) return json(404, { detail: 'Not found' });
+      return json(200, {
+        asset_id: assetId,
+        asset_url: asset.url,
+        asset_name: `${assetId}.png`,
+        asset_type: 'image/png',
+      });
+    }
     const issueCollection = data.workItemsOnly ? 'work-items' : 'issues';
 
     // A work item by its readable id, e.g. /issues/BC-2/.

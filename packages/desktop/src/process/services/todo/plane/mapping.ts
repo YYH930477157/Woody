@@ -104,9 +104,18 @@ export type PlaneLink = { id: string; title?: string | null; url?: string | null
 
 export type PlaneAttachment = {
   id: string;
-  attributes?: { name?: string; size?: number } | null;
+  attributes?: { name?: string; size?: number; type?: string } | null;
   asset?: string | null;
   asset_url?: string | null;
+};
+
+/** One image found in a work item's description, comments or attachments. */
+export type PlaneImageSource = {
+  n: number;
+  where: 'description' | 'comment' | 'attachment';
+  source: string;
+  name?: string;
+  author?: string;
 };
 
 /** Done work items stay on the list this long, so the done view shows recent ones. */
@@ -178,33 +187,109 @@ export function issueKind(issue: PlaneIssue, labels: Map<string, string>): Plane
   return labelNames.some((name) => DEFECT_PATTERN.test(name)) ? 'defect' : 'task';
 }
 
-const decodeEntities = (text: string): string =>
-  text
-    .replace(/&nbsp;/g, ' ')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&amp;/g, '&');
+const NAMED_ENTITIES: Record<string, string> = {
+  nbsp: ' ',
+  lt: '<',
+  gt: '>',
+  quot: '"',
+  apos: "'",
+  amp: '&',
+};
 
-/** Plain text of Plane rich text: line breaks kept at block ends, tags dropped; `fallback` when there is no HTML. */
-export function richText(html: string | null | undefined, fallback: string | null | undefined, max: number): string {
-  const trimmed = html?.trim();
-  const text = trimmed
-    ? decodeEntities(
-        trimmed
-          .replace(/<br\s*\/?>/gi, '\n')
-          .replace(/<\/(p|div|li|h[1-6]|blockquote|pre|tr)>/gi, '\n')
-          .replace(/<li[^>]*>/gi, '- ')
-          .replace(/<[^>]+>/g, '')
-      )
-    : (fallback ?? '');
-  return text
+const decodeEntities = (text: string): string =>
+  text.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (match, code: string) => {
+    if (code[0] === '#') {
+      const value = code[1] === 'x' || code[1] === 'X' ? parseInt(code.slice(2), 16) : parseInt(code.slice(1), 10);
+      return Number.isFinite(value) && value > 0 && value <= 0x10ffff ? String.fromCodePoint(value) : match;
+    }
+    return NAMED_ENTITIES[code.toLowerCase()] ?? match;
+  });
+
+const cleanLines = (text: string, max: number): string =>
+  text
     .split('\n')
     .map((line) => line.trim())
     .filter(Boolean)
     .join('\n')
     .slice(0, max);
+
+const htmlToPlain = (html: string): string =>
+  decodeEntities(
+    html
+      .replace(/<br\s*\/?>/gi, '\n')
+      .replace(/<\/(p|div|li|h[1-6]|blockquote|pre|tr)>/gi, '\n')
+      .replace(/<li[^>]*>/gi, '- ')
+      .replace(/<[^>]+>/g, '')
+  );
+
+/** Plain text of Plane rich text: line breaks kept at block ends, tags dropped; `fallback` when there is no HTML. */
+export function richText(html: string | null | undefined, fallback: string | null | undefined, max: number): string {
+  const trimmed = html?.trim();
+  return cleanLines(trimmed ? htmlToPlain(trimmed) : (fallback ?? ''), max);
+}
+
+const IMAGE_TAG = /<(?:image-component|img)(?=[\s/>])((?:[^>"']|"[^"]*"|'[^']*')*)>/gi;
+const HTML_ATTR = /([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/g;
+const IMAGE_MIME_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
+const IMAGE_EXTENSION = /\.(png|jpe?g|gif|webp)$/i;
+
+function extractSrc(attributes: string): string {
+  for (const match of attributes.matchAll(HTML_ATTR)) {
+    if (match[1].toLowerCase() !== 'src') continue;
+    const raw = match[2] ?? match[3] ?? match[4] ?? '';
+    return decodeEntities(raw).trim();
+  }
+  return '';
+}
+
+/** Whether a work item attachment is a viewable image (PNG, JPEG, GIF or WebP). */
+export function isImageAttachment(attachment: PlaneAttachment): boolean {
+  const mime = attachment.attributes?.type?.split(';')[0]?.trim().toLowerCase() ?? '';
+  if (IMAGE_MIME_TYPES.has(mime)) return true;
+  const name = attachment.attributes?.name?.trim() ?? '';
+  return IMAGE_EXTENSION.test(name);
+}
+
+/**
+ * Collects images across one work item (description, shown comments, image attachments) while
+ * turning Plane rich text into plain text with `[image n]` markers in place. Used by `plane_item`
+ * only; `richText` stays unchanged for todo notes and surveys.
+ */
+export function createImageCollector() {
+  const images: PlaneImageSource[] = [];
+
+  const add = (entry: Omit<PlaneImageSource, 'n'>): PlaneImageSource => {
+    const item: PlaneImageSource = { n: images.length + 1, ...entry };
+    images.push(item);
+    return item;
+  };
+
+  return {
+    images,
+    add,
+    addAttachment(attachment: PlaneAttachment): PlaneImageSource | undefined {
+      const id = attachment.id?.trim();
+      if (!id || !isImageAttachment(attachment)) return undefined;
+      return add({ where: 'attachment', source: id, name: attachment.attributes?.name?.trim() || 'file' });
+    },
+    text(
+      html: string | null | undefined,
+      fallback: string | null | undefined,
+      max: number,
+      where: 'description' | 'comment',
+      author?: string
+    ): string {
+      const trimmed = html?.trim();
+      if (!trimmed) return cleanLines(fallback ?? '', max);
+      const replaced = trimmed.replace(IMAGE_TAG, (_match, attributes: string) => {
+        const source = extractSrc(attributes);
+        if (!source) return '';
+        const collected = add({ where, source, ...(author ? { author } : {}) });
+        return `\n[image ${collected.n}]\n`;
+      });
+      return cleanLines(htmlToPlain(replaced), max);
+    },
+  };
 }
 
 /** Plain text of the description, as short as a todo's notes unless `max` says otherwise. */

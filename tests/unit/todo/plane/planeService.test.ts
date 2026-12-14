@@ -539,4 +539,124 @@ describe('Plane service', () => {
     expect(store.data.todos.some((todo) => todo.id === 'manual')).toBe(true);
     service.stop();
   });
+
+  it('marks work item images by default, downloads them on request, and prunes done todos', async () => {
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d]);
+    const jpg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
+    const descAsset = '11111111-2222-3333-4444-555555555555';
+    const attachAsset = '22222222-3333-4444-5555-666666666666';
+    const descPresigned = 'https://s3.storage.test/bucket/desc.png?X-Amz-Signature=sig-desc';
+    const attachPresigned = 'https://s3.storage.test/bucket/screen.png?X-Amz-Signature=sig-att';
+    const commentImage = 'https://cdn.other.test/photo.jpg';
+
+    const workspace = sampleWorkspace({
+      token: 'intranet-token',
+      comments: {
+        i2: [
+          {
+            id: 'c1',
+            comment_html: `<p>现场照片</p><img src="${commentImage}">`,
+            actor: 'u-lead',
+            created_at: '2026-12-02T02:00:00Z',
+          },
+        ],
+      },
+      attachments: {
+        i2: [
+          { id: 'log-1', attributes: { name: 'log.txt', size: 2048, type: 'text/plain' } },
+          { id: attachAsset, attributes: { name: 'screen.png', size: 8192, type: 'image/png' } },
+        ],
+      },
+      assets: {
+        [descAsset]: { url: descPresigned },
+        [attachAsset]: { url: attachPresigned },
+      },
+      files: {
+        [descPresigned]: png,
+        [attachPresigned]: png,
+        [commentImage]: jpg,
+      },
+    });
+    workspace.issues.p1[1].description_html = `<p>花屏截图：</p><image-component src="${descAsset}"></image-component>`;
+    intranet = fakePlane(workspace);
+
+    const imagesDir = path.join(dir, 'plane-images');
+    const service = createService({
+      imagesDir,
+      fetch: (url, init) => (url.startsWith(INTERNET) ? internet.fetch(url, init) : intranet.fetch(url, init)),
+    });
+    await addBoth(service);
+    await service.sync();
+    const todo = store.data.todos.find((item) => item.plane_ref?.identifier === 'BC-2');
+    if (!todo) throw new Error('missing synced todo');
+
+    // Without images: true, markers and metadata are returned with zero asset/file downloads.
+    intranet.calls.length = 0;
+    const withoutDownload = await service.itemDetails({ todo_id: todo.id });
+    expect(withoutDownload.downloaded).toBe(false);
+    expect(withoutDownload.description).toBe('花屏截图：\n[image 1]');
+    expect(withoutDownload.comments[0].text).toBe('现场照片\n[image 2]');
+    expect(withoutDownload.attachments).toEqual([
+      { name: 'log.txt', size: 2048 },
+      { name: 'screen.png', size: 8192 },
+    ]);
+    expect(withoutDownload.images).toEqual([
+      { n: 1, where: 'description', source: descAsset },
+      { n: 2, where: 'comment', source: commentImage, author: '项目负责人' },
+      { n: 3, where: 'attachment', source: attachAsset, name: 'screen.png' },
+    ]);
+    expect(intranet.calls.some((call) => call.path.includes('/assets/'))).toBe(false);
+    expect(intranet.calls.some((call) => call.url === descPresigned || call.url === commentImage)).toBe(false);
+
+    // With images: true, all three images are downloaded into imagesDir and presigned URLs receive no API key.
+    intranet.calls.length = 0;
+    const withDownload = await service.itemDetails({ todo_id: todo.id, images: true });
+    expect(withDownload.downloaded).toBe(true);
+    expect(withDownload.images).toHaveLength(3);
+    for (const image of withDownload.images) {
+      expect(image.error).toBeUndefined();
+      expect(image.file).toBeDefined();
+      expect(path.resolve(image.file!).startsWith(path.resolve(imagesDir))).toBe(true);
+      expect(fs.existsSync(image.file!)).toBe(true);
+    }
+    expect(intranet.calls.find((call) => call.url === descPresigned)?.apiKey).toBeUndefined();
+    expect(intranet.calls.find((call) => call.url === attachPresigned)?.apiKey).toBeUndefined();
+    expect(intranet.calls.find((call) => call.url === commentImage)?.apiKey).toBeUndefined();
+
+    // Marking the todo done and pruning removes the work item's image folder.
+    await service.setDone(todo.id, true);
+    await service.pruneImages();
+    expect(withDownload.images.every((image) => !fs.existsSync(image.file!))).toBe(true);
+
+    // Without imagesDir, asking for images reports that download is not set up.
+    const unconfigured = createService({
+      fetch: (url, init) => (url.startsWith(INTERNET) ? internet.fetch(url, init) : intranet.fetch(url, init)),
+    });
+    const noDir = await unconfigured.itemDetails({ todo_id: todo.id, images: true });
+    expect(noDir.downloaded).toBe(true);
+    expect(noDir.images.every((image) => image.error === 'image download is not set up')).toBe(true);
+  });
+
+  it('calls onSynced after every sync regardless of outcome and swallows callback errors', async () => {
+    const onSynced = vi.fn();
+    const service = createService({ onSynced });
+    await addBoth(service);
+
+    await service.sync();
+    expect(onSynced).toHaveBeenCalledTimes(1);
+
+    intranet.setDown(true);
+    await service.sync();
+    expect(onSynced).toHaveBeenCalledTimes(2);
+
+    const throwingService = createService({
+      onSynced: () => {
+        throw new Error('prune failed');
+      },
+    });
+    intranet.setDown(false);
+    await expect(throwingService.sync()).resolves.toMatchObject({
+      results: [expect.objectContaining({ id: 'conn_1', ok: true })],
+    });
+  });
 });

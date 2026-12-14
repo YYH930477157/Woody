@@ -41,6 +41,12 @@ describe('the todo MCP endpoint in the main process', () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ text: 'BC-2 · defect · 显示屏偶发花屏' });
     expect(planeItem).toHaveBeenCalledWith({ identifier: 'BC-2' });
+
+    const withImages = await post({ action: 'plane_item', identifier: 'BC-2', images: true });
+    expect(withImages.status).toBe(200);
+    expect(planeItem).toHaveBeenLastCalledWith({ identifier: 'BC-2', images: true });
+
+    expect((await post({ action: 'plane_item', identifier: 'BC-2', images: 'yes' })).status).toBe(400);
   });
 
   it('refuses requests without the secret, from a browser page, or of another shape', async () => {

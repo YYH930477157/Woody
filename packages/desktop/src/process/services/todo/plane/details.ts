@@ -12,9 +12,13 @@
 
 import type { PlaneErrorCode, PlaneIssueKind, PlaneStateGroup, TodoPlaneRef } from '@/common/types/todo/planeTypes';
 import type { ITodoItem } from '@/common/types/todo/todoTypes';
+import type { PlaneImageSource } from './mapping';
 
 /** What the agent asks for: one of these is enough. */
-export type PlaneItemQuery = { todo_id?: string; identifier?: string; url?: string };
+export type PlaneItemQuery = { todo_id?: string; identifier?: string; url?: string; images?: boolean };
+
+/** One image of a work item, optionally downloaded to a local file or annotated with a failure reason. */
+export type PlaneItemImage = PlaneImageSource & { file?: string; error?: string };
 
 /** A work item to read: known from a todo, or to be looked up by its ids or its readable id. */
 export type PlaneItemTarget =
@@ -47,6 +51,9 @@ export type PlaneItemDetails = {
   older_comments: number;
   links: { title: string; url: string }[];
   attachments: { name: string; size?: number }[];
+  images: PlaneItemImage[];
+  /** True when the request asked to download the work item's images. */
+  downloaded: boolean;
   /** Parts Plane did not return, so the agent knows they may exist. */
   unread: ('comments' | 'links' | 'attachments')[];
   /** The todo for this work item, when it is on the user's list. */
@@ -153,6 +160,32 @@ const ERRORS: Partial<Record<PlaneErrorCode, string>> = {
 export const planeErrorText = (code: PlaneErrorCode): string =>
   ERRORS[code] ?? `Plane answered with an error (${code}).`;
 
+const imageLocation = (image: PlaneItemImage): string => {
+  if (image.where === 'description') return 'in the description';
+  if (image.where === 'comment') return image.author ? `in a comment by ${image.author}` : 'in a comment';
+  return image.name ? `attachment ${image.name}` : 'attachment';
+};
+
+const describeImagesSection = (item: PlaneItemDetails): string => {
+  const count = item.images.length;
+  if (!item.downloaded) {
+    return [
+      `Images (${count}), marked [image n] above. They are not downloaded: call plane_item again with images: true to save them as local files you can view.`,
+      ...item.images.map((image) => `- [image ${image.n}] ${imageLocation(image)}`),
+    ].join('\n');
+  }
+  return [
+    `Images (${count}), saved as local files for viewing. Woody deletes them when the todo is done, or 3 days after last use when the work item is not on the todo list.`,
+    ...item.images.map((image) => {
+      const where = imageLocation(image);
+      if (image.file) return `- [image ${image.n}] ${where}: ${image.file}`;
+      const reason = image.error || 'download failed';
+      const detail = reason.startsWith('not downloaded') ? reason : `not downloaded (${reason})`;
+      return `- [image ${image.n}] ${where}: ${detail}. Open the work item page in a browser to see it: ${item.url}`;
+    }),
+  ].join('\n');
+};
+
 /** What the agent reads back: the whole work item as plain text. */
 export function describePlaneItem(item: PlaneItemDetails): string {
   const facts = [
@@ -189,6 +222,7 @@ export function describePlaneItem(item: PlaneItemDetails): string {
         .map((file) => `- ${file.name}${file.size ? ` (${Math.max(1, Math.round(file.size / 1024))} KB)` : ''}`)
         .join('\n')}`
     );
+  if (item.images.length > 0) sections.push(describeImagesSection(item));
   if (item.unread.length > 0) sections.push(`Not read from this Plane: ${item.unread.join(', ')}.`);
   return sections.join('\n\n');
 }

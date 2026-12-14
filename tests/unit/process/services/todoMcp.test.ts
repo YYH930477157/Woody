@@ -9,7 +9,11 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 type McpReply = {
   result: {
-    tools?: { name: string; inputSchema: { properties: { status?: { enum: string[] } } } }[];
+    tools?: {
+      name: string;
+      description?: string;
+      inputSchema: { properties: { status?: { enum: string[] }; images?: { type: string } } };
+    }[];
     content?: { text: string }[];
     isError?: boolean;
   };
@@ -502,11 +506,25 @@ describe('bundled Todo MCP email ownership', () => {
 
       await stopServer();
       startServer({ AIONUI_TODO_RPC_PORT: String(port), AIONUI_TODO_RPC_TOKEN: 'secret-for-test' });
-      const tools = (await request('tools/list')).result.tools!.map((tool) => tool.name);
-      expect(tools).toContain('plane_item');
+      const listedTools = (await request('tools/list')).result.tools!;
+      const planeTool = listedTools.find((tool) => tool.name === 'plane_item');
+      expect(planeTool?.inputSchema.properties.images?.type).toBe('boolean');
+      expect(planeTool?.description).toContain('[image n]');
 
       expect(await callTool('plane_item', { identifier: ' BC-2 ', url: '' })).toBe('BC-2 · defect · 显示屏偶发花屏');
       expect(seen[0]).toEqual({
+        auth: 'Bearer secret-for-test',
+        body: { action: 'plane_item', identifier: 'BC-2' },
+      });
+
+      expect(await callTool('plane_item', { identifier: 'BC-2', images: true })).toBe('BC-2 · defect · 显示屏偶发花屏');
+      expect(seen[1]).toEqual({
+        auth: 'Bearer secret-for-test',
+        body: { action: 'plane_item', identifier: 'BC-2', images: true },
+      });
+
+      await callTool('plane_item', { identifier: 'BC-2', images: false });
+      expect(seen[2]).toEqual({
         auth: 'Bearer secret-for-test',
         body: { action: 'plane_item', identifier: 'BC-2' },
       });
@@ -517,7 +535,7 @@ describe('bundled Todo MCP email ownership', () => {
 
       const empty = await request('tools/call', { name: 'plane_item', arguments: {} });
       expect(empty.result.content![0].text).toContain('METER-12');
-      expect(seen).toHaveLength(2);
+      expect(seen).toHaveLength(4);
     } finally {
       await new Promise<void>((resolve) => woody.close(() => resolve()));
     }

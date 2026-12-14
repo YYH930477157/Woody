@@ -34,6 +34,7 @@ const planeItemSchema = z
     todo_id: z.string().trim().min(1).max(128).optional(),
     identifier: z.string().trim().min(1).max(64).optional(),
     url: z.string().trim().min(1).max(2048).optional(),
+    images: z.boolean().optional(),
   })
   .strict()
   .refine((input) => Boolean(input.todo_id || input.identifier || input.url), 'todo.planeItemTarget');

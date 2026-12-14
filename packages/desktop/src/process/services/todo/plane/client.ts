@@ -30,9 +30,20 @@ export class PlaneApiError extends Error {
   }
 }
 
+/** Thrown when a downloaded file exceeds the configured byte limit. */
+export class PlaneDownloadTooLargeError extends Error {
+  constructor(readonly maxBytes: number) {
+    super('PLANE_TOO_LARGE');
+    this.name = 'PlaneDownloadTooLargeError';
+  }
+}
+
 export type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
 
 const REQUEST_TIMEOUT_MS = 20_000;
+const DOWNLOAD_TIMEOUT_MS = 30_000;
+const MAX_DOWNLOAD_REDIRECTS = 5;
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 // A page of a thousand work items takes the server a while.
 const LIST_TIMEOUT_MS = 60_000;
 const ME_PATH = '/users/me/';
@@ -55,6 +66,39 @@ function rateLimitWait(response: Response, now: number): number {
   const reset = Number(response.headers.get('x-ratelimit-reset'));
   if (Number.isFinite(reset) && reset > 0) return Math.max(1000, reset * 1000 - now);
   return 5000;
+}
+
+async function readBoundedBytes(response: Response, maxBytes: number): Promise<Uint8Array> {
+  if (!response.body) {
+    const buffer = await response.arrayBuffer();
+    if (buffer.byteLength > maxBytes) throw new PlaneDownloadTooLargeError(maxBytes);
+    return new Uint8Array(buffer);
+  }
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (let step = await reader.read(); !step.done; step = await reader.read()) {
+      const { value } = step;
+      if (!value || value.byteLength === 0) continue;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch((): undefined => undefined);
+        throw new PlaneDownloadTooLargeError(maxBytes);
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  if (chunks.length === 1) return chunks[0];
+  const combined = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    combined.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return combined;
 }
 
 /**
@@ -317,5 +361,92 @@ export class PlaneClient {
         comment_html: html,
       })
     );
+  }
+
+  /** Presigned download URL for a Plane file asset (embedded image or attachment). */
+  async assetUrl(assetId: string): Promise<string> {
+    const body = await this.request<{ asset_url?: unknown }>(
+      'GET',
+      `${this.workspace}/assets/${encodeURIComponent(assetId)}/`
+    );
+    if (!body || typeof body.asset_url !== 'string' || !body.asset_url.trim()) {
+      throw new PlaneApiError('HTTP');
+    }
+    return body.asset_url.trim();
+  }
+
+  /**
+   * Download raw bytes from a URL with a 30 s timeout and a byte cap. Sends X-API-Key only when
+   * `withKey` is true, and strips it on any cross-origin redirect so the key never leaves Plane.
+   */
+  async download(url: string, withKey: boolean, maxBytes: number): Promise<{ bytes: Uint8Array }> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), DOWNLOAD_TIMEOUT_MS);
+    try {
+      let currentUrl = url;
+      let sendKey = withKey;
+      let keyOrigin: string | null = null;
+      if (withKey) {
+        try {
+          keyOrigin = new URL(url).origin;
+        } catch {
+          throw new PlaneApiError('NETWORK');
+        }
+      }
+      let response: Response | undefined;
+
+      for (let hops = 0; hops <= MAX_DOWNLOAD_REDIRECTS; hops += 1) {
+        try {
+          response = await this.fetch(currentUrl, {
+            method: 'GET',
+            ...(sendKey ? { headers: { 'X-API-Key': this.options.token }, redirect: 'manual' as const } : {}),
+            signal: controller.signal,
+          });
+        } catch {
+          throw new PlaneApiError('NETWORK');
+        }
+        if (sendKey && REDIRECT_STATUSES.has(response.status)) {
+          const location = response.headers.get('location');
+          void response.body?.cancel().catch((): undefined => undefined);
+          if (!location || hops === MAX_DOWNLOAD_REDIRECTS) throw new PlaneApiError('HTTP', response.status);
+          let next: URL;
+          try {
+            next = new URL(location, currentUrl);
+          } catch {
+            throw new PlaneApiError('HTTP', response.status);
+          }
+          if (next.protocol !== 'http:' && next.protocol !== 'https:') {
+            throw new PlaneApiError('HTTP', response.status);
+          }
+          currentUrl = next.toString();
+          sendKey = next.origin === keyOrigin;
+          continue;
+        }
+        break;
+      }
+
+      if (!response) throw new PlaneApiError('NETWORK');
+      if (response.status === 404) throw new PlaneApiError('NOT_FOUND', 404);
+      if (response.status === 401 || response.status === 403) throw new PlaneApiError('FORBIDDEN', response.status);
+      if (!response.ok) throw new PlaneApiError('HTTP', response.status);
+
+      const lengthHeader = response.headers.get('content-length')?.trim();
+      if (lengthHeader) {
+        const length = Number(lengthHeader);
+        if (Number.isFinite(length) && length > maxBytes) {
+          void response.body?.cancel().catch((): undefined => undefined);
+          throw new PlaneDownloadTooLargeError(maxBytes);
+        }
+      }
+
+      try {
+        return { bytes: await readBoundedBytes(response, maxBytes) };
+      } catch (error) {
+        if (error instanceof PlaneDownloadTooLargeError) throw error;
+        throw new PlaneApiError('NETWORK');
+      }
+    } finally {
+      clearTimeout(timer);
+    }
   }
 }

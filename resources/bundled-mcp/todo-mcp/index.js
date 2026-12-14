@@ -591,6 +591,7 @@ async function toolPlaneItem(params) {
   if (Object.keys(query).length === 0) {
     throw new Error('give todo_id (from todo_list), identifier (e.g. METER-12) or url');
   }
+  if (params && params.images === true) query.images = true;
   return callWoody({ action: 'plane_item', ...query }, 'Plane');
 }
 
@@ -914,13 +915,18 @@ const TOOLS = [
   {
     name: 'plane_item',
     description:
-      "Read one work item (defect or task ticket) live from the user's Plane: state, priority, assignees, labels, dates, the whole description, the comments, links and attachment names. Pass the todo id of a todo with plane_ref, the readable id such as METER-12, or the link to its Plane page; the readable id also finds items that are not on the user's todo list, such as a linked requirement. Reading only: it never changes Plane, and the API token stays in Woody.",
+      "Read one work item (defect or task ticket) live from the user's Plane: state, priority, assignees, labels, dates, the whole description, the comments, links and attachment names. Images are marked [image n]; pass images: true to download them as local files. Pass the todo id of a todo with plane_ref, the readable id such as METER-12, or the link to its Plane page; the readable id also finds items that are not on the user's todo list, such as a linked requirement. Reading only: it never changes Plane, and the API token stays in Woody.",
     inputSchema: {
       type: 'object',
       properties: {
         todo_id: { type: 'string', description: 'Id of a todo with plane_ref, from todo_list.' },
         identifier: { type: 'string', description: 'Readable id of the work item, e.g. METER-12.' },
         url: { type: 'string', description: 'Link to the work item page in Plane.' },
+        images: {
+          type: 'boolean',
+          description:
+            "Also download the work item's images (in the description, comments and image attachments) as local files you can view with your image tool. Use it when the text shows [image n] and the picture matters.",
+        },
       },
     },
   },

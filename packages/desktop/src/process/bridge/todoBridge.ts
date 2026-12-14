@@ -71,6 +71,7 @@ let scanInFlight = false;
 export function initTodoBridge(): void {
   const store = createTodoStoreService();
   const workbenches = createWorkbenchStore(path.join(getTodoDir(), 'workbench.json'));
+  let prunePlaneImages = (): void => {};
   const plane = createPlaneService({
     configFile: path.join(getTodoDir(), 'plane.json'),
     cipher: {
@@ -83,9 +84,14 @@ export function initTodoBridge(): void {
     fetch: (url, init) => net.fetch(url, init),
     newId: newTodoId,
     appVersion: app.getVersion(),
+    imagesDir: path.join(getTodoDir(), 'plane-images'),
     // A project renamed in Plane shows its new name on the workbenches bound to it.
     onProjects: (connection_id, projects) => void workbenches.renamePlaneProjects(connection_id, projects),
+    onSynced: () => prunePlaneImages(),
   });
+  prunePlaneImages = () => {
+    void plane.pruneImages();
+  };
   const planeItem = (id: string) => store.list().find((todo) => todo.id === id && todo.plane_ref);
   const docStandards = createDocStandardsStore(path.join(getTodoDir(), 'doc-standards'));
   // Chromium's network stack: system certificates and proxy rules, which intranet embedding services need.
@@ -219,9 +225,12 @@ export function initTodoBridge(): void {
       : store.update({ id, title, notes, due_at, requester, project, status, blocked_reason, subtasks })
   );
 
-  ipcBridge.todo.setDone.provider(({ id, done }) =>
-    planeItem(id) ? plane.setDone(id, done) : store.setDone({ id, done })
-  );
+  ipcBridge.todo.setDone.provider(async ({ id, done }) => {
+    if (!planeItem(id)) return store.setDone({ id, done });
+    const updated = await plane.setDone(id, done);
+    if (done) void plane.pruneImages();
+    return updated;
+  });
 
   ipcBridge.todo.skippedEmails.provider(async () => store.skippedEmails());
 
@@ -251,7 +260,11 @@ export function initTodoBridge(): void {
   ipcBridge.plane.remove.provider(({ id }) => plane.remove(id));
   ipcBridge.plane.sync.provider((input) => plane.sync(input?.id));
   ipcBridge.plane.states.provider(({ id }) => plane.states(id));
-  ipcBridge.plane.setState.provider(({ id, state_id }) => plane.setState(id, state_id));
+  ipcBridge.plane.setState.provider(async ({ id, state_id }) => {
+    const updated = await plane.setState(id, state_id);
+    if (updated?.status === 'done') void plane.pruneImages();
+    return updated;
+  });
   ipcBridge.plane.comment.provider(({ id, text }) => plane.comment(id, text));
   ipcBridge.plane.survey.provider(({ id, samples }) => plane.survey(id, samples));
   ipcBridge.plane.saveSurvey.provider(async ({ text, name }) => {
@@ -266,6 +279,7 @@ export function initTodoBridge(): void {
     return result.filePath;
   });
   plane.start();
+  void plane.pruneImages();
 
   ipcBridge.todo.scanNow.provider(async () => {
     if (scanInFlight) {

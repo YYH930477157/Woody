@@ -108,6 +108,8 @@ describe('what the agent reads back', () => {
     older_comments: 2,
     links: [{ title: '测试报告', url: 'https://docs.example.test/report' }],
     attachments: [{ name: 'log.txt', size: 4096 }],
+    images: [],
+    downloaded: false,
     unread: [],
     todo_id: 'todo_2',
   };
@@ -152,6 +154,66 @@ describe('what the agent reads back', () => {
     expect(planeErrorText('NOT_CONFIGURED')).toContain('Settings → Plane配置');
     expect(planeErrorText('AUTH')).toContain('token');
     expect(planeErrorText('HTTP')).toContain('HTTP');
+  });
+
+  it('lists undownloaded images and explains how to fetch them', () => {
+    const text = describePlaneItem({
+      ...item,
+      downloaded: false,
+      images: [
+        { n: 1, where: 'description', source: 'https://s3.example.test/a.png?X-Amz-Signature=secret123' },
+        { n: 2, where: 'comment', source: '11111111-2222-3333-4444-555555555555', author: 'Wang Wu' },
+        { n: 3, where: 'attachment', source: '22222222-3333-4444-5555-666666666666', name: 'screen.png' },
+      ],
+    });
+    expect(text).toContain(
+      'Images (3), marked [image n] above. They are not downloaded: call plane_item again with images: true to save them as local files you can view.'
+    );
+    expect(text).toContain('- [image 1] in the description');
+    expect(text).toContain('- [image 2] in a comment by Wang Wu');
+    expect(text).toContain('- [image 3] attachment screen.png');
+    expect(text).not.toContain('X-Amz-Signature');
+    expect(text).not.toContain('secret123');
+  });
+
+  it('lists downloaded image file paths and points failures at the Plane page without leaking URLs', () => {
+    const text = describePlaneItem({
+      ...item,
+      downloaded: true,
+      images: [
+        {
+          n: 1,
+          where: 'description',
+          source: 'https://s3.example.test/a.png?X-Amz-Signature=secret123',
+          file: 'C:\\plane-images\\conn_1\\i2\\3f2a9c1e0b7d4a55.png',
+        },
+        {
+          n: 2,
+          where: 'comment',
+          source: 'https://s3.example.test/b.png?X-Amz-Signature=secret456',
+          author: 'Wang Wu',
+          error: 'Plane gives no download for it: an older Plane, or the file was removed',
+        },
+        {
+          n: 3,
+          where: 'attachment',
+          source: '22222222-3333-4444-5555-666666666666',
+          name: 'screen.png',
+          file: 'C:\\plane-images\\conn_1\\i2\\abcdef0123456789.png',
+        },
+      ],
+    });
+    expect(text).toContain(
+      'Images (3), saved as local files for viewing. Woody deletes them when the todo is done, or 3 days after last use when the work item is not on the todo list.'
+    );
+    expect(text).toContain('- [image 1] in the description: C:\\plane-images\\conn_1\\i2\\3f2a9c1e0b7d4a55.png');
+    expect(text).toContain(
+      `- [image 2] in a comment by Wang Wu: not downloaded (Plane gives no download for it: an older Plane, or the file was removed). Open the work item page in a browser to see it: ${ref.url}`
+    );
+    expect(text).toContain('- [image 3] attachment screen.png: C:\\plane-images\\conn_1\\i2\\abcdef0123456789.png');
+    expect(text).not.toContain('X-Amz-Signature');
+    expect(text).not.toContain('secret123');
+    expect(text).not.toContain('secret456');
   });
 });
 

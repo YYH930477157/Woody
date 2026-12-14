@@ -7,6 +7,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ITodoItem } from '@/common/types/todo/todoTypes';
 import {
+  createImageCollector,
   descriptionText,
   dueFromTargetDate,
   issueKind,
@@ -15,6 +16,7 @@ import {
   pickDoneState,
   pickReopenState,
   RECENT_DONE_MS,
+  richText,
   snapshotTodos,
   targetDateFromDue,
   type PlaneSnapshot,
@@ -93,6 +95,48 @@ describe('Plane fields', () => {
         description_html: '<p>第一行&nbsp;说明</p><ul><li>要点 A</li><li>要点 &lt;B&gt;</li></ul>',
       })
     ).toBe('第一行 说明\n- 要点 A\n- 要点 <B>');
+  });
+
+  it('collects image markers across description, comments and attachments while leaving richText unchanged', () => {
+    const html =
+      '<p>前文<image-component width="400" src="11111111-2222-3333-4444-555555555555"></image-component></p>' +
+      `<p><img alt="no src"><img data-src="ignored" src='https://img.example.test/a.png?a=1&amp;b=2'></p>`;
+    // richText / descriptionText for todo notes still drop images without markers.
+    expect(richText(html, '', 2000)).toBe('前文');
+    expect(descriptionText({ id: 'a', name: 'x', description_html: html })).toBe('前文');
+
+    const collector = createImageCollector();
+    const desc = collector.text(html, '', 2000, 'description');
+    expect(desc).toBe('前文\n[image 1]\n[image 2]');
+
+    const comment = collector.text(
+      '<p>看这里</p><IMG SRC="/uploads/shot.webp" /><image-component src="aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee">',
+      '',
+      2000,
+      'comment',
+      '王五'
+    );
+    expect(comment).toBe('看这里\n[image 3]\n[image 4]');
+
+    collector.addAttachment({ id: 'att-log', attributes: { name: 'trace.txt', type: 'text/plain' } });
+    collector.addAttachment({ id: 'att-svg', attributes: { name: 'icon.svg', type: 'image/svg+xml' } });
+    collector.addAttachment({
+      id: '22222222-3333-4444-5555-666666666666',
+      attributes: { name: 'screen.PNG', type: 'application/octet-stream' },
+    });
+    collector.addAttachment({
+      id: '33333333-4444-5555-6666-777777777777',
+      attributes: { name: 'photo', type: 'image/jpeg' },
+    });
+
+    expect(collector.images).toEqual([
+      { n: 1, where: 'description', source: '11111111-2222-3333-4444-555555555555' },
+      { n: 2, where: 'description', source: 'https://img.example.test/a.png?a=1&b=2' },
+      { n: 3, where: 'comment', source: '/uploads/shot.webp', author: '王五' },
+      { n: 4, where: 'comment', source: 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee', author: '王五' },
+      { n: 5, where: 'attachment', source: '22222222-3333-4444-5555-666666666666', name: 'screen.PNG' },
+      { n: 6, where: 'attachment', source: '33333333-4444-5555-6666-777777777777', name: 'photo' },
+    ]);
   });
 
   it('keeps deadlines as calendar days both ways', () => {

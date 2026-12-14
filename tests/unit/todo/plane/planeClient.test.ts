@@ -5,7 +5,12 @@
  */
 
 import { describe, expect, it, vi } from 'vitest';
-import { PlaneApiError, PlaneClient, type FetchLike } from '@process/services/todo/plane/client';
+import {
+  PlaneApiError,
+  PlaneClient,
+  PlaneDownloadTooLargeError,
+  type FetchLike,
+} from '@process/services/todo/plane/client';
 import { fakePlane, sampleWorkspace } from './planeFake';
 
 const BASE = 'https://plane.example.test';
@@ -130,5 +135,112 @@ describe('PlaneClient', () => {
     expect(await codeOf(clientFor(plane.fetch, 'wrong').me())).toBe('AUTH');
     const proxy: FetchLike = async () => new Response('', { status: 401 });
     expect(await codeOf(clientFor(proxy).states('p1'))).toBe('AUTH');
+  });
+
+  it('looks up an asset download URL with the API key and rejects missing URLs', async () => {
+    const assetId = '11111111-2222-3333-4444-555555555555';
+    const presigned = 'https://s3.example.test/bucket/shot.png?X-Amz-Signature=abc';
+    const plane = fakePlane(sampleWorkspace({ assets: { [assetId]: { url: presigned } } }));
+    const client = clientFor(plane.fetch);
+
+    await expect(client.assetUrl(assetId)).resolves.toBe(presigned);
+    expect(plane.calls[0]).toMatchObject({
+      method: 'GET',
+      path: `/workspaces/meter-team/assets/${assetId}/`,
+      apiKey: 'plane_api_test_token',
+    });
+    expect(await codeOf(client.assetUrl('00000000-0000-0000-0000-000000000000'))).toBe('NOT_FOUND');
+
+    const older = fakePlane(sampleWorkspace());
+    expect(await codeOf(clientFor(older.fetch).assetUrl(assetId))).toBe('NOT_FOUND');
+
+    const missingUrl: FetchLike = async () => new Response(JSON.stringify({ asset_id: assetId }), { status: 200 });
+    expect(await codeOf(clientFor(missingUrl).assetUrl(assetId))).toBe('HTTP');
+  });
+
+  it('downloads bytes with X-API-Key only when requested and enforces size limits', async () => {
+    const seen: { url: string; apiKey: string | undefined }[] = [];
+    const payload = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const fetch: FetchLike = async (url, init) => {
+      const headers = (init?.headers ?? {}) as Record<string, string>;
+      seen.push({ url, apiKey: headers['X-API-Key'] });
+      return new Response(new Uint8Array(payload), { status: 200 });
+    };
+    const client = clientFor(fetch);
+
+    const withoutKey = await client.download('https://s3.example.test/a.png', false, 1024);
+    expect(withoutKey.bytes).toEqual(payload);
+    const withKey = await client.download(`${BASE}/uploads/a.png`, true, 1024);
+    expect(withKey.bytes).toEqual(payload);
+    expect(seen).toEqual([
+      { url: 'https://s3.example.test/a.png', apiKey: undefined },
+      { url: `${BASE}/uploads/a.png`, apiKey: 'plane_api_test_token' },
+    ]);
+
+    // Refuses Content-Length above maxBytes before reading the stream.
+    let pulled = false;
+    const hugeHeader: FetchLike = async () =>
+      new Response(
+        // A queue of 0: the stream pulls only when someone reads it.
+        new ReadableStream(
+          {
+            pull() {
+              pulled = true;
+            },
+          },
+          { highWaterMark: 0 }
+        ),
+        { status: 200, headers: { 'Content-Length': '2048' } }
+      );
+    const byHeader = clientFor(hugeHeader).download('https://s3.example.test/big.png', false, 1024);
+    await expect(byHeader).rejects.toBeInstanceOf(PlaneDownloadTooLargeError);
+    expect(pulled).toBe(false);
+
+    // Refuses a body above maxBytes even without Content-Length.
+    const hugeBody: FetchLike = async () =>
+      new Response(
+        new ReadableStream({
+          start(controller) {
+            controller.enqueue(new Uint8Array(600));
+            controller.enqueue(new Uint8Array(600));
+            controller.close();
+          },
+        }),
+        { status: 200 }
+      );
+    const byBody = clientFor(hugeBody).download('https://s3.example.test/big2.png', false, 1024);
+    await expect(byBody).rejects.toBeInstanceOf(PlaneDownloadTooLargeError);
+
+    // Status code mapping and stripping X-API-Key on cross-origin redirects.
+    const statusFetch =
+      (status: number): FetchLike =>
+      async () =>
+        new Response('', { status });
+    expect(await codeOf(clientFor(statusFetch(404)).download('https://s3.example.test/x', false, 100))).toBe(
+      'NOT_FOUND'
+    );
+    expect(await codeOf(clientFor(statusFetch(401)).download('https://s3.example.test/x', false, 100))).toBe(
+      'FORBIDDEN'
+    );
+    expect(await codeOf(clientFor(statusFetch(403)).download('https://s3.example.test/x', false, 100))).toBe(
+      'FORBIDDEN'
+    );
+    expect(await codeOf(clientFor(statusFetch(500)).download('https://s3.example.test/x', false, 100))).toBe('HTTP');
+
+    const redirectCalls: { url: string; apiKey: string | undefined }[] = [];
+    const redirecting: FetchLike = async (url, init) => {
+      const headers = (init?.headers ?? {}) as Record<string, string>;
+      redirectCalls.push({ url, apiKey: headers['X-API-Key'] });
+      if (url.startsWith(BASE)) {
+        return new Response('', { status: 302, headers: { Location: 'https://s3.example.test/redirected.png' } });
+      }
+      return new Response(new Uint8Array(payload), { status: 200 });
+    };
+    const redirected = await clientFor(redirecting).download(`${BASE}/uploads/old.png`, true, 1024);
+    expect(redirected.bytes).toEqual(payload);
+    expect(redirectCalls).toEqual([
+      { url: `${BASE}/uploads/old.png`, apiKey: 'plane_api_test_token' },
+      { url: 'https://s3.example.test/redirected.png', apiKey: undefined },
+    ]);
   });
 });
