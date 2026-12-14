@@ -6,9 +6,7 @@
     "fetch": "拉取索引",
     "fetchTip": "从远程仓库获取最新引用",
     "pull": "拉取",
-    "pullFfOnly": "拉取（仅快进 Fast-Forward）",
-    "pullRebase": "拉取（变基 Rebase）",
-    "pullMerge": "拉取（合并 Merge）",
+    "pullTip": "从远程仓库拉取更新",
     "push": "推送",
     "pushTip": "推送当前分支到远程仓库",
     "stash": "储藏",
@@ -216,6 +214,22 @@
     "confirmDeleteBranch": "确认删除本地分支 {{branch}}？",
     "confirmDeleteTag": "确认删除标签 {{tag}}？"
   },
+  "syncDialog": {
+    "pullTitle": "拉取",
+    "pushTitle": "推送",
+    "remote": "远程仓库",
+    "remoteBranch": "远程分支",
+    "remoteBranchPlaceholder": "选择或输入远程分支",
+    "localBranch": "本地分支",
+    "into": "拉取到",
+    "strategy": "方式",
+    "ffOnly": "仅快进",
+    "rebase": "变基",
+    "merge": "合并",
+    "noRemoteBranches": "还没有这个远程的分支信息，请先点「拉取索引」",
+    "newRemoteBranch": "远程还没有这个分支，推送后会新建",
+    "setUpstream": "设为上游分支"
+  },
   "explorerMenu": {
     "fileLog": "在 SourceGit 查看文件历史",
     "fileBlame": "在 SourceGit 查看 Blame",
@@ -228,7 +242,9 @@
     "branch": "选择分支",
     "cleanTree": "工作区干净",
     "woodyCommit": "AI 规范提交",
-    "woodyCommitTip": "打开 Woody 规范提交（AI 生成 5 项说明 + 静态扫描与编译检查）"
+    "woodyCommitTip": "打开 Woody 规范提交（AI 生成 5 项说明 + 静态扫描与编译检查）",
+    "pullTarget": "拉取 {{target}}",
+    "pushTarget": "推送 {{target}}"
   },
   "overview": {
     "cardTitle": "代码仓库动态",

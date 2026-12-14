@@ -75,7 +75,7 @@ describe('remote operations', () => {
 
     const result = await service.operate(
       scope,
-      { kind: 'push', remote: 'origin', branch: 'main', expectedHead, confirmed: true },
+      { kind: 'push', remote: 'origin', branch: 'main', remoteBranch: 'main', expectedHead, confirmed: true },
       'operation-1'
     );
 

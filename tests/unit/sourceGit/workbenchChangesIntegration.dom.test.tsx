@@ -279,6 +279,18 @@ describe('SourceGitWorkbench integration', () => {
 
   it('keeps pull failure banner visible across subsequent SCM status refreshes until closed', async () => {
     scmMock.statusSeq = 1;
+    api.refs.mockResolvedValue([
+      { fullName: 'refs/heads/main', name: 'main', type: 'local', hash: HEAD_SHA, current: true, ahead: 1, behind: 0 },
+      {
+        fullName: 'refs/remotes/origin/main',
+        name: 'origin/main',
+        type: 'remote',
+        hash: PARENT_SHA,
+        current: false,
+        ahead: 0,
+        behind: 0,
+      },
+    ]);
     api.operate.mockImplementation(async ({ request }: { request: { kind: string } }) => {
       if (request.kind === 'remote.list') {
         return {
@@ -297,13 +309,25 @@ describe('SourceGitWorkbench integration', () => {
 
     const { rerender } = render(<SourceGitWorkbench projectId='proj-1' repoPaths={{ 'pe-1': 'e:/repo' }} />);
     await screen.findByTestId(`sourcegit-commit-row-${HEAD_SHA.slice(0, 7)}`);
+    await waitFor(() => expect(screen.getByTestId('sourcegit-btn-pull')).not.toBeDisabled());
 
-    // Open Pull menu and trigger ff-only pull
+    // Open Pull dialog and confirm default ff-only pull
     fireEvent.click(screen.getByTestId('sourcegit-btn-pull'));
-    fireEvent.click(await screen.findByText('sourceGit.toolbar.pullFfOnly'));
+    fireEvent.click(await screen.findByRole('button', { name: 'sourceGit.syncDialog.pullTitle' }));
 
     expect(await screen.findByTestId('sourcegit-operation-outcome')).toHaveTextContent(
       'fatal: Not possible to fast-forward, aborting.'
+    );
+    expect(api.operate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        request: expect.objectContaining({
+          kind: 'pull',
+          remote: 'origin',
+          branch: 'main',
+          remoteBranch: 'main',
+          strategy: 'ff-only',
+        }),
+      })
     );
 
     // Simulate async refreshRepo() bumping scm statusSeq ~1s later

@@ -17,7 +17,8 @@ import { openScmProject, setSelectedRepo, useScm } from '@renderer/pages/convers
 import { initScmRuntime } from '@renderer/pages/conversation/SourceControl/scmTransport';
 import { setScmSelectedRepo, useScmUi } from '@renderer/pages/conversation/SourceControl/scmUiStore';
 import { resolveRepositoryPath } from '@renderer/pages/conversation/SourceControl/scmSelectionStore';
-import { ActionDialogs, RepoSidebar, RepoToolbar, type SourceGitDialogState } from './components';
+import { ActionDialogs, RemoteSyncDialog, RepoSidebar, RepoToolbar, type SourceGitDialogState } from './components';
+import { defaultTarget } from './shared/remoteTarget';
 import { consumeSourceGitNavigation, useSourceGitNav, useSourceGitRepo, type SourceGitViewKind } from './store';
 import { CommitsView, FileInspectorView, StashesView, WorkingCopyView, type FileInspectorMode } from './views';
 import styles from './SourceGitWorkbench.module.css';
@@ -56,6 +57,7 @@ export const SourceGitWorkbench: React.FC<SourceGitWorkbenchProps> = ({
   const [searchVisible, setSearchVisible] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [dialog, setDialog] = useState<SourceGitDialogState>(null);
+  const [syncMode, setSyncMode] = useState<'pull' | 'push' | null>(null);
   const [gitRuntime, setGitRuntime] = useState<GitRuntimeStatus>();
 
   // Fetch project entries if repoPaths weren't supplied by caller (e.g., WorkbenchPage mount).
@@ -105,6 +107,7 @@ export const SourceGitWorkbench: React.FC<SourceGitWorkbenchProps> = ({
     setPathFilter(undefined);
     setHighlightCommitHash(undefined);
     setInspector(null);
+    setSyncMode(null);
   }, []);
 
   // Consume cross-panel navigation requests (Explorer right-click File Log/Blame/Diff/Folder Log, Overview jumps).
@@ -155,7 +158,6 @@ export const SourceGitWorkbench: React.FC<SourceGitWorkbenchProps> = ({
   const wt = repo.workingTree;
   const changesCount = (wt?.unstaged.length ?? 0) + (wt?.staged.length ?? 0);
   const conflictCount = wt?.conflicted.length ?? 0;
-  const defaultRemote = repo.remotes.find((r) => r.name === 'origin')?.name ?? repo.remotes[0]?.name ?? '';
 
   const openFileInspector = useCallback(
     (filePath: string, mode: FileInspectorMode) => {
@@ -275,18 +277,27 @@ export const SourceGitWorkbench: React.FC<SourceGitWorkbenchProps> = ({
   const handleStandardCommit = useCallback(
     async (message: string, amend: boolean, pushAfter: boolean) => {
       await repo.commitWorkingTree(message, amend);
-      if (pushAfter && defaultRemote && wt?.branch) {
-        const inspected = await gitWorkbench.operate.invoke({ scope: scope!, request: { kind: 'inspect' } });
-        const newHead = inspected.data?.head;
-        if (newHead) {
-          await repo.runOperation(
-            { kind: 'push', remote: defaultRemote, branch: wt.branch, expectedHead: newHead, confirmed: true },
-            { cancellable: true }
-          );
-        }
+      if (!pushAfter) return;
+      const target = defaultTarget(wt, repo.remotes);
+      if (!target || !wt?.branch || !scope) return;
+      const inspected = await gitWorkbench.operate.invoke({ scope, request: { kind: 'inspect' } });
+      const newHead = inspected.data?.head;
+      if (newHead) {
+        await repo.runOperation(
+          {
+            kind: 'push',
+            remote: target.remote,
+            branch: wt.branch,
+            remoteBranch: target.remoteBranch,
+            setUpstream: !target.hasUpstream,
+            expectedHead: newHead,
+            confirmed: true,
+          },
+          { cancellable: true }
+        );
       }
     },
-    [repo.commitWorkingTree, repo.runOperation, defaultRemote, wt?.branch, scope]
+    [repo.commitWorkingTree, repo.runOperation, repo.remotes, wt, scope]
   );
 
   const handlePopLatestStash = useCallback(() => {
@@ -388,24 +399,8 @@ export const SourceGitWorkbench: React.FC<SourceGitWorkbenchProps> = ({
         revision={repo.revision}
         onToggleSidebar={() => setSidebarCollapsed((v) => !v)}
         onFetch={(remote) => void repo.runOperation({ kind: 'fetch', remote }, { cancellable: true })}
-        onPull={(remote, strategy: GitPullStrategy) => {
-          if (!wt?.branch || !wt.head) return;
-          void repo
-            .runOperation(
-              { kind: 'pull', remote, branch: wt.branch, expectedHead: wt.head, strategy },
-              { cancellable: true }
-            )
-            .then((outcome) => {
-              if (outcome.state === 'conflict') setActiveView('changes');
-            });
-        }}
-        onPush={(remote) => {
-          if (!wt?.branch || !wt.head) return;
-          void repo.runOperation(
-            { kind: 'push', remote, branch: wt.branch, expectedHead: wt.head, confirmed: true },
-            { cancellable: true }
-          );
-        }}
+        onOpenPull={() => setSyncMode('pull')}
+        onOpenPush={() => setSyncMode('push')}
         onCancelOperation={() => void repo.cancelActiveOperation()}
         onOpenSaveStash={() => setDialog({ kind: 'saveStash' })}
         onPopLatestStash={handlePopLatestStash}
@@ -579,6 +574,38 @@ export const SourceGitWorkbench: React.FC<SourceGitWorkbenchProps> = ({
           )}
         </main>
       </div>
+
+      <RemoteSyncDialog
+        mode={syncMode}
+        busy={repo.busy}
+        workingTree={wt}
+        remotes={repo.remotes}
+        refs={repo.refs}
+        onClose={() => setSyncMode(null)}
+        onPull={async (remote, remoteBranch, strategy: GitPullStrategy) => {
+          if (!wt?.branch || !wt.head) return;
+          const outcome = await repo.runOperation(
+            { kind: 'pull', remote, branch: wt.branch, remoteBranch, expectedHead: wt.head, strategy },
+            { cancellable: true }
+          );
+          if (outcome.state === 'conflict') setActiveView('changes');
+        }}
+        onPush={async (remote, remoteBranch, setUpstream) => {
+          if (!wt?.branch || !wt.head) return;
+          await repo.runOperation(
+            {
+              kind: 'push',
+              remote,
+              branch: wt.branch,
+              remoteBranch,
+              setUpstream,
+              expectedHead: wt.head,
+              confirmed: true,
+            },
+            { cancellable: true }
+          );
+        }}
+      />
 
       <ActionDialogs
         dialog={dialog}

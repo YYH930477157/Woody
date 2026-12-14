@@ -258,7 +258,16 @@ describe('allowlisted Git operations', { timeout: 30_000 }, () => {
     git('init', '-q', '--bare', bare);
     expect((await operate({ kind: 'remote.add', name: 'origin', url: bare })).state).toBe('complete');
     expect(
-      (await operate({ kind: 'push', remote: 'origin', branch: 'main', expectedHead: head, confirmed: true })).state
+      (
+        await operate({
+          kind: 'push',
+          remote: 'origin',
+          branch: 'main',
+          remoteBranch: 'main',
+          expectedHead: head,
+          confirmed: true,
+        })
+      ).state
     ).toBe('complete');
     expect((await operate({ kind: 'fetch', remote: 'origin' })).state).toBe('complete');
     expect((await operate({ kind: 'remote.list' })).data?.remotes?.[0]).toMatchObject({
@@ -370,9 +379,17 @@ describe('allowlisted Git operations', { timeout: 30_000 }, () => {
     peerGit('add', 'peer.txt');
     peerGit('commit', '-qm', 'remote');
     peerGit('push', '-q', 'origin', 'main');
-    expect((await operate({ kind: 'pull', remote: 'origin', branch: 'main', expectedHead: head })).state).toBe(
-      'complete'
-    );
+    expect(
+      (
+        await operate({
+          kind: 'pull',
+          remote: 'origin',
+          branch: 'main',
+          remoteBranch: 'main',
+          expectedHead: head,
+        })
+      ).state
+    ).toBe('complete');
     await writeFile(path.join(root, 'local.txt'), 'local');
     git('add', 'local.txt');
     git('commit', '-qm', 'local');
@@ -380,11 +397,123 @@ describe('allowlisted Git operations', { timeout: 30_000 }, () => {
     await writeFile(path.join(peer, 'peer.txt'), 'new remote');
     peerGit('commit', '-qam', 'new remote');
     peerGit('push', '-q', 'origin', 'main');
-    expect((await operate({ kind: 'pull', remote: 'origin', branch: 'main', expectedHead: head })).state).toBe('error');
+    expect(
+      (
+        await operate({
+          kind: 'pull',
+          remote: 'origin',
+          branch: 'main',
+          remoteBranch: 'main',
+          expectedHead: head,
+        })
+      ).state
+    ).toBe('error');
     expect(git('rev-parse', 'HEAD')).toBe(head);
     expect(
-      (await operate({ kind: 'push', remote: 'origin', branch: 'main', expectedHead: head, confirmed: true })).state
+      (
+        await operate({
+          kind: 'push',
+          remote: 'origin',
+          branch: 'main',
+          remoteBranch: 'main',
+          expectedHead: head,
+          confirmed: true,
+        })
+      ).state
     ).toBe('error');
+  });
+  it('pulls and pushes across a differently named remote branch and validates remoteBranch', async () => {
+    const bare = path.join(root, 'remote.git');
+    git('init', '-q', '--bare', bare);
+    git('remote', 'add', 'origin', bare);
+    git('checkout', '-qb', 'local-dev');
+    git('push', '-q', 'origin', 'refs/heads/local-dev:refs/heads/feature/remote-name');
+    git('fetch', '-q', 'origin');
+    git('branch', '--set-upstream-to=origin/feature/remote-name', 'local-dev');
+
+    await writeFile(path.join(root, 'local.txt'), 'from local-dev\n');
+    git('add', 'local.txt');
+    git('commit', '-qm', 'local dev commit');
+    head = git('rev-parse', 'HEAD');
+
+    const pushed = await operate({
+      kind: 'push',
+      remote: 'origin',
+      branch: 'local-dev',
+      remoteBranch: 'feature/remote-name',
+      expectedHead: head,
+      confirmed: true,
+    });
+    expect(pushed.state, pushed.output).toBe('complete');
+    const remoteHeads = git('ls-remote', '--heads', bare);
+    expect(remoteHeads).toContain(`${head}\trefs/heads/feature/remote-name`);
+    expect(remoteHeads).not.toContain('refs/heads/local-dev');
+
+    const peer = path.join(root, 'peer');
+    git('clone', '-q', '-b', 'feature/remote-name', bare, peer);
+    const peerGit = (...args: string[]) => git('-C', peer, ...args);
+    peerGit('config', 'user.name', 'Peer');
+    peerGit('config', 'user.email', 'peer@example.test');
+    peerGit('config', 'commit.gpgsign', 'false');
+    await writeFile(path.join(peer, 'peer.txt'), 'from peer\n');
+    peerGit('add', 'peer.txt');
+    peerGit('commit', '-qm', 'peer commit');
+    const peerHead = peerGit('rev-parse', 'HEAD');
+    peerGit('push', '-q', 'origin', 'feature/remote-name');
+
+    const pulled = await operate({
+      kind: 'pull',
+      remote: 'origin',
+      branch: 'local-dev',
+      remoteBranch: 'feature/remote-name',
+      expectedHead: head,
+    });
+    expect(pulled.state, pulled.output).toBe('complete');
+    expect(git('rev-parse', 'HEAD')).toBe(peerHead);
+    expect(git('branch', '--show-current')).toBe('local-dev');
+
+    const pushedNew = await operate({
+      kind: 'push',
+      remote: 'origin',
+      branch: 'local-dev',
+      remoteBranch: 'feature/other',
+      setUpstream: true,
+      expectedHead: peerHead,
+      confirmed: true,
+    });
+    expect(pushedNew.state, pushedNew.output).toBe('complete');
+    expect(git('config', '--get', 'branch.local-dev.merge')).toBe('refs/heads/feature/other');
+    expect(git('ls-remote', '--heads', bare)).toContain(`${peerHead}\trefs/heads/feature/other`);
+
+    expect(
+      await operate({
+        kind: 'pull',
+        remote: 'origin',
+        branch: 'local-dev',
+        remoteBranch: 'bad..name',
+        expectedHead: peerHead,
+      })
+    ).toMatchObject({ state: 'blocked', reason: 'invalidInput' });
+    expect(
+      await operate({
+        kind: 'push',
+        remote: 'origin',
+        branch: 'local-dev',
+        remoteBranch: 'bad..name',
+        expectedHead: peerHead,
+        confirmed: true,
+      })
+    ).toMatchObject({ state: 'blocked', reason: 'invalidInput' });
+    expect(
+      await operate({
+        kind: 'push',
+        remote: 'origin',
+        branch: 'local-dev',
+        remoteBranch: 'bad.lock',
+        expectedHead: peerHead,
+        confirmed: true,
+      })
+    ).toMatchObject({ state: 'blocked', reason: 'invalidName' });
   });
   it('serializes checked preparation against operations in a linked worktree sharing refs', async () => {
     const linked = path.join(root, 'linked');

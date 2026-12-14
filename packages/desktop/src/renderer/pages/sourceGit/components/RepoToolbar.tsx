@@ -5,7 +5,7 @@
  */
 
 import React from 'react';
-import { Alert, Button, Dropdown, Menu, Progress, Select, Tag, Tooltip } from '@arco-design/web-react';
+import { Alert, Button, Progress, Select, Tag, Tooltip } from '@arco-design/web-react';
 import {
   Archive,
   BranchTwo,
@@ -21,17 +21,13 @@ import {
   Upload,
 } from '@renderer/components/icons';
 import { useTranslation } from 'react-i18next';
-import type {
-  GitOperationOutcome,
-  GitOperationProgress,
-  GitPullStrategy,
-  GitRemote,
-} from '@/common/types/sourceControl/operationTypes';
+import type { GitOperationOutcome, GitOperationProgress, GitRemote } from '@/common/types/sourceControl/operationTypes';
 import type { GitWorkbenchScope } from '@/common/types/sourceControl/workbenchTypes';
 import type { GitWorkingTreeStatus } from '@/common/types/sourceControl/workingTreeTypes';
 import type { ScmRepository } from '@renderer/pages/conversation/SourceControl/scmModel';
 import { TeamWorktreeBar } from '@renderer/pages/conversation/SourceControl/Workbench/Operations/TeamWorktreeBar';
 import { outcomeText } from '@renderer/pages/conversation/SourceControl/Workbench/operationOutcome';
+import { defaultRemoteName } from '../shared/remoteTarget';
 
 export type RepoToolbarProps = {
   repositories: ScmRepository[];
@@ -49,8 +45,8 @@ export type RepoToolbarProps = {
   revision: number;
   onToggleSidebar: () => void;
   onFetch: (remote: string) => void;
-  onPull: (remote: string, strategy: GitPullStrategy) => void;
-  onPush: (remote: string) => void;
+  onOpenPull: () => void;
+  onOpenPush: () => void;
   onCancelOperation: () => void;
   onOpenSaveStash: () => void;
   onPopLatestStash: () => void;
@@ -85,8 +81,8 @@ export const RepoToolbar: React.FC<RepoToolbarProps> = ({
   revision,
   onToggleSidebar,
   onFetch,
-  onPull,
-  onPush,
+  onOpenPull,
+  onOpenPush,
   onCancelOperation,
   onOpenSaveStash,
   onPopLatestStash,
@@ -100,26 +96,13 @@ export const RepoToolbar: React.FC<RepoToolbarProps> = ({
   onClearOutcome,
 }) => {
   const { t } = useTranslation();
-  const defaultRemote = remotes.find((r) => r.name === 'origin')?.name ?? remotes[0]?.name ?? '';
+  const defaultRemote = defaultRemoteName(remotes);
   const hasRemote = Boolean(defaultRemote);
   const canPullPush = hasRemote && Boolean(workingTree?.branch) && Boolean(workingTree?.head);
   const activeOp = workingTree?.operation;
   const conflictCount = workingTree?.conflicted.length ?? 0;
   const recoverable =
     activeOp === 'merge' || activeOp === 'rebase' || activeOp === 'cherry-pick' || activeOp === 'revert';
-
-  const pullMenu = (
-    <Menu
-      onClickMenuItem={(key) => {
-        if (!defaultRemote) return;
-        onPull(defaultRemote, key as GitPullStrategy);
-      }}
-    >
-      <Menu.Item key='ff-only'>{t('sourceGit.toolbar.pullFfOnly')}</Menu.Item>
-      <Menu.Item key='rebase'>{t('sourceGit.toolbar.pullRebase')}</Menu.Item>
-      <Menu.Item key='merge'>{t('sourceGit.toolbar.pullMerge')}</Menu.Item>
-    </Menu>
-  );
 
   return (
     <div className='shrink-0 flex flex-col border-b border-solid border-[var(--border-base)] bg-2'>
@@ -183,18 +166,19 @@ export const RepoToolbar: React.FC<RepoToolbarProps> = ({
             </Button>
           </Tooltip>
 
-          <Dropdown droplist={pullMenu} trigger='click' disabled={busy || !canPullPush}>
+          <Tooltip content={t('sourceGit.toolbar.pullTip')} mini>
             <Button
               size='mini'
               type='secondary'
               disabled={busy || !canPullPush}
               icon={<Download size='13' />}
               data-testid='sourcegit-btn-pull'
+              onClick={onOpenPull}
             >
               {t('sourceGit.toolbar.pull')}
               {workingTree && workingTree.behind > 0 ? ` (${workingTree.behind})` : ''}
             </Button>
-          </Dropdown>
+          </Tooltip>
 
           <Tooltip content={t('sourceGit.toolbar.pushTip')} mini>
             <Button
@@ -203,7 +187,7 @@ export const RepoToolbar: React.FC<RepoToolbarProps> = ({
               disabled={busy || !canPullPush}
               icon={<Upload size='13' />}
               data-testid='sourcegit-btn-push'
-              onClick={() => defaultRemote && onPush(defaultRemote)}
+              onClick={onOpenPush}
             >
               {t('sourceGit.toolbar.push')}
               {workingTree && workingTree.ahead > 0 ? ` (${workingTree.ahead})` : ''}

@@ -130,6 +130,7 @@ describe('GitOperationService extensions (reset, stash.files, stash.fileDiff, pu
       kind: 'pull',
       remote: 'origin',
       branch: 'main',
+      remoteBranch: 'main',
       expectedHead: HEAD_SHA,
       strategy: 'rebase',
     });
@@ -140,6 +141,7 @@ describe('GitOperationService extensions (reset, stash.files, stash.fileDiff, pu
       kind: 'pull',
       remote: 'origin',
       branch: 'main',
+      remoteBranch: 'main',
       expectedHead: HEAD_SHA,
       strategy: 'merge',
     });

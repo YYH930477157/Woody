@@ -6,9 +6,7 @@
     "fetch": "Fetch",
     "fetchTip": "Fetch updates from remote",
     "pull": "Pull",
-    "pullFfOnly": "Pull (Fast-Forward Only)",
-    "pullRebase": "Pull (Rebase)",
-    "pullMerge": "Pull (Merge)",
+    "pullTip": "Pull updates from remote",
     "push": "Push",
     "pushTip": "Push current branch to remote",
     "stash": "Stash",
@@ -216,6 +214,22 @@
     "confirmDeleteBranch": "Delete local branch {{branch}}?",
     "confirmDeleteTag": "Delete tag {{tag}}?"
   },
+  "syncDialog": {
+    "pullTitle": "Pull",
+    "pushTitle": "Push",
+    "remote": "Remote",
+    "remoteBranch": "Remote branch",
+    "remoteBranchPlaceholder": "Select or enter a remote branch",
+    "localBranch": "Local branch",
+    "into": "Into",
+    "strategy": "Strategy",
+    "ffOnly": "Fast-forward only",
+    "rebase": "Rebase",
+    "merge": "Merge",
+    "noRemoteBranches": "No remote branches found for this remote. Run Fetch first.",
+    "newRemoteBranch": "This branch does not exist on the remote yet and will be created on push.",
+    "setUpstream": "Track this remote branch"
+  },
   "explorerMenu": {
     "fileLog": "View File History in SourceGit",
     "fileBlame": "View Git Blame in SourceGit",
@@ -228,7 +242,9 @@
     "branch": "Select branch",
     "cleanTree": "Working tree clean",
     "woodyCommit": "AI Commit",
-    "woodyCommitTip": "Open Woody Checked Commit (AI 5-field draft + static scan & compile)"
+    "woodyCommitTip": "Open Woody Checked Commit (AI 5-field draft + static scan & compile)",
+    "pullTarget": "Pull {{target}}",
+    "pushTarget": "Push {{target}}"
   },
   "overview": {
     "cardTitle": "Repository Activity",

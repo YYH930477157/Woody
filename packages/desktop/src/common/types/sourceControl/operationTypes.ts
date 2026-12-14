@@ -65,8 +65,28 @@ export type GitOperationRequest =
   | { kind: 'tag.create'; name: string; target: string }
   | { kind: 'tag.delete'; name: string; expectedRef: string; confirmed: true }
   | { kind: 'fetch'; remote: string }
-  | { kind: 'pull'; remote: string; branch: string; expectedHead: string; strategy?: GitPullStrategy }
-  | { kind: 'push'; remote: string; branch: string; expectedHead: string; confirmed: true }
+  | {
+      kind: 'pull';
+      remote: string;
+      /** Local branch name (must match current HEAD). */
+      branch: string;
+      /** Remote branch name without the remote prefix (e.g. `feature/meter-v2`). */
+      remoteBranch: string;
+      expectedHead: string;
+      strategy?: GitPullStrategy;
+    }
+  | {
+      kind: 'push';
+      remote: string;
+      /** Local branch name to push from. */
+      branch: string;
+      /** Remote branch name without the remote prefix (e.g. `feature/meter-v2`). */
+      remoteBranch: string;
+      /** Set the pushed remote branch as the local branch's upstream (`--set-upstream`). */
+      setUpstream?: boolean;
+      expectedHead: string;
+      confirmed: true;
+    }
   | { kind: 'remote.list' }
   | { kind: 'remote.add'; name: string; url: string }
   | { kind: 'remote.setUrl'; name: string; url: string; expectedUrl: string; confirmed: true }

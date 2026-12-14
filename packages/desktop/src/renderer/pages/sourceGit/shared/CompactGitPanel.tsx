@@ -26,6 +26,7 @@ import { initScmRuntime } from '@renderer/pages/conversation/SourceControl/scmTr
 import { setScmSelectedRepo, useScmUi } from '@renderer/pages/conversation/SourceControl/scmUiStore';
 import { PanelNotice } from '@renderer/pages/conversation/SourceControl/ScmNotices';
 import { requestSourceGitNavigation, useSourceGitRepo } from '../store';
+import { defaultRemoteName, defaultTarget } from './remoteTarget';
 
 export type CompactGitPanelProps = {
   projectId: string;
@@ -139,8 +140,16 @@ export const CompactGitPanel: React.FC<CompactGitPanelProps> = ({ projectId, rep
   }
 
   const localBranches = repo.refs.filter((r) => r.type === 'local');
-  const defaultRemote = repo.remotes.find((r) => r.name === 'origin')?.name ?? repo.remotes[0]?.name ?? '';
+  const defaultRemote = defaultRemoteName(repo.remotes);
   const wt = repo.workingTree;
+  const syncTarget = defaultTarget(wt, repo.remotes);
+  const syncTargetLabel = syncTarget ? `${syncTarget.remote}/${syncTarget.remoteBranch}` : '';
+  const pullTooltip = syncTarget
+    ? t('sourceGit.compact.pullTarget', { target: syncTargetLabel })
+    : t('sourceGit.toolbar.pull');
+  const pushTooltip = syncTarget
+    ? t('sourceGit.compact.pushTarget', { target: syncTargetLabel })
+    : t('sourceGit.toolbar.push');
   const unstaged = wt?.unstaged ?? [];
   const staged = wt?.staged ?? [];
   const conflicted = wt?.conflicted ?? [];
@@ -222,37 +231,51 @@ export const CompactGitPanel: React.FC<CompactGitPanelProps> = ({ projectId, rep
                 }
               />
             </Tooltip>
-            <Tooltip content={t('sourceGit.toolbar.pull')} mini>
+            <Tooltip content={pullTooltip} mini>
               <Button
                 size='mini'
                 type='text'
-                disabled={repo.busy || !defaultRemote || !wt?.branch || !wt?.head}
+                disabled={repo.busy || !syncTarget || !wt?.branch || !wt?.head}
                 icon={<Refresh size='13' />}
                 aria-label={t('sourceGit.toolbar.pull')}
                 onClick={() =>
-                  defaultRemote &&
+                  syncTarget &&
                   wt?.branch &&
                   wt?.head &&
                   void repo.runOperation(
-                    { kind: 'pull', remote: defaultRemote, branch: wt.branch, expectedHead: wt.head },
+                    {
+                      kind: 'pull',
+                      remote: syncTarget.remote,
+                      branch: wt.branch,
+                      remoteBranch: syncTarget.remoteBranch,
+                      expectedHead: wt.head,
+                    },
                     { cancellable: true }
                   )
                 }
               />
             </Tooltip>
-            <Tooltip content={t('sourceGit.toolbar.push')} mini>
+            <Tooltip content={pushTooltip} mini>
               <Button
                 size='mini'
                 type='text'
-                disabled={repo.busy || !defaultRemote || !wt?.branch || !wt?.head}
+                disabled={repo.busy || !syncTarget || !wt?.branch || !wt?.head}
                 icon={<Upload size='13' />}
                 aria-label={t('sourceGit.toolbar.push')}
                 onClick={() =>
-                  defaultRemote &&
+                  syncTarget &&
                   wt?.branch &&
                   wt?.head &&
                   void repo.runOperation(
-                    { kind: 'push', remote: defaultRemote, branch: wt.branch, expectedHead: wt.head, confirmed: true },
+                    {
+                      kind: 'push',
+                      remote: syncTarget.remote,
+                      branch: wt.branch,
+                      remoteBranch: syncTarget.remoteBranch,
+                      setUpstream: !syncTarget.hasUpstream,
+                      expectedHead: wt.head,
+                      confirmed: true,
+                    },
                     { cancellable: true }
                   )
                 }

@@ -5,5 +5,6 @@
  */
 
 export * from './ActionDialogs';
+export * from './RemoteSyncDialog';
 export * from './RepoSidebar';
 export * from './RepoToolbar';

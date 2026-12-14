@@ -151,11 +151,22 @@ export const operationSchema = z.discriminatedUnion('kind', [
       kind: z.literal('pull'),
       remote,
       branch: name,
+      remoteBranch: name,
       strategy: z.enum(['ff-only', 'rebase', 'merge']).optional(),
       ...expectedHead,
     })
     .strict(),
-  z.object({ kind: z.literal('push'), remote, branch: name, ...expectedHead, ...confirmed }).strict(),
+  z
+    .object({
+      kind: z.literal('push'),
+      remote,
+      branch: name,
+      remoteBranch: name,
+      setUpstream: z.boolean().optional(),
+      ...expectedHead,
+      ...confirmed,
+    })
+    .strict(),
   z.object({ kind: z.literal('remote.list') }).strict(),
   z.object({ kind: z.literal('remote.add'), name: remote, url: remoteUrlSchema }).strict(),
   z

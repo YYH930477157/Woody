@@ -252,6 +252,46 @@ describe('git command service', () => {
     );
   });
 
+  it('pushes explicitly to a differently named tracked upstream under push.default=simple', async () => {
+    const repoPath = await makeRepo();
+    const remotePath = await mkdtemp(join(tmpdir(), 'woody-git-remote-'));
+    tempDirs.push(remotePath);
+    await runGit(remotePath, ['init', '--bare']);
+    await runGit(repoPath, ['remote', 'add', 'origin', remotePath]);
+    await runGit(repoPath, ['config', 'push.default', 'simple']);
+    await runGit(repoPath, ['checkout', '-b', 'local-dev']);
+    await runGit(repoPath, ['push', 'origin', 'refs/heads/local-dev:refs/heads/feature/meter-v2']);
+    await runGit(repoPath, ['fetch', 'origin']);
+    await runGit(repoPath, ['branch', '--set-upstream-to=origin/feature/meter-v2', 'local-dev']);
+    await runGit(repoPath, ['commit', '--allow-empty', '-m', 'ahead of upstream']);
+
+    const result = await createGitCommandService().push(repoPath, 'local-dev');
+
+    expect(result.ok).toBe(true);
+    expect(await runGit(remotePath, ['rev-parse', 'refs/heads/feature/meter-v2'])).toBe(
+      await runGit(repoPath, ['rev-parse', 'HEAD'])
+    );
+    await expect(runGit(remotePath, ['rev-parse', '--verify', '--quiet', 'refs/heads/local-dev'])).rejects.toThrow();
+  });
+
+  it('falls back to bare git push when upstream tracks a local branch', async () => {
+    const calls: string[][] = [];
+    const runner = vi.fn(async (args: string[]) => {
+      calls.push(args);
+      if (args[0] === 'symbolic-ref') return { stdout: 'refs/heads/dev\n', stderr: '', exitCode: 0 };
+      if (args[0] === 'rev-parse') return { stdout: 'main\n', stderr: '', exitCode: 0 };
+      if (args[0] === 'config' && args[2] === 'branch.dev.remote') return { stdout: '.\n', stderr: '', exitCode: 0 };
+      if (args[0] === 'config' && args[2] === 'branch.dev.merge')
+        return { stdout: 'refs/heads/main\n', stderr: '', exitCode: 0 };
+      return { stdout: '', stderr: '', exitCode: 0 };
+    });
+
+    const result = await createGitCommandService(runner).push('/repo', 'dev');
+
+    expect(result.ok).toBe(true);
+    expect(calls.at(-1)).toEqual(['push']);
+  });
+
   it('does not push another branch when the worktree switched away from the workflow branch', async () => {
     const repoPath = await makeRepo();
     const remotePath = await mkdtemp(join(tmpdir(), 'woody-git-remote-'));

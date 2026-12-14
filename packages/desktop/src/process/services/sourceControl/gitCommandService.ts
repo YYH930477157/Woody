@@ -274,6 +274,15 @@ export const createGitCommandService = (runner: GitCommandRunner = defaultRunner
         const remote = await resolvePushRemote(repoPath);
         if (remote.ok === false) return pushFailed(remote.error);
         args = ['push', '--set-upstream', remote.name, `refs/heads/${branch}:refs/heads/${branch}`];
+      } else {
+        // Push explicitly to the configured upstream ref so push.default=simple works when names differ.
+        const remoteConfig = await runner(['config', '--get', `branch.${branch}.remote`], { cwd: repoPath });
+        const mergeConfig = await runner(['config', '--get', `branch.${branch}.merge`], { cwd: repoPath });
+        const remote = remoteConfig.exitCode === 0 ? remoteConfig.stdout.trim() : '';
+        const merge = mergeConfig.exitCode === 0 ? mergeConfig.stdout.trim() : '';
+        if (remote && remote !== '.' && merge.startsWith('refs/heads/') && merge.length > 'refs/heads/'.length) {
+          args = ['push', remote, `refs/heads/${branch}:${merge}`];
+        }
       }
       const result = await runner(args, { cwd: repoPath });
       return result.exitCode === 0

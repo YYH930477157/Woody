@@ -354,13 +354,14 @@ export function createGitOperationService(
               };
               await checkBranch();
               await validateName(root, req.branch);
+              await validateName(root, req.remoteBranch);
               await verifyRemote(root, req.remote);
               const fetched = await execute([
                 'fetch',
                 '--progress',
                 '--no-recurse-submodules',
                 req.remote,
-                `refs/heads/${req.branch}`,
+                `refs/heads/${req.remoteBranch}`,
               ]);
               if (fetched.state !== 'complete') return fetched;
               // Fetch may be slow; revalidate immediately before mutating the working tree.
@@ -383,6 +384,7 @@ export function createGitOperationService(
             }
             case 'push':
               await validateName(root, req.branch);
+              await validateName(root, req.remoteBranch);
               await verifyRemote(root, req.remote, true);
               await matches(root, `refs/heads/${req.branch}`, req.expectedHead);
               return execute([
@@ -393,8 +395,9 @@ export function createGitOperationService(
                 '--no-force',
                 '--no-follow-tags',
                 '--recurse-submodules=no',
+                ...(req.setUpstream ? ['--set-upstream'] : []),
                 req.remote,
-                `refs/heads/${req.branch}:refs/heads/${req.branch}`,
+                `refs/heads/${req.branch}:refs/heads/${req.remoteBranch}`,
               ]);
             case 'remote.add':
               return execute(['remote', 'add', req.name, req.url]);

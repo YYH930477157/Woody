@@ -54,6 +54,7 @@ describe('reviewed repository identity', () => {
       kind: 'pull',
       remote: 'origin',
       branch: 'main',
+      remoteBranch: 'main',
       expectedHead: head,
     });
     expect(outcome.state).toBe('blocked');
@@ -81,6 +82,7 @@ describe('reviewed repository identity', () => {
       kind: 'pull',
       remote: 'origin',
       branch: 'main',
+      remoteBranch: 'main',
       expectedHead: head,
     });
     expect(outcome.state).toBe('blocked');
@@ -103,6 +105,7 @@ describe('reviewed repository identity', () => {
       kind: 'pull',
       remote: 'origin',
       branch: 'main',
+      remoteBranch: 'main',
       expectedHead: head,
     });
     expect(result.state).toBe('blocked');
