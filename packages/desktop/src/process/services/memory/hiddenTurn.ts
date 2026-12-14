@@ -6,6 +6,8 @@
  * The caller can cancel it, which the send box does before the user's next message.
  */
 
+import { markInternalPrompt } from '@/common/chat/chatLib';
+
 export type Request = <T>(method: string, path: string, body?: unknown) => Promise<T>;
 
 type Runtime = { is_processing?: boolean; can_send_message?: boolean; turn_id?: string | null };
@@ -97,7 +99,7 @@ export function startHiddenTurn(
       throw new HiddenTurnError('busy');
     if (cancelled) throw new HiddenTurnError('cancelled');
     const sent = await request<{ turn_id: string; msg_id: string }>('POST', `${base}/messages`, {
-      content: prompt,
+      content: markInternalPrompt(prompt),
       hidden: true,
     });
     turnId = sent.turn_id;

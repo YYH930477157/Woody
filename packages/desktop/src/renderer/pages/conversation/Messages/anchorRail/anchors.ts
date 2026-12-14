@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { internalTurnMessageIds } from '@/common/chat/chatLib';
 import type { TMessage } from '@/common/chat/chatLib';
 import {
   isTextMessage,
@@ -34,11 +35,13 @@ const PREVIEW_MAX_LEN = 120;
  * reply of its turn so the hover card can show a two-line preview.
  */
 export const buildMessageAnchors = (messages: TMessage[]): MessageAnchorItem[] => {
+  const hiddenInternalIds = internalTurnMessageIds(messages);
   const anchors: MessageAnchorItem[] = [];
   let current: MessageAnchorItem | null = null;
 
   for (const message of messages) {
     if (message.hidden) continue;
+    if (hiddenInternalIds.has(message.id)) continue;
     if (!isTextMessage(message)) continue;
 
     const text = normalizeText(message.content.content || '');

@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { INTERNAL_TURN_MARKER } from '@/common/chat/chatLib';
 import { createMemoryService } from '@process/services/memory/service';
 import { legacyMemoryDirectory, memoryDirectory } from '@process/services/memory/paths';
 
@@ -158,6 +159,7 @@ describe('distilling memories when a conversation goes quiet', () => {
     const sends = api.hiddenSends();
     expect(sends.map((call) => call.path)).toEqual(['/api/conversations/chat/messages']);
     expect(sends[0].body).toMatchObject({ hidden: true });
+    expect((sends[0].body as { content: string }).content.startsWith(`${INTERNAL_TURN_MARKER}\n`)).toBe(true);
     expect((sends[0].body as { content: string }).content).toContain('Existing memories (MEMORY.md):\n(none yet)');
     expect(fs.readFileSync(path.join(directory(), 'MEMORY.md'), 'utf8')).toBe(
       '- [报警阈值](alarm-threshold.md) — 过流阈值存在 EEPROM\n'

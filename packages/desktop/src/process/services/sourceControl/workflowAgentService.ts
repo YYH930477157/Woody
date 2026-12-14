@@ -3,6 +3,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 
 import { httpRequest } from '@/common/adapter/httpBridge';
+import { markInternalPrompt } from '@/common/chat/chatLib';
 import type { CommitMessageFields } from '@/common/types/sourceControl/gitWorkflowTypes';
 import type { TConversationRuntimeSummary } from '@/common/config/storage';
 import type { CommitWorkflowRepair } from './commitWorkflowService';
@@ -274,7 +275,8 @@ const extractDraftRecord = (answer: string): Record<string, unknown> | null => {
 
 /**
  * Accept only a draft with every required field, never fabricated defaults.
- * Test steps may be empty: only the user knows the self-test they ran.
+ * The model proposes key test steps and the user may edit them; an empty `tests`
+ * value still parses so a weak model never blocks the whole draft.
  */
 export const parseCommitDraft = (answer: string): CommitMessageFields => {
   const trimmed = answer.trim();
@@ -485,33 +487,27 @@ export const createWorkflowAgentService = (dependencies: Partial<AgentDependenci
       onTurnAccepted?: (turnId: string) => void
     ): Promise<CommitMessageFields> => {
       const diffContext = await readDiff(repoPath, selectedPaths).catch(() => '');
+      const prompt = [
+        'Draft a concise commit message based on this conversation and the selected changes.',
+        `Repository: ${repoPath}`,
+        `Selected files: ${JSON.stringify(selectedPaths)}`,
+        'Do not modify any files, run builds, stage, commit, push, or change branches.',
+        'Follow this exact five-section commit template. The JSON values are the text after each colon; do not include the outer labels in the values.',
+        COMMIT_MESSAGE_TEMPLATE,
+        'Keep every field extremely brief and precise: no file names or paths, no low-level implementation details, no verbose prose, and nothing repeated across fields.',
+        'For 修改原因, one short line: exactly 【BUG[x]】, 【REQ[x]】, or 【OPT】 followed by one concise sentence (about 15-30 chars). Use x when no PMS number exists.',
+        'For 修改范围, return only the one module where the main change is, as a single tag with nothing after it, even when the files touch several modules: 【计量】, not 【计量】【显示】 or 计量、显示. Use a listed module; if none applies, a short custom name beginning with $, such as 【$技能标签】.',
+        'For 修改方案, state concisely what was changed without code details or reasons. For a single change, write one short sentence of at most about 30 characters (such as 修正状态字更新条件). When there are multiple distinct points, separate each point onto its own numbered line with \\n (e.g. "1. 修正状态字更新条件\\n2. 补充越界保护"), at most 3-4 short points, never one long paragraph.',
+        'For 影响评估, use exactly one of 【EEPROM】, 【DATAFLASH】, 【LEGAL】, 【兼容性】, 【效率】, 【其他】, or 【无影响】. For no impact, return only 【无影响】. If EEPROM (EE) or DataFlash storage structure/layout (address, struct size, field order, NVM mapping) is affected, use 【EEPROM】 or 【DATAFLASH】 followed by a brief note of the storage structure change (e.g. 【EEPROM】费率参数结构体新增字段，升级需初始化 or 【DATAFLASH】曲线存储块布局调整). For other impacts, follow the tag with one brief phrase. No risk analysis or speculation.',
+        'For 测试步骤, write the 2-4 most important functional test steps that verify the changed behaviour, ordered by importance, each on its own numbered line separated with \\n. Each step is one short sentence naming the action and the expected result (e.g. "1. 切换到费率2后抄读当前费率号，应为2\\n2. 掉电再上电后抄读费率参数，应与掉电前一致"). Cover the main path first, then the most likely regression (power loss / re-power, boundary values, or the old behaviour that must still work). If the conversation shows a test that was actually run, include it with its observed result. Never claim a result that was not observed: untested steps are written as action + expected result, not as "passed". Never mention compiling, building, static scans, lint or type checks: the commit workflow runs those itself.',
+        'Return ONLY a valid JSON object (use \\n inside strings for line breaks, no surrounding prose) with the string fields reason, scope, solution, impact and tests. All five fields must be nonempty.',
+        'Use the conversation language for the field content. Preserve any nonempty user draft fields, but remove duplicated outer template labels if present.',
+        `User draft: ${JSON.stringify(fields)}`,
+        ...(diffContext ? [`Selected changes summary:\n${diffContext}`] : []),
+        ...(verification ? [`Workflow checks (context only, not test steps): ${verification}`] : []),
+      ].join('\n');
       return parseCommitDraft(
-        await run(
-          conversationId,
-          repoPath,
-          selectedPaths,
-          [
-            'Draft a concise commit message based on this conversation and the selected changes.',
-            `Repository: ${repoPath}`,
-            `Selected files: ${JSON.stringify(selectedPaths)}`,
-            'Do not modify any files, run builds, stage, commit, push, or change branches.',
-            'Follow this exact five-section commit template. The JSON values are the text after each colon; do not include the outer labels in the values.',
-            COMMIT_MESSAGE_TEMPLATE,
-            'Keep every field extremely brief and precise: no file names or paths, no low-level implementation details, no verbose prose, and nothing repeated across fields.',
-            'For 修改原因, one short line: exactly 【BUG[x]】, 【REQ[x]】, or 【OPT】 followed by one concise sentence (about 15-30 chars). Use x when no PMS number exists.',
-            'For 修改范围, return only the one module where the main change is, as a single tag with nothing after it, even when the files touch several modules: 【计量】, not 【计量】【显示】 or 计量、显示. Use a listed module; if none applies, a short custom name beginning with $, such as 【$技能标签】.',
-            'For 修改方案, state concisely what was changed without code details or reasons. For a single change, write one short sentence of at most about 30 characters (such as 修正状态字更新条件). When there are multiple distinct points, separate each point onto its own numbered line with \\n (e.g. "1. 修正状态字更新条件\\n2. 补充越界保护"), at most 3-4 short points, never one long paragraph.',
-            'For 影响评估, use exactly one of 【EEPROM】, 【DATAFLASH】, 【LEGAL】, 【兼容性】, 【效率】, 【其他】, or 【无影响】. For no impact, return only 【无影响】. If EEPROM (EE) or DataFlash storage structure/layout (address, struct size, field order, NVM mapping) is affected, use 【EEPROM】 or 【DATAFLASH】 followed by a brief note of the storage structure change (e.g. 【EEPROM】费率参数结构体新增字段，升级需初始化 or 【DATAFLASH】曲线存储块布局调整). For other impacts, follow the tag with one brief phrase. No risk analysis or speculation.',
-            'For 测试步骤, write only functional self-tests seen in this conversation that exercise the changed behavior (such as on a meter, test bench, serial port, debugger, or unit/integration test case) with brief results. For a single test, write one short sentence; when there are multiple test points, separate each point onto its own numbered line with \\n (e.g. "1. 表计验证费率切换正常\\n2. 掉电上电抄读EE参数无异常"), never one long paragraph. Never mention compiling, building, static scans, lint or type checks: the commit workflow runs those itself. If there is no such test, return an empty string so the user can fill it in; never claim tests you have not observed.',
-            'Return ONLY a valid JSON object (use \\n inside strings for line breaks, no surrounding prose) with the string fields reason, scope, solution, impact and tests. All but tests must be nonempty.',
-            'Use the conversation language for the field content. Preserve any nonempty user draft fields, but remove duplicated outer template labels if present.',
-            `User draft: ${JSON.stringify(fields)}`,
-            ...(diffContext ? [`Selected changes summary:\n${diffContext}`] : []),
-            ...(verification ? [`Workflow checks (context only, not test steps): ${verification}`] : []),
-          ].join('\n'),
-          false,
-          onTurnAccepted
-        )
+        await run(conversationId, repoPath, selectedPaths, markInternalPrompt(prompt), false, onTurnAccepted)
       );
     },
   };

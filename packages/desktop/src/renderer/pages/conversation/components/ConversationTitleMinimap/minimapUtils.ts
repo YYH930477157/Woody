@@ -6,7 +6,7 @@
 
 // Pure utility functions for the conversation minimap panel.
 
-import type { IMessageText, TMessage } from '@/common/chat/chatLib';
+import { internalTurnMessageIds, type IMessageText, type TMessage } from '@/common/chat/chatLib';
 import React from 'react';
 import {
   defaultVisualStyle,
@@ -161,8 +161,11 @@ export const buildTurnPreview = (messages: TMessage[]): TurnPreviewItem[] => {
   const turns: TurnPreviewItem[] = [];
   let turnIndex = 0;
   let currentTurn: TurnPreviewItem | null = null;
+  // Hidden prompts (cron, commit drafts, memory) and internal-turn replies never show in the chat, so skip them here too.
+  const internalIds = internalTurnMessageIds(messages);
 
   for (const message of messages) {
+    if (message.hidden || internalIds.has(message.id)) continue;
     if (!isTextMessage(message)) continue;
 
     const text = normalizeText(message.content.content || '');

@@ -5,6 +5,7 @@
  */
 
 import type { IConversationArtifact } from '@/common/adapter/ipcBridge';
+import { internalTurnMessageIds } from '@/common/chat/chatLib';
 import type {
   IMessageAcpToolCall,
   IMessageText,
@@ -396,6 +397,7 @@ const MessageList: React.FC<{ className?: string; emptySlot?: React.ReactNode }>
   // the messages themselves stay on the activity board.
   const { collapse: collapseTeammates } = useTeammateDigest();
   const list = useMemo(() => (collapseTeammates ? foldTeammateRuns(rawList) : rawList), [collapseTeammates, rawList]);
+  const hiddenInternalIds = useMemo(() => internalTurnMessageIds(list), [list]);
   const isMessageListLoading = useMessageListLoading();
   const pagination = useMessagePaginationState();
   const artifacts = useConversationArtifacts();
@@ -467,8 +469,9 @@ const MessageList: React.FC<{ className?: string; emptySlot?: React.ReactNode }>
 
     for (let i = 0, len = list.length; i < len; i++) {
       const message = list[i];
-      // Skip hidden and available_commands messages
+      // Skip hidden, internal-turn, and available_commands messages
       if (message.hidden) continue;
+      if (hiddenInternalIds.has(message.id)) continue;
       if (message.type === 'available_commands') continue;
       // A plan renders in ConversationPlanBar, never in the stream. Filtered
       // here rather than rendered as null: a null row still occupies a slot.
@@ -525,7 +528,7 @@ const MessageList: React.FC<{ className?: string; emptySlot?: React.ReactNode }>
     return [...groupTurnProcess(result, isProcessing), ...visibleArtifacts].toSorted(
       (a, b) => getProcessedItemCreatedAt(a) - getProcessedItemCreatedAt(b)
     );
-  }, [artifacts, isProcessing, list]);
+  }, [artifacts, hiddenInternalIds, isProcessing, list]);
 
   // Finished turns fold their process by default; the reader's choice per turn wins.
   const [turnFoldChoices, setTurnFoldChoices] = useState<Record<string, boolean>>({});

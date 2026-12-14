@@ -1136,3 +1136,48 @@ export const transformMessage = (message: IResponseMessage): TMessage | undefine
   }
   return transformed;
 };
+
+/**
+ * Prefix prepended to hidden user prompts whose replies are internal bookkeeping
+ * (such as commit message drafting and memory distillation) and should not appear
+ * in the chat UI.
+ */
+export const INTERNAL_TURN_MARKER = '[woody:internal]';
+
+/**
+ * Mark a hidden prompt as an internal turn so the chat UI hides both the prompt
+ * and all following agent messages belonging to that turn.
+ */
+export const markInternalPrompt = (prompt: string): string => `${INTERNAL_TURN_MARKER}\n${prompt}`;
+
+const isInternalTurnPrompt = (message: TMessage): boolean =>
+  message.hidden === true &&
+  message.position === 'right' &&
+  message.type === 'text' &&
+  typeof message.content?.content === 'string' &&
+  message.content.content.trimStart().startsWith(INTERNAL_TURN_MARKER);
+
+/**
+ * Collect message IDs belonging to internal hidden turns so UI views can skip
+ * their replies (text, tool calls, thinking, tips, etc.).
+ *
+ * Scheduled (cron) tasks also send hidden user prompts, but without
+ * `INTERNAL_TURN_MARKER`, so their turns are never matched and their replies
+ * remain visible to the user.
+ */
+export const internalTurnMessageIds = (messages: TMessage[]): Set<string> => {
+  const ids = new Set<string>();
+  let inInternalTurn = false;
+
+  for (const message of messages) {
+    if (message.position === 'right') {
+      inInternalTurn = isInternalTurnPrompt(message);
+      continue;
+    }
+    if (inInternalTurn) {
+      ids.add(message.id);
+    }
+  }
+
+  return ids;
+};

@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { markInternalPrompt } from '@/common/chat/chatLib';
 import type { TMessage } from '@/common/chat/chatLib';
 import { buildMessageAnchors } from '@/renderer/pages/conversation/Messages/anchorRail/anchors';
 import { describe, expect, it } from 'vitest';
@@ -84,6 +85,21 @@ describe('buildMessageAnchors', () => {
 
     expect(anchors).toHaveLength(1);
     expect(anchors[0]).toMatchObject({ index: 1, question: 'real question', answer: 'real answer' });
+  });
+
+  it('excludes internal hidden turn replies from anchor previews between visible turns', () => {
+    const anchors = buildMessageAnchors([
+      textMessage('u1', 'right', 'first question'),
+      toolMessage('tool-1'),
+      textMessage('internal-prompt', 'right', markInternalPrompt('draft commit message'), { hidden: true }),
+      textMessage('internal-reply', 'left', '{"reason":"internal draft"}'),
+      textMessage('u2', 'right', 'second question'),
+      textMessage('a2', 'left', 'second answer'),
+    ]);
+
+    expect(anchors).toHaveLength(2);
+    expect(anchors[0]).toMatchObject({ index: 1, question: 'first question', answer: '', messageId: 'u1' });
+    expect(anchors[1]).toMatchObject({ index: 2, question: 'second question', answer: 'second answer' });
   });
 
   it('normalizes whitespace so preview lines stay single-line', () => {

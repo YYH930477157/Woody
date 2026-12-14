@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { INTERNAL_TURN_MARKER } from '@/common/chat/chatLib';
 import {
   createWorkflowAgentService,
   dropCheckOnlyNotes,
@@ -85,8 +86,29 @@ describe('existing conversation workflow agent', () => {
     expect(prompt).toContain('never one long paragraph');
     expect(prompt).toContain('No risk analysis or speculation');
     expect(prompt).toContain('Never mention compiling, building, static scans, lint or type checks');
-    expect(prompt).toContain('return an empty string so the user can fill it in');
+    expect(prompt).toContain('2-4 most important');
+    expect(prompt).toContain('expected result');
+    expect(prompt).toContain('All five fields must be nonempty');
     expect(prompt).not.toContain('Workflow checks');
+  });
+  it('marks commit draft prompts as internal turns while keeping repair prompts visible', async () => {
+    const draftRequest = backend();
+    const draftService = createWorkflowAgentService({
+      request: draftRequest as Request,
+      capture: async () => new Map(),
+    });
+    await draftService.generateMessage('chat', 'repo', ['a.cpp'], fields, '');
+    const draftPrompt = (draftRequest.mock.calls[1]?.[2] as { content?: string } | undefined)?.content ?? '';
+    expect(draftPrompt.startsWith(`${INTERNAL_TURN_MARKER}\n`)).toBe(true);
+
+    const repairRequest = backend('fixed');
+    const repairService = createWorkflowAgentService({
+      request: repairRequest as Request,
+      capture: async () => new Map(),
+    });
+    await repairService.repair('chat')({ repoPath: 'repo', selectedPaths: ['a.cpp'], diagnostics: [], attempt: 1 });
+    const repairPrompt = (repairRequest.mock.calls[1]?.[2] as { content?: string } | undefined)?.content ?? '';
+    expect(repairPrompt.startsWith(INTERNAL_TURN_MARKER)).toBe(false);
   });
   it('blocks before sending when no current conversation is available', async () => {
     const request = backend();
