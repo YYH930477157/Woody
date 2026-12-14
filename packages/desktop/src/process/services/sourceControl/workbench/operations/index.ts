@@ -298,7 +298,9 @@ export function createGitOperationService(
             case 'cherry-pick':
             case 'revert':
             case 'rebase': {
-              if ((await git(root, ['status', '--porcelain=v1', '--untracked-files=all'])).stdout)
+              // Git refuses by itself when an untracked file would be overwritten (reported as `localChanges`).
+              const untrackedMode = req.kind === 'rebase' ? '--untracked-files=all' : '--untracked-files=no';
+              if ((await git(root, ['status', '--porcelain=v1', untrackedMode])).stdout)
                 throw new OperationBlocked(
                   'A clean working tree and index are required before history operations',
                   'dirtyWorktree'
@@ -320,18 +322,36 @@ export function createGitOperationService(
               await matches(root, req.target, req.target);
               await checkHistoryIdentity(req.expectedHead, req.expectedBranch);
               return execute(['reset', `--${req.mode}`, req.target]);
-            case 'branch.create':
+            case 'branch.create': {
               await validateName(root, req.name);
-              return execute(['branch', '--no-track', req.name, await resolve(root, req.startPoint)]);
-            case 'branch.switch':
+              const startCommit = await resolve(root, req.startPoint);
+              if (req.upstream) await resolve(root, req.upstream);
+              const created = await execute(['branch', '--no-track', req.name, startCommit]);
+              if (created.state !== 'complete' || !req.upstream) return created;
+              const tracked = await execute(['branch', `--set-upstream-to=${req.upstream}`, req.name]);
+              return { ...tracked, output: [created.output, tracked.output].filter(Boolean).join('\n') };
+            }
+            case 'branch.switch': {
               await validateName(root, req.name);
               await resolve(root, `refs/heads/${req.name}`);
-              return execute(['switch', '--no-guess', '--', req.name]);
+              const doSwitch = () => execute(['switch', '--no-guess', '--', req.name]);
+              return req.autoStash
+                ? withAutoStash(root, git, runPlain, doSwitch, `Woody: auto-stash before switching to ${req.name}`)
+                : doSwitch();
+            }
             case 'branch.rename':
               await validateName(root, req.name);
               await validateName(root, req.newName);
               await matches(root, `refs/heads/${req.name}`, req.expectedRef);
               return execute(['branch', '-m', req.name, req.newName]);
+            case 'branch.setUpstream':
+              await validateName(root, req.name);
+              await matches(root, `refs/heads/${req.name}`, req.expectedRef);
+              if (req.upstream) {
+                await resolve(root, req.upstream);
+                return execute(['branch', `--set-upstream-to=${req.upstream}`, req.name]);
+              }
+              return execute(['branch', '--unset-upstream', req.name]);
             case 'branch.delete':
               await validateName(root, req.name);
               await matches(root, `refs/heads/${req.name}`, req.expectedRef);

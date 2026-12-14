@@ -51,9 +51,29 @@ export type GitOperationRequest =
       expectedBranch: string | null;
       confirmed: true;
     }
-  | { kind: 'branch.create'; name: string; startPoint: string; expectedHead: string }
-  | { kind: 'branch.switch'; name: string; expectedHead: string }
+  | {
+      kind: 'branch.create';
+      name: string;
+      startPoint: string;
+      /** Full remote-tracking ref (`refs/remotes/<remote>/<branch>`) for the new branch to track. */
+      upstream?: string;
+      expectedHead: string;
+    }
+  | {
+      kind: 'branch.switch';
+      name: string;
+      /** Stash tracked local changes before switching and reapply them afterwards. */
+      autoStash?: boolean;
+      expectedHead: string;
+    }
   | { kind: 'branch.rename'; name: string; newName: string; expectedRef: string; expectedHead: string; confirmed: true }
+  | {
+      kind: 'branch.setUpstream';
+      name: string;
+      /** Full remote-tracking ref (`refs/remotes/<remote>/<branch>`), or `null` to remove the upstream. */
+      upstream: string | null;
+      expectedRef: string;
+    }
   | {
       kind: 'branch.delete';
       name: string;

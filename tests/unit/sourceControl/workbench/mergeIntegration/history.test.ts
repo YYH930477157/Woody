@@ -83,9 +83,16 @@ describe('reviewed history operations', () => {
   it('requires confirmation, exact branch identity and a clean worktree', async () => {
     const request = { kind: 'merge', target, expectedHead: head, expectedBranch: 'main', confirmed: true } as const;
     expect((await operate({ ...request, expectedBranch: 'feature' })).state).toBe('blocked');
-    await writeFile(path.join(root, 'untracked'), 'preserve');
-    expect((await operate(request)).state).toBe('blocked');
+    // A modified tracked file still blocks the merge.
+    const original = await readFile(path.join(root, 'file'), 'utf8');
+    await writeFile(path.join(root, 'file'), 'uncommitted\n');
+    expect(await operate(request)).toMatchObject({ state: 'blocked', reason: 'dirtyWorktree' });
     expect(git('rev-parse', 'HEAD')).toBe(head);
+    await writeFile(path.join(root, 'file'), original);
+    // An untracked file the merge does not touch no longer blocks it, and survives it.
+    await writeFile(path.join(root, 'untracked'), 'preserve');
+    expect((await operate(request)).state).toBe('complete');
+    expect(await readFile(path.join(root, 'untracked'), 'utf8')).toBe('preserve');
   });
   it('fast-forwards a clean merge and reverts using Git original message semantics', async () => {
     expect(

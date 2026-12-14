@@ -4,6 +4,7 @@ import { hashSchema, relativePathSchema, revisionSchema } from '../validation';
 export const operationIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
 
 const name = revisionSchema.refine((value) => !/[~^:?*[\\\s]|\.\.|@\{|\/$|^\//.test(value), 'Invalid ref name');
+const remoteTrackingRef = name.refine((value) => value.startsWith('refs/remotes/'));
 const remote = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/);
 const stash = z.string().regex(/^stash@\{(?:0|[1-9][0-9]{0,5})\}$/);
 /** Azure DevOps addresses repositories as `https://org@dev.azure.com/org/...`: there the user name is not a secret. */
@@ -128,10 +129,26 @@ export const operationSchema = z.discriminatedUnion('kind', [
       ...confirmed,
     })
     .strict(),
-  z.object({ kind: z.literal('branch.create'), name, startPoint: revisionSchema, ...expectedHead }).strict(),
-  z.object({ kind: z.literal('branch.switch'), name, ...expectedHead }).strict(),
+  z
+    .object({
+      kind: z.literal('branch.create'),
+      name,
+      startPoint: revisionSchema,
+      upstream: remoteTrackingRef.optional(),
+      ...expectedHead,
+    })
+    .strict(),
+  z.object({ kind: z.literal('branch.switch'), name, autoStash: z.boolean().optional(), ...expectedHead }).strict(),
   z
     .object({ kind: z.literal('branch.rename'), name, newName: name, ...expectedHead, ...expectedRef, ...confirmed })
+    .strict(),
+  z
+    .object({
+      kind: z.literal('branch.setUpstream'),
+      name,
+      upstream: remoteTrackingRef.nullable(),
+      ...expectedRef,
+    })
     .strict(),
   z
     .object({

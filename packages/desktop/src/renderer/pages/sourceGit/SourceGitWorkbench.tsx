@@ -18,7 +18,7 @@ import { initScmRuntime } from '@renderer/pages/conversation/SourceControl/scmTr
 import { setScmSelectedRepo, useScmUi } from '@renderer/pages/conversation/SourceControl/scmUiStore';
 import { resolveRepositoryPath } from '@renderer/pages/conversation/SourceControl/scmSelectionStore';
 import { ActionDialogs, RemoteSyncDialog, RepoSidebar, RepoToolbar, type SourceGitDialogState } from './components';
-import { defaultTarget } from './shared/remoteTarget';
+import { defaultTarget, splitUpstream } from './shared/remoteTarget';
 import { consumeSourceGitNavigation, useSourceGitNav, useSourceGitRepo, type SourceGitViewKind } from './store';
 import { CommitsView, FileInspectorView, StashesView, WorkingCopyView, type FileInspectorMode } from './views';
 import styles from './SourceGitWorkbench.module.css';
@@ -176,12 +176,34 @@ export const SourceGitWorkbench: React.FC<SourceGitWorkbenchProps> = ({
     setActiveView('commits');
   }, []);
 
-  const handleCheckoutBranch = useCallback(
+  const requestCheckout = useCallback(
     (branchName: string) => {
       if (!wt?.head) return;
+      if (hasLocalChanges) {
+        setDialog({ kind: 'checkout', name: branchName });
+        return;
+      }
       void repo.runOperation({ kind: 'branch.switch', name: branchName, expectedHead: wt.head });
     },
-    [wt?.head, repo.runOperation]
+    [wt?.head, hasLocalChanges, repo.runOperation]
+  );
+
+  const handleCheckoutRemote = useCallback(
+    (ref: GitWorkbenchRef) => {
+      const existing = repo.refs.find((r) => r.type === 'local' && r.upstream === ref.name);
+      if (existing) {
+        if (!existing.current) requestCheckout(existing.name);
+        return;
+      }
+      const defaultName = splitUpstream(ref.name, repo.remotes)?.branch ?? ref.name;
+      setDialog({
+        kind: 'createBranch',
+        startPoint: ref.fullName,
+        defaultName,
+        upstream: ref.fullName,
+      });
+    },
+    [repo.refs, repo.remotes, requestCheckout]
   );
 
   const handleMergeBranch = useCallback(
@@ -435,9 +457,11 @@ export const SourceGitWorkbench: React.FC<SourceGitWorkbenchProps> = ({
             stashCount={repo.stashes.length}
             hasRemote={repo.remotes.length > 0}
             busy={repo.busy}
-            onCheckoutBranch={handleCheckoutBranch}
+            onCheckoutBranch={requestCheckout}
+            onCheckoutRemote={handleCheckoutRemote}
             onMergeBranch={handleMergeBranch}
             onRebaseOnto={handleRebaseOnto}
+            onSetUpstream={(ref) => setDialog({ kind: 'setUpstream', ref })}
             onRenameBranch={(ref) => setDialog({ kind: 'renameBranch', ref })}
             onDeleteBranch={handleDeleteBranch}
             onCreateBranchFrom={(startPoint) => setDialog({ kind: 'createBranch', startPoint })}
@@ -638,13 +662,45 @@ export const SourceGitWorkbench: React.FC<SourceGitWorkbenchProps> = ({
         dialog={dialog}
         busy={repo.busy}
         remotes={repo.remotes}
+        refs={repo.refs}
+        hasLocalChanges={hasLocalChanges}
         onClose={() => setDialog(null)}
-        onCreateBranch={async (name, startPoint, checkoutAfter) => {
+        onCreateBranch={async (name, startPoint, options) => {
           if (!wt?.head) return;
-          const res = await repo.runOperation({ kind: 'branch.create', name, startPoint, expectedHead: wt.head });
-          if (res.state === 'complete' && checkoutAfter) {
-            await repo.runOperation({ kind: 'branch.switch', name, expectedHead: wt.head });
+          const res = await repo.runOperation({
+            kind: 'branch.create',
+            name,
+            startPoint,
+            ...(options.upstream ? { upstream: options.upstream } : {}),
+            expectedHead: wt.head,
+          });
+          if (res.state === 'complete' && options.checkoutAfter) {
+            const switched = await repo.runOperation({
+              kind: 'branch.switch',
+              name,
+              ...(options.autoStash ? { autoStash: true } : {}),
+              expectedHead: wt.head,
+            });
+            if (switched.state === 'conflict') setActiveView('changes');
           }
+        }}
+        onCheckout={async (name, autoStash) => {
+          if (!wt?.head) return;
+          const outcome = await repo.runOperation({
+            kind: 'branch.switch',
+            name,
+            ...(autoStash ? { autoStash: true } : {}),
+            expectedHead: wt.head,
+          });
+          if (outcome.state === 'conflict') setActiveView('changes');
+        }}
+        onSetUpstream={async (ref, upstream) => {
+          await repo.runOperation({
+            kind: 'branch.setUpstream',
+            name: ref.name,
+            upstream,
+            expectedRef: ref.hash,
+          });
         }}
         onRenameBranch={async (ref, newName) => {
           if (!wt?.head) return;

@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Checkbox, Input, Modal, Radio, Select } from '@arco-design/web-react';
 import { useTranslation } from 'react-i18next';
 import type { GitRemote, GitResetMode } from '@/common/types/sourceControl/operationTypes';
@@ -13,13 +13,21 @@ import { defaultRemoteName } from '../shared/remoteTarget';
 
 export type SourceGitDialogState =
   | null
-  | { kind: 'createBranch'; startPoint: string }
+  | { kind: 'createBranch'; startPoint: string; defaultName?: string; upstream?: string }
+  | { kind: 'checkout'; name: string }
+  | { kind: 'setUpstream'; ref: GitWorkbenchRef }
   | { kind: 'renameBranch'; ref: GitWorkbenchRef }
   | { kind: 'createTag'; target: string }
   | { kind: 'pushTag'; ref: GitWorkbenchRef }
   | { kind: 'saveStash' }
   | { kind: 'reset'; target: string; subject: string }
   | { kind: 'reword'; hash: string; initialMessage: string };
+
+export type CreateBranchOptions = {
+  checkoutAfter: boolean;
+  upstream?: string;
+  autoStash: boolean;
+};
 
 export type CreateTagOptions = {
   message?: string;
@@ -30,8 +38,12 @@ export type ActionDialogsProps = {
   dialog: SourceGitDialogState;
   busy: boolean;
   remotes: GitRemote[];
+  refs: GitWorkbenchRef[];
+  hasLocalChanges: boolean;
   onClose: () => void;
-  onCreateBranch: (name: string, startPoint: string, checkoutAfter: boolean) => Promise<void>;
+  onCreateBranch: (name: string, startPoint: string, options: CreateBranchOptions) => Promise<void>;
+  onCheckout: (name: string, autoStash: boolean) => Promise<void>;
+  onSetUpstream: (ref: GitWorkbenchRef, upstream: string | null) => Promise<void>;
   onRenameBranch: (ref: GitWorkbenchRef, newName: string) => Promise<void>;
   onCreateTag: (name: string, target: string, options: CreateTagOptions) => Promise<void>;
   onPushTag: (ref: GitWorkbenchRef, remote: string) => Promise<void>;
@@ -40,6 +52,20 @@ export type ActionDialogsProps = {
   onReword: (hash: string, message: string) => Promise<void>;
 };
 
+function getInitialText(dialog: SourceGitDialogState): string {
+  if (!dialog) return '';
+  if (dialog.kind === 'createBranch') return dialog.defaultName ?? '';
+  if (dialog.kind === 'renameBranch') return dialog.ref.name;
+  if (dialog.kind === 'reword') return dialog.initialMessage;
+  return '';
+}
+
+function resolveInitialUpstream(dialog: SourceGitDialogState, refs: GitWorkbenchRef[]): string {
+  if (dialog?.kind !== 'setUpstream' || !dialog.ref.upstream) return '';
+  const matched = refs.find((r) => r.type === 'remote' && r.name === dialog.ref.upstream);
+  return matched?.fullName ?? '';
+}
+
 /**
  * Shared modal dialogs for SourceGit branch, tag, stash, reset, and commit reword actions.
  */
@@ -47,8 +73,12 @@ export const ActionDialogs: React.FC<ActionDialogsProps> = ({
   dialog,
   busy,
   remotes,
+  refs,
+  hasLocalChanges,
   onClose,
   onCreateBranch,
+  onCheckout,
+  onSetUpstream,
   onRenameBranch,
   onCreateTag,
   onPushTag,
@@ -57,31 +87,41 @@ export const ActionDialogs: React.FC<ActionDialogsProps> = ({
   onReword,
 }) => {
   const { t } = useTranslation();
-  const [text, setText] = useState('');
+  const [text, setText] = useState(() => getInitialText(dialog));
   const [flag, setFlag] = useState(true);
+  const [trackUpstream, setTrackUpstream] = useState(true);
+  const [localChangesAction, setLocalChangesAction] = useState<'stash' | 'none'>('stash');
+  const [selectedUpstream, setSelectedUpstream] = useState(() => resolveInitialUpstream(dialog, refs));
   const [resetMode, setResetMode] = useState<GitResetMode>('mixed');
   const [tagMessage, setTagMessage] = useState('');
   const [pushTagAfterCreate, setPushTagAfterCreate] = useState(false);
   const [selectedRemote, setSelectedRemote] = useState(() => defaultRemoteName(remotes));
 
-  const remotesRef = useRef(remotes);
-  remotesRef.current = remotes;
+  const latestRef = useRef({ remotes, refs });
+  latestRef.current = { remotes, refs };
 
   useEffect(() => {
     if (!dialog) return;
-    if (dialog.kind === 'renameBranch') setText(dialog.ref.name);
-    else if (dialog.kind === 'reword') setText(dialog.initialMessage);
-    else setText('');
+    setText(getInitialText(dialog));
     setFlag(true);
+    setTrackUpstream(true);
+    setLocalChangesAction('stash');
+    setSelectedUpstream(resolveInitialUpstream(dialog, latestRef.current.refs));
     setResetMode('mixed');
     setTagMessage('');
     setPushTagAfterCreate(false);
-    setSelectedRemote(defaultRemoteName(remotesRef.current));
+    setSelectedRemote(defaultRemoteName(latestRef.current.remotes));
   }, [dialog]);
+
+  const localBranchNames = useMemo(() => new Set(refs.filter((r) => r.type === 'local').map((r) => r.name)), [refs]);
+  const remoteRefs = useMemo(() => refs.filter((r) => r.type === 'remote'), [refs]);
 
   if (!dialog) return null;
 
   if (dialog.kind === 'createBranch') {
+    const trimmedName = text.trim();
+    const duplicateName = Boolean(trimmedName) && localBranchNames.has(trimmedName);
+    const shortUpstream = dialog.upstream?.replace(/^refs\/remotes\//, '');
     return (
       <Modal
         visible
@@ -89,10 +129,15 @@ export const ActionDialogs: React.FC<ActionDialogsProps> = ({
         okText={t('common.create')}
         cancelText={t('common.cancel')}
         confirmLoading={busy}
-        okButtonProps={{ disabled: !text.trim() }}
+        okButtonProps={{ disabled: busy || !trimmedName || duplicateName }}
         onCancel={onClose}
         onOk={async () => {
-          await onCreateBranch(text.trim(), dialog.startPoint, flag);
+          if (!trimmedName || duplicateName) return;
+          await onCreateBranch(trimmedName, dialog.startPoint, {
+            checkoutAfter: flag,
+            ...(dialog.upstream && trackUpstream ? { upstream: dialog.upstream } : {}),
+            autoStash: Boolean(flag && hasLocalChanges && localChangesAction === 'stash'),
+          });
           onClose();
         }}
       >
@@ -100,10 +145,113 @@ export const ActionDialogs: React.FC<ActionDialogsProps> = ({
           <div className='text-12px text-t-secondary'>
             {t('sourceGit.dialog.startPoint')}: <code>{dialog.startPoint}</code>
           </div>
-          <Input autoFocus value={text} onChange={setText} placeholder={t('sourceGit.dialog.branchNamePlaceholder')} />
-          <Checkbox checked={flag} onChange={setFlag}>
+          <Input
+            autoFocus
+            value={text}
+            disabled={busy}
+            onChange={setText}
+            placeholder={t('sourceGit.dialog.branchNamePlaceholder')}
+          />
+          {duplicateName && (
+            <div className='text-12px text-warning' data-testid='sourcegit-duplicate-branch'>
+              {t('sourceGit.dialog.duplicateBranchName')}
+            </div>
+          )}
+          {shortUpstream && (
+            <Checkbox checked={trackUpstream} disabled={busy} onChange={setTrackUpstream}>
+              {t('sourceGit.dialog.trackRemoteBranch', { upstream: shortUpstream })}
+            </Checkbox>
+          )}
+          <Checkbox checked={flag} disabled={busy} onChange={setFlag}>
             {t('sourceGit.dialog.checkoutAfterCreate')}
           </Checkbox>
+          {flag && hasLocalChanges && (
+            <div className='flex flex-col gap-4px' data-testid='sourcegit-create-branch-local-changes'>
+              <span className='text-12px text-t-secondary'>{t('sourceGit.syncDialog.localChanges')}</span>
+              <Radio.Group
+                direction='vertical'
+                value={localChangesAction}
+                disabled={busy}
+                onChange={(v) => setLocalChangesAction(v as 'stash' | 'none')}
+              >
+                <Radio value='stash'>{t('sourceGit.dialog.checkoutStash')}</Radio>
+                <Radio value='none'>{t('sourceGit.dialog.checkoutNone')}</Radio>
+              </Radio.Group>
+            </div>
+          )}
+        </div>
+      </Modal>
+    );
+  }
+
+  if (dialog.kind === 'checkout') {
+    return (
+      <Modal
+        visible
+        title={t('sourceGit.dialog.checkoutTitle')}
+        okText={t('sourceGit.dialog.checkoutOk')}
+        cancelText={t('common.cancel')}
+        confirmLoading={busy}
+        okButtonProps={{ disabled: busy }}
+        onCancel={onClose}
+        onOk={async () => {
+          await onCheckout(dialog.name, localChangesAction === 'stash');
+          onClose();
+        }}
+      >
+        <div className='flex flex-col gap-10px' data-testid='sourcegit-checkout-dialog'>
+          <div className='text-13px text-t-primary'>
+            {t('sourceGit.dialog.checkoutLocalChangesPrompt', { name: dialog.name })}
+          </div>
+          <Radio.Group
+            direction='vertical'
+            value={localChangesAction}
+            disabled={busy}
+            onChange={(v) => setLocalChangesAction(v as 'stash' | 'none')}
+          >
+            <Radio value='stash'>{t('sourceGit.dialog.checkoutStash')}</Radio>
+            <Radio value='none'>{t('sourceGit.dialog.checkoutNone')}</Radio>
+          </Radio.Group>
+        </div>
+      </Modal>
+    );
+  }
+
+  if (dialog.kind === 'setUpstream') {
+    const currentRef = dialog.ref.upstream ? remoteRefs.find((r) => r.name === dialog.ref.upstream) : undefined;
+    const isUnchanged = selectedUpstream ? selectedUpstream === currentRef?.fullName : !dialog.ref.upstream;
+    const upstreamOptions = [
+      { label: t('sourceGit.dialog.noUpstream'), value: '' },
+      ...remoteRefs.map((r) => ({ label: r.name, value: r.fullName })),
+    ];
+    return (
+      <Modal
+        visible
+        title={t('sourceGit.dialog.setUpstreamTitle')}
+        okText={t('common.confirm')}
+        cancelText={t('common.cancel')}
+        confirmLoading={busy}
+        okButtonProps={{ disabled: busy || isUnchanged }}
+        onCancel={onClose}
+        onOk={async () => {
+          if (isUnchanged) return;
+          await onSetUpstream(dialog.ref, selectedUpstream || null);
+          onClose();
+        }}
+      >
+        <div className='flex flex-col gap-10px' data-testid='sourcegit-set-upstream-dialog'>
+          <div className='text-12px text-t-secondary'>
+            {t('sourceGit.syncDialog.localBranch')}: <code>{dialog.ref.name}</code>
+          </div>
+          <Select
+            className='w-full'
+            showSearch
+            aria-label={t('sourceGit.dialog.setUpstreamTitle')}
+            value={selectedUpstream}
+            disabled={busy}
+            onChange={(val) => setSelectedUpstream(String(val ?? ''))}
+            options={upstreamOptions}
+          />
         </div>
       </Modal>
     );

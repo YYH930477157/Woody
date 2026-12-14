@@ -791,6 +791,163 @@ describe('allowlisted Git operations', { timeout: 30_000 }, () => {
       } as unknown as GitOperationRequest)
     ).toMatchObject({ state: 'blocked', reason: 'invalidInput' });
   });
+  it('creates a tracking local branch from a remote ref and aborts when upstream is missing', async () => {
+    const bare = path.join(root, 'remote.git');
+    git('init', '-q', '--bare', bare);
+    git('remote', 'add', 'origin', bare);
+    git('push', '-q', 'origin', 'refs/heads/main:refs/heads/feature/x');
+    git('fetch', '-q', 'origin');
+
+    const created = await operate({
+      kind: 'branch.create',
+      name: 'local-x',
+      startPoint: 'refs/remotes/origin/feature/x',
+      upstream: 'refs/remotes/origin/feature/x',
+      expectedHead: head,
+    });
+    expect(created.state, created.output).toBe('complete');
+    expect(git('config', '--get', 'branch.local-x.remote')).toBe('origin');
+    expect(git('config', '--get', 'branch.local-x.merge')).toBe('refs/heads/feature/x');
+
+    const missing = await operate({
+      kind: 'branch.create',
+      name: 'missing-track',
+      startPoint: head,
+      upstream: 'refs/remotes/origin/missing',
+      expectedHead: head,
+    });
+    expect(missing.state).not.toBe('complete');
+    expect(git('branch', '--list', 'missing-track')).toBe('');
+  });
+  it('sets and removes a branch upstream with expectedRef and remote-ref guards', async () => {
+    const bare = path.join(root, 'remote.git');
+    git('init', '-q', '--bare', bare);
+    git('remote', 'add', 'origin', bare);
+    git('push', '-q', 'origin', 'refs/heads/main:refs/heads/feature/x');
+    git('fetch', '-q', 'origin');
+    git('branch', 'topic');
+
+    expect(
+      await operate({
+        kind: 'branch.setUpstream',
+        name: 'topic',
+        upstream: 'refs/heads/main',
+        expectedRef: head,
+      })
+    ).toMatchObject({ state: 'blocked', reason: 'invalidInput' });
+    expect(
+      await operate({
+        kind: 'branch.setUpstream',
+        name: 'topic',
+        upstream: 'refs/remotes/origin/feature/x',
+        expectedRef: '0'.repeat(40),
+      })
+    ).toMatchObject({ state: 'blocked', reason: 'refChanged' });
+
+    const setRes = await operate({
+      kind: 'branch.setUpstream',
+      name: 'topic',
+      upstream: 'refs/remotes/origin/feature/x',
+      expectedRef: head,
+    });
+    expect(setRes.state, setRes.output).toBe('complete');
+    expect(git('config', '--get', 'branch.topic.remote')).toBe('origin');
+    expect(git('config', '--get', 'branch.topic.merge')).toBe('refs/heads/feature/x');
+
+    const unsetRes = await operate({
+      kind: 'branch.setUpstream',
+      name: 'topic',
+      upstream: null,
+      expectedRef: head,
+    });
+    expect(unsetRes.state, unsetRes.output).toBe('complete');
+    expect(git('config', '--list')).not.toContain('branch.topic.merge=');
+    expect(git('for-each-ref', '--format=%(upstream)', 'refs/heads/topic')).toBe('');
+  });
+  it('switches branches with autoStash when local edits would otherwise block checkout', async () => {
+    const baseLines = Array.from({ length: 12 }, (_, idx) => `line ${idx + 1}`);
+    await writeFile(path.join(root, 'notes.txt'), `${baseLines.join('\n')}\n`);
+    git('add', 'notes.txt');
+    git('commit', '-qm', 'add notes');
+    head = git('rev-parse', 'HEAD');
+
+    git('checkout', '-qb', 'other');
+    const otherLines = [...baseLines];
+    otherLines[0] = 'line 1 on other';
+    await writeFile(path.join(root, 'notes.txt'), `${otherLines.join('\n')}\n`);
+    git('commit', '-qam', 'edit line 1 on other');
+
+    git('checkout', '-q', 'main');
+    const localLines = [...baseLines];
+    localLines[9] = 'line 10 edited locally';
+    await writeFile(path.join(root, 'notes.txt'), `${localLines.join('\n')}\n`);
+
+    const blocked = await operate({ kind: 'branch.switch', name: 'other', expectedHead: head });
+    expect(blocked).toMatchObject({ state: 'blocked', reason: 'localChanges' });
+    expect(git('branch', '--show-current')).toBe('main');
+
+    const switched = await operate({ kind: 'branch.switch', name: 'other', autoStash: true, expectedHead: head });
+    expect(switched.state, switched.output).toBe('complete');
+    expect(git('branch', '--show-current')).toBe('other');
+    const content = await readFile(path.join(root, 'notes.txt'), 'utf8');
+    expect(content).toContain('line 1 on other');
+    expect(content).toContain('line 10 edited locally');
+    expect(git('stash', 'list')).toBe('');
+  });
+  it('allows untracked files for merge while blocking dirty tracked files and untracked rebase', async () => {
+    git('checkout', '-qb', 'feature');
+    await writeFile(path.join(root, 'feature.txt'), 'feature\n');
+    git('add', 'feature.txt');
+    git('commit', '-qm', 'feature commit');
+    const featureHead = git('rev-parse', 'HEAD');
+
+    git('checkout', '-qb', 'feature2');
+    await writeFile(path.join(root, 'feature2.txt'), 'feature2\n');
+    git('add', 'feature2.txt');
+    git('commit', '-qm', 'feature2 commit');
+    const feature2Head = git('rev-parse', 'HEAD');
+
+    git('checkout', '-q', 'main');
+    await writeFile(path.join(root, 'main-only.txt'), 'main\n');
+    git('add', 'main-only.txt');
+    git('commit', '-qm', 'main commit');
+    const mainHead = git('rev-parse', 'HEAD');
+
+    await writeFile(path.join(root, 'untracked.txt'), 'keep me\n');
+
+    expect(
+      await operate({
+        kind: 'rebase',
+        target: featureHead,
+        expectedHead: mainHead,
+        expectedBranch: 'main',
+        confirmed: true,
+      })
+    ).toMatchObject({ state: 'blocked', reason: 'dirtyWorktree' });
+
+    const merged = await operate({
+      kind: 'merge',
+      target: featureHead,
+      expectedHead: mainHead,
+      expectedBranch: 'main',
+      confirmed: true,
+    });
+    expect(merged.state, merged.output).toBe('complete');
+    expect(await readFile(path.join(root, 'feature.txt'), 'utf8')).toBe('feature\n');
+    expect(await readFile(path.join(root, 'untracked.txt'), 'utf8')).toBe('keep me\n');
+
+    const afterMergeHead = git('rev-parse', 'HEAD');
+    await writeFile(path.join(root, 'file.txt'), 'modified tracked\n');
+    expect(
+      await operate({
+        kind: 'merge',
+        target: feature2Head,
+        expectedHead: afterMergeHead,
+        expectedBranch: 'main',
+        confirmed: true,
+      })
+    ).toMatchObject({ state: 'blocked', reason: 'dirtyWorktree' });
+  });
   it('serializes checked preparation against operations in a linked worktree sharing refs', async () => {
     const linked = path.join(root, 'linked');
     git('worktree', 'add', '-q', '-b', 'linked', linked);

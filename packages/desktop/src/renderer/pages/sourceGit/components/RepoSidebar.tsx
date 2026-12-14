@@ -39,8 +39,10 @@ export type RepoSidebarProps = {
   hasRemote: boolean;
   busy: boolean;
   onCheckoutBranch: (branchName: string) => void;
+  onCheckoutRemote: (ref: GitWorkbenchRef) => void;
   onMergeBranch: (ref: GitWorkbenchRef) => void;
   onRebaseOnto: (ref: GitWorkbenchRef) => void;
+  onSetUpstream: (ref: GitWorkbenchRef) => void;
   onRenameBranch: (ref: GitWorkbenchRef) => void;
   onDeleteBranch: (ref: GitWorkbenchRef, force: boolean) => void;
   onCreateBranchFrom: (startPoint: string) => void;
@@ -95,8 +97,10 @@ export const RepoSidebar: React.FC<RepoSidebarProps> = ({
   hasRemote,
   busy,
   onCheckoutBranch,
+  onCheckoutRemote,
   onMergeBranch,
   onRebaseOnto,
+  onSetUpstream,
   onRenameBranch,
   onDeleteBranch,
   onCreateBranchFrom,
@@ -132,23 +136,29 @@ export const RepoSidebar: React.FC<RepoSidebarProps> = ({
       <Menu
         onClickMenuItem={(key, event) => {
           event?.stopPropagation?.();
-          if (key === 'checkout') onCheckoutBranch(ref.name);
+          if (key === 'checkoutRemote') onCheckoutRemote(ref);
+          else if (key === 'checkout') onCheckoutBranch(ref.name);
           else if (key === 'filter') {
             onSelectRefFilter(ref.fullName);
             onSelectView('commits');
           } else if (key === 'merge') onMergeBranch(ref);
           else if (key === 'rebase') onRebaseOnto(ref);
           else if (key === 'newBranch') onCreateBranchFrom(ref.fullName);
+          else if (key === 'setUpstream') onSetUpstream(ref);
           else if (key === 'rename') onRenameBranch(ref);
           else if (key === 'delete') onDeleteBranch(ref, false);
           else if (key === 'forceDelete') onDeleteBranch(ref, true);
         }}
       >
+        {isRemote && <Menu.Item key='checkoutRemote'>{t('sourceGit.sidebar.checkoutRemoteBranch')}</Menu.Item>}
         {!isRemote && !ref.current && <Menu.Item key='checkout'>{t('sourceGit.sidebar.checkoutBranch')}</Menu.Item>}
         <Menu.Item key='filter'>{t('sourceGit.sidebar.filterCommits')}</Menu.Item>
         <Menu.Item key='newBranch'>{t('sourceGit.sidebar.newBranchFrom')}</Menu.Item>
         {!ref.current && <Menu.Item key='merge'>{t('sourceGit.sidebar.mergeIntoCurrent')}</Menu.Item>}
         {!ref.current && <Menu.Item key='rebase'>{t('sourceGit.sidebar.rebaseOnto')}</Menu.Item>}
+        {!isRemote && remoteBranches.length > 0 && (
+          <Menu.Item key='setUpstream'>{t('sourceGit.sidebar.setUpstream')}</Menu.Item>
+        )}
         {!isRemote && <Menu.Item key='rename'>{t('sourceGit.sidebar.renameBranch')}</Menu.Item>}
         {!isRemote && !ref.current && <Menu.Item key='delete'>{t('sourceGit.sidebar.deleteBranch')}</Menu.Item>}
         {!isRemote && !ref.current && (
@@ -174,7 +184,10 @@ export const RepoSidebar: React.FC<RepoSidebarProps> = ({
             onSelectView('commits');
           }}
           onDoubleClick={() => {
-            if (!isRemote && !ref.current && !busy) {
+            if (busy) return;
+            if (isRemote) {
+              onCheckoutRemote(ref);
+            } else if (!ref.current) {
               onCheckoutBranch(ref.name);
             }
           }}
@@ -188,7 +201,7 @@ export const RepoSidebar: React.FC<RepoSidebarProps> = ({
           <BranchTwo size='14' className={classNames('shrink-0', ref.current ? 'text-primary' : 'opacity-70')} />
           <span
             className={classNames('flex-1 min-w-0 truncate', ref.current && 'font-600 text-t-primary')}
-            title={ref.name}
+            title={!isRemote && ref.upstream ? `${ref.name} → ${ref.upstream}` : ref.name}
           >
             {displayName}
           </span>
