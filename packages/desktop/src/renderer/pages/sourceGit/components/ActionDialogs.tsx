@@ -143,7 +143,8 @@ export const ActionDialogs: React.FC<ActionDialogsProps> = ({
       >
         <div className='flex flex-col gap-10px'>
           <div className='text-12px text-t-secondary'>
-            {t('sourceGit.dialog.startPoint')}: <code>{dialog.startPoint}</code>
+            {t('sourceGit.dialog.startPoint')}:{' '}
+            <code>{dialog.startPoint.replace(/^refs\/(?:heads|remotes|tags)\//, '')}</code>
           </div>
           <Input
             autoFocus
