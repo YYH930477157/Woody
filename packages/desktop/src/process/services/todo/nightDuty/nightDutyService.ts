@@ -11,6 +11,7 @@
  * the team at the end and keeps the morning report.
  */
 
+import fs from 'fs';
 import path from 'path';
 import type { TTeam } from '@/common/types/team/teamTypes';
 import type { ITeamBatchState } from '@/common/types/team/orchestration';
@@ -32,6 +33,7 @@ import {
 } from '@/common/types/todo/nightDuty';
 import type { NightDutyStore } from './nightDutyStore';
 import {
+  commitHold,
   commitSubject,
   nightCommitMessage,
   nightWorkPreview,
@@ -103,6 +105,8 @@ export type NightDutyDeps = {
   linkFolder(target: string, link: string): Promise<void>;
   unlinkFolder(link: string): Promise<void>;
   exists(target: string): Promise<boolean>;
+  /** When a file was last modified (ms), or null when it is gone; reads the file system by default. */
+  modifiedAt?: (file: string) => Promise<number | null>;
   newId(): string;
   now?: () => number;
   pollMs?: number;
@@ -151,6 +155,13 @@ export function createNightDutyService(deps: NightDutyDeps) {
   const { store, backend, git } = deps;
   const now = deps.now ?? Date.now;
   const pollMs = deps.pollMs ?? POLL_MS;
+  const modifiedAt =
+    deps.modifiedAt ??
+    ((file: string) =>
+      fs.promises.stat(file).then(
+        (stat) => stat.mtimeMs,
+        (): null => null
+      ));
   const schedule = deps.setTimeout ?? ((fn: () => void, ms: number) => setTimeout(fn, ms));
   const cancel = deps.clearTimeout ?? ((handle: unknown) => clearTimeout(handle as ReturnType<typeof setTimeout>));
   const timers = new Map<string, { end?: unknown; poll?: unknown }>();
@@ -210,13 +221,23 @@ export function createNightDutyService(deps: NightDutyDeps) {
     record: NightDutyRecord,
     batches: readonly ITeamBatchState[]
   ): Promise<NightRequirement[]> => {
-    const items = requirementsOf(batches).filter((item) => record.keys.includes(item.key));
+    const all = requirementsOf(batches);
+    const items = all.filter((item) => record.keys.includes(item.key));
     const out: NightRequirement[] = [];
     for (const item of items) {
       const previous = record.requirements.find((r) => r.key === item.key);
       const files = requirementFiles(item, record.workspace, record.worktree);
       const line = toNightRequirement(item, files, record.blockers, previous);
       if (item.stage === 'done' && !line.commit) {
+        // oxlint-disable-next-line no-await-in-loop -- requirements are looked at one after another
+        const hold = await commitHold(item, all, record.workspace, record.worktree, (file) =>
+          modifiedAt(path.join(record.worktree, file))
+        );
+        if (hold) {
+          line.commit_error = hold;
+          out.push(line);
+          continue;
+        }
         try {
           // oxlint-disable-next-line no-await-in-loop -- commits go one after another on one branch
           const changed = files.length ? await git.changed(record.worktree, files) : [];

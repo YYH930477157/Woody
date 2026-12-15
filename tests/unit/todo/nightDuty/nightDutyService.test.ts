@@ -96,6 +96,7 @@ let backend: NightDutyBackend & Record<string, ReturnType<typeof vi.fn>>;
 let git: NightDutyGit & Record<string, ReturnType<typeof vi.fn>>;
 let timers: { fn: () => void; ms: number }[];
 let keepAwake: { hold: ReturnType<typeof vi.fn>; release: ReturnType<typeof vi.fn> };
+let modifiedAt: ReturnType<typeof vi.fn>;
 let links: {
   linkFolder: ReturnType<typeof vi.fn>;
   unlinkFolder: ReturnType<typeof vi.fn>;
@@ -109,6 +110,7 @@ const make = () =>
     git,
     keepAwake,
     ...links,
+    modifiedAt,
     newId: () => 'night_1',
     now: () => NOW,
     pollMs: 60_000,
@@ -153,6 +155,7 @@ beforeEach(() => {
     ignore: vi.fn(async () => undefined),
   } as unknown as NightDutyGit & Record<string, ReturnType<typeof vi.fn>>;
   timers = [];
+  modifiedAt = vi.fn(async (): Promise<number | null> => 0);
   keepAwake = { hold: vi.fn(() => 7), release: vi.fn() };
   links = {
     linkFolder: vi.fn(async () => undefined),
@@ -247,6 +250,46 @@ describe('looking at the team', () => {
     const record = await service.look('t1');
     expect(git.commit).not.toHaveBeenCalled();
     expect(record?.requirements[0].commit_error).toBe('noChanges');
+  });
+
+  it('holds a finished requirement whose file another unfinished requirement also changed', async () => {
+    const service = make();
+    await start(service);
+    const r2 = requirement({
+      id: 'r2',
+      key: 'R2',
+      stage: 'implementing',
+      handoffs: [{ task_id: 'b', status: 'passed', summary: 'Display', files_changed: ['src/alarm.c'] }],
+    });
+    backend.batches.mockResolvedValue(batches([doneR1(), r2]));
+    const record = await service.look('t1');
+    expect(git.commit).not.toHaveBeenCalled();
+    expect(record?.requirements[0].commit_error).toBe('sharedWithUnfinished');
+
+    // Once R2 is done too, R1 is committed.
+    backend.batches.mockResolvedValue(batches([doneR1(), { ...r2, stage: 'done' }]));
+    expect((await service.look('t1'))?.requirements[0].commit?.sha).toBe('abc123def');
+  });
+
+  it('holds a file changed after the handoff that reported it, or gone', async () => {
+    const service = make();
+    await start(service);
+    const reported = requirement({
+      stage: 'done',
+      handoffs: [
+        { task_id: 'a', status: 'passed', summary: 'Moved', files_changed: ['src/alarm.c'], submitted_at: 5_000 },
+      ],
+    });
+    backend.batches.mockResolvedValue(batches([reported]));
+    modifiedAt.mockResolvedValue(6_000);
+    expect((await service.look('t1'))?.requirements[0].commit_error).toBe('changedAfterReport');
+    expect(modifiedAt).toHaveBeenCalledWith(path.join(ROOT, 'src/alarm.c'));
+    modifiedAt.mockResolvedValue(null);
+    expect((await service.look('t1'))?.requirements[0].commit_error).toBe('deleted');
+    expect(git.commit).not.toHaveBeenCalled();
+
+    modifiedAt.mockResolvedValue(4_000);
+    expect((await service.look('t1'))?.requirements[0].commit?.sha).toBe('abc123def');
   });
 
   it('keeps a failed commit as the reason and tries again next time', async () => {

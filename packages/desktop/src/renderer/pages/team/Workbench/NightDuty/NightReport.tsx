@@ -34,7 +34,7 @@ function Section({ title, testId, children }: { title: React.ReactNode; testId: 
 function RequirementLine({ item }: { item: NightRequirement }) {
   const { t } = useTranslation();
   const commitError = item.commit_error
-    ? ['noChanges', 'noFiles'].includes(item.commit_error)
+    ? ['noChanges', 'noFiles', 'sharedWithUnfinished', 'changedAfterReport', 'deleted'].includes(item.commit_error)
       ? t(`${K}.commitError.${item.commit_error}`)
       : t(`${K}.commitError.other`, { message: item.commit_error })
     : null;

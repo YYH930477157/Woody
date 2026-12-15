@@ -50,21 +50,62 @@ export function nightWorkPreview(batches: readonly ITeamBatchState[]): { key: st
  * Paths outside the worktree and the knowledge folder are left out.
  */
 export function requirementFiles(item: ITeamRequirementItem, teamWorkspace: string, worktree: string): string[] {
-  const files = new Set<string>();
+  return [...reportedAt(item, teamWorkspace, worktree).keys()].toSorted();
+}
+
+/** A reported path relative to the worktree with `/`, or null when it is outside or knowledge. */
+function worktreePath(raw: string, teamWorkspace: string, worktree: string): string | null {
+  const file = raw.trim().replace(/[:#]\d+(-\d+)?$/, '');
+  if (!file) return null;
+  const absolute = path.isAbsolute(file) ? file : path.join(teamWorkspace, file);
+  const relative = path.relative(worktree, absolute);
+  if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) return null;
+  const posix = relative.split(path.sep).join('/');
+  if (posix === KNOWLEDGE_DIR || posix.startsWith(`${KNOWLEDGE_DIR}/`)) return null;
+  return posix;
+}
+
+/** Each reported file with the time of the newest handoff that listed it (0 when unknown). */
+function reportedAt(item: ITeamRequirementItem, teamWorkspace: string, worktree: string): Map<string, number> {
+  const files = new Map<string, number>();
   for (const handoff of item.handoffs ?? []) {
     for (const raw of handoff.files_changed ?? []) {
-      const file = raw.trim().replace(/[:#]\d+(-\d+)?$/, '');
-      if (!file) continue;
-      const absolute = path.isAbsolute(file) ? file : path.join(teamWorkspace, file);
-      const relative = path.relative(worktree, absolute);
-      if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) continue;
-      const posix = relative.split(path.sep).join('/');
-      if (posix === KNOWLEDGE_DIR || posix.startsWith(`${KNOWLEDGE_DIR}/`)) continue;
-      files.add(posix);
+      const file = worktreePath(raw, teamWorkspace, worktree);
+      if (file) files.set(file, Math.max(files.get(file) ?? 0, handoff.submitted_at ?? 0));
     }
   }
-  return [...files].toSorted();
+  return files;
 }
+
+/**
+ * Why a finished requirement's files wait for the morning instead of a commit, or null when they
+ * can be committed. A file another unfinished requirement also changed would carry its unchecked
+ * work; a file changed after the handoff that reported it, or gone, is not what was checked.
+ */
+export async function commitHold(
+  item: ITeamRequirementItem,
+  others: readonly ITeamRequirementItem[],
+  teamWorkspace: string,
+  worktree: string,
+  modifiedAt: (file: string) => Promise<number | null>
+): Promise<NightCommitHold | null> {
+  const reported = reportedAt(item, teamWorkspace, worktree);
+  const unfinished = others.filter(
+    (other) => other.key !== item.key && !other.accepted_at && (other.stage !== 'done' || other.reopened_at)
+  );
+  const shared = new Set(unfinished.flatMap((other) => requirementFiles(other, teamWorkspace, worktree)));
+  if ([...reported.keys()].some((file) => shared.has(file))) return 'sharedWithUnfinished';
+  for (const [file, at] of reported) {
+    // oxlint-disable-next-line no-await-in-loop -- a few files, and the first hold decides
+    const modified = await modifiedAt(file);
+    if (modified === null) return 'deleted';
+    if (at > 0 && modified > at) return 'changedAfterReport';
+  }
+  return null;
+}
+
+/** Why a finished requirement was not committed at night. */
+export type NightCommitHold = 'sharedWithUnfinished' | 'changedAfterReport' | 'deleted';
 
 const clip = (text: string, limit: number): string => {
   const flat = text.replace(/\s+/g, ' ').trim();

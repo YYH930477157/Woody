@@ -764,6 +764,9 @@
         "commitError": {
           "noChanges": "Finished, but the files the team reported have no changes, so nothing was committed",
           "noFiles": "Finished, but the team did not report which files changed, so nothing was committed",
+          "sharedWithUnfinished": "Finished, but another unfinished requirement changed the same files, so nothing was committed",
+          "changedAfterReport": "Finished, but a file changed after the team reported it, so what was checked may differ; nothing was committed",
+          "deleted": "Finished, but a reported file was deleted; nothing was committed so you can check it",
           "other": "The commit failed: {{message}}"
         },
         "verdict": {

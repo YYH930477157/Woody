@@ -764,6 +764,9 @@
         "commitError": {
           "noChanges": "做完了，但团队报告的文件没有改动，所以没有提交",
           "noFiles": "做完了，但团队没有报告改了哪些文件，所以没有提交",
+          "sharedWithUnfinished": "做完了，但还有未完成的需求改了同样的文件，所以没有提交",
+          "changedAfterReport": "做完了，但有文件在团队报告之后又被改过，和验证时的内容可能不同，所以没有提交",
+          "deleted": "做完了，但报告里有文件被删除了，没有提交，留给你确认",
           "other": "提交失败：{{message}}"
         },
         "verdict": {

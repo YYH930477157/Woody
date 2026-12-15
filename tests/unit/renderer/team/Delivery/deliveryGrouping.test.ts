@@ -307,6 +307,87 @@ describe('buildDeliveryItems', () => {
     expect(reworkItems[0]?.reworkCycles).toBe(1);
   });
 
+  it('counts a structured changes_requested once although the engine also sent it as a message', () => {
+    const items = buildDeliveryItems({
+      tasks: [
+        makeTask({ id: 't1', subject: '[R1] Implement icon', status: 'completed', owner: 'slot-display' }),
+        makeTask({
+          id: 't2',
+          subject: '[R1] Verify icon',
+          status: 'completed',
+          owner: 'slot-verifier',
+          handoff: { task_id: 't2', status: 'changes_requested', summary: 'guard missing', submitted_at: 2500 },
+          created_at: 2000,
+        }),
+      ],
+      messages: [
+        makeMessage({
+          id: 'm1',
+          from_agent_id: 'slot-verifier',
+          content: '[Handoff] [R1] Verify icon (task_id: t2)\nstatus: changes_requested\nsummary: guard missing',
+          created_at: 2500,
+        }),
+      ],
+      questions: [],
+      assistants,
+      colorOf,
+      sortDirection: 'desc',
+    });
+    expect(items[0]?.stage).toBe('blocked');
+    expect(items[0]?.reworkCycles).toBe(1);
+  });
+
+  it('offers no plain acceptance when the verifier asked for changes only in a message', () => {
+    const build = (content: string) =>
+      buildDeliveryItems({
+        tasks: [
+          makeTask({ id: 't1', subject: '[R1] Implement icon', status: 'completed', owner: 'slot-display' }),
+          makeTask({
+            id: 't2',
+            subject: '[R1] Verify icon',
+            status: 'completed',
+            owner: 'slot-verifier',
+            created_at: 2000,
+          }),
+        ],
+        messages: [makeMessage({ id: 'm1', from_agent_id: 'slot-verifier', content, created_at: 2500 })],
+        questions: [],
+        assistants,
+        colorOf,
+        batches: [
+          {
+            id: 'batch-1',
+            team_id: 'team-1',
+            status: 'active',
+            max_concurrent_workers: 3,
+            requirements: [
+              {
+                id: 'req-1',
+                batch_id: 'batch-1',
+                key: 'R1',
+                title: 'Icon',
+                stage: 'done',
+                owner_slots: ['slot-display', 'slot-verifier'],
+                rework_cycles: 0,
+                task_ids: ['t1', 't2'],
+                created_at: 900,
+                updated_at: 2500,
+              },
+            ],
+            created_at: 900,
+            updated_at: 2500,
+          },
+        ],
+        sortDirection: 'desc',
+      }).find((item) => item.key === 'R1');
+
+    // The engine cannot read the message, so it reports done; the card does not.
+    expect(build('R1 status: changes_requested — missing #if guard')?.stage).toBe('blocked');
+    expect(build('R1 status: passed')?.stage).toBe('done');
+    // A message about several requirements does not decide one of them.
+    expect(build('R1 status: passed; R2 status: changes_requested')?.stage).toBe('done');
+  });
+
   it('creates a planning card for an unattached pending question and links matching R1 questions', () => {
     const items = buildDeliveryItems({
       tasks: [

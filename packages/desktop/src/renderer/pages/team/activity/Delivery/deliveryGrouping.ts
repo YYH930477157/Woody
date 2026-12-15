@@ -109,6 +109,8 @@ const VERIFIER_SUBJECT_PATTERN = /\b(verify|verification|check verdicts|review)\
 const STATUS_PATTERN =
   /(?:\bstatus\b|状态)\s*[:：=]\s*[*`"'“”[]*\s*(passed|blocked|changes_requested|通过|阻塞|需返工|需要修改)/i;
 const UNCHECKED_PATTERN = /\b(?:not checked|unverified)\b|未复核|未核实/gi;
+/** The task id in the first line of an engine-rendered handoff: "[Handoff] <subject> (task_id: <id>)". */
+const HANDOFF_TASK_ID_PATTERN = /\(task_id: ([^)\s]+)\)\s*$/;
 const CHECKED_PATTERN = /(?<!\bnot\s)\bchecked\b|(?<!未)复核(?=\s*[:：(（`]|[^\n]{0,16}\.\w+:\d+)/gi;
 
 /** Normalizes a name for fuzzy lookup across expert cards and assistant slots. */
@@ -233,6 +235,13 @@ function resolveCardState(
   return undefined;
 }
 
+/** Whether a message is the engine's rendering of a structured handoff already in `taskIds`. */
+function rendersStructuredHandoff(content: string, taskIds: ReadonlySet<string>): boolean {
+  if (!content.startsWith('[Handoff]')) return false;
+  const taskId = HANDOFF_TASK_ID_PATTERN.exec(content.split('\n', 1)[0])?.[1];
+  return taskId !== undefined && taskIds.has(taskId);
+}
+
 function isVerificationTask(task: ITeamTaskItem, verifierSlots: ReadonlySet<string>): boolean {
   if (task.owner && verifierSlots.has(task.owner)) return true;
   return VERIFIER_SUBJECT_PATTERN.test(task.subject ?? '');
@@ -284,6 +293,12 @@ function resolveStage(params: {
   let latestBadSignalAt = -1;
   let latestBadStatus: DeliveryHandoffStatus | undefined;
   let changesRequestedCount = 0;
+  // The engine also renders each structured handoff as a "[Handoff] … (task_id: …)" message. The
+  // handoff itself is counted below, so its message must not count a second correction round.
+  const structuredTaskIds = new Set(handoffs.map((handoff) => handoff.task_id));
+  // The verifier's latest verdict sent only as a message about this one requirement: the engine
+  // cannot read it, so it may still report the requirement as done.
+  let latestPlainVerdict: { status: DeliveryHandoffStatus; at: number } | undefined;
 
   let checkedCount = 0;
   let uncheckedCount = 0;
@@ -295,6 +310,7 @@ function resolveStage(params: {
   for (const msg of sortedMessages) {
     const signal = parseHandoffSignal(msg.content);
     const fromVerifier = verifierSlots.has(msg.from_agent_id);
+    const rendersStructured = rendersStructuredHandoff(msg.content, structuredTaskIds);
     if (fromVerifier || signal.checkedCount > 0 || signal.uncheckedCount > 0) {
       checkedCount += signal.checkedCount;
       uncheckedCount += signal.uncheckedCount;
@@ -306,6 +322,14 @@ function resolveStage(params: {
           latestConcerns = parseConcerns(msg.content);
         }
       }
+    }
+    if (rendersStructured) continue;
+    if (
+      fromVerifier &&
+      signal.status &&
+      extractMentionedRequirementKeys(`${msg.summary ?? ''} ${msg.content}`).length <= 1
+    ) {
+      latestPlainVerdict = { status: signal.status, at: msg.created_at };
     }
     if (signal.status === 'blocked' || signal.status === 'changes_requested') {
       latestBadSignalAt = msg.created_at;
@@ -320,11 +344,13 @@ function resolveStage(params: {
   const taskById = new Map(tasks.map((tk) => [tk.id, tk] as const));
   const sortedHandoffs = [...handoffs].toSorted((a, b) => (a.submitted_at ?? 0) - (b.submitted_at ?? 0));
   let latestStructuredSummary: string | undefined;
+  let latestStructuredVerdictAt = -1;
   for (const handoff of sortedHandoffs) {
     const ownerTask = taskById.get(handoff.task_id);
     const fromVerifier = Boolean(ownerTask?.owner && verifierSlots.has(ownerTask.owner));
     const submittedAt = handoff.submitted_at ?? ownerTask?.updated_at ?? 0;
     if (fromVerifier) {
+      latestStructuredVerdictAt = Math.max(latestStructuredVerdictAt, submittedAt);
       latestVerifierSlotId = ownerTask?.owner ?? latestVerifierSlotId;
       latestVerifierStatus = handoff.status;
       latestStructuredSummary = handoff.summary;
@@ -384,6 +410,15 @@ function resolveStage(params: {
   // Explicit Phase 3 backend stage wins when populated on the batch requirement or task.
   const taskExplicitStage = tasks.map((tk) => tk.delivery_stage).find((s): s is DeliveryStage => Boolean(s));
   const resolvedExplicitStage = explicitStage ?? taskExplicitStage;
+  // The engine says done, but the verifier's latest word on this requirement, sent only as a
+  // message, asks for changes: show it as not passed, so the user sends it back or waives the
+  // check instead of accepting it as checked.
+  const contradictedByMessage =
+    resolvedExplicitStage === 'done' &&
+    latestPlainVerdict !== undefined &&
+    latestPlainVerdict.status !== 'passed' &&
+    latestPlainVerdict.at > latestStructuredVerdictAt;
+  if (contradictedByMessage) return { stage: 'blocked', verification, reworkCycles };
   if (resolvedExplicitStage) return { stage: resolvedExplicitStage, verification, reworkCycles };
 
   if (tasks.length === 0) {
