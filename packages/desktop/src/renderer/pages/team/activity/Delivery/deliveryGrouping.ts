@@ -242,7 +242,8 @@ function rendersStructuredHandoff(content: string, taskIds: ReadonlySet<string>)
   return taskId !== undefined && taskIds.has(taskId);
 }
 
-function isVerificationTask(task: ITeamTaskItem, verifierSlots: ReadonlySet<string>): boolean {
+export function isVerificationTask(task: ITeamTaskItem, verifierSlots: ReadonlySet<string>): boolean {
+  if (task.kind === 'verify') return true;
   if (task.owner && verifierSlots.has(task.owner)) return true;
   return VERIFIER_SUBJECT_PATTERN.test(task.subject ?? '');
 }
@@ -347,7 +348,9 @@ function resolveStage(params: {
   let latestStructuredVerdictAt = -1;
   for (const handoff of sortedHandoffs) {
     const ownerTask = taskById.get(handoff.task_id);
-    const fromVerifier = Boolean(ownerTask?.owner && verifierSlots.has(ownerTask.owner));
+    const fromVerifier = Boolean(
+      ownerTask && (ownerTask.kind === 'verify' || (ownerTask.owner && verifierSlots.has(ownerTask.owner)))
+    );
     const submittedAt = handoff.submitted_at ?? ownerTask?.updated_at ?? 0;
     if (fromVerifier) {
       latestStructuredVerdictAt = Math.max(latestStructuredVerdictAt, submittedAt);
@@ -711,8 +714,8 @@ export function buildDeliveryItems(input: BuildDeliveryItemsInput): DeliveryItem
     });
 
     const sortedTasks = [...group.tasks].toSorted((a, b) => a.created_at - b.created_at);
-    // Name the card after the change, not the evaluation that came before it.
-    const titleTask = sortedTasks.find((tk) => tk.kind !== 'evaluate') ?? sortedTasks[0];
+    // Name the card after the change, not an evaluation or verification task.
+    const titleTask = sortedTasks.find((tk) => tk.kind !== 'evaluate' && tk.kind !== 'verify') ?? sortedTasks[0];
     const title =
       group.explicitTitle?.trim() ||
       (titleTask

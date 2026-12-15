@@ -319,12 +319,21 @@ describe('workflow role preparation', () => {
 describe('workflow role rules', () => {
   it('make the leader confirm requirements, then dispatch each stage with its handoff', () => {
     const rules = buildWorkflowRules('feature', 'requirements', labels);
-    expect(rules).toContain('(v2)');
+    expect(rules).toContain('# Woody workflow role contract (v3)');
     expect(rules).toContain('end your turn to wait for confirmation');
     expect(rules).toContain('put the complete handoff it needs in the task description');
     // A pre-created dependent task would wake its owner before the handoff exists.
     expect(rules).toContain('Do not create later-stage tasks in advance');
-    expect(rules).toContain('a task marked completed is not a handoff');
+    expect(rules).toContain(
+      'Create testing and review verification tasks with kind "verify" (one requirement per verification task)'
+    );
+    expect(rules).toContain(
+      'Members report each stage result with team_submit_handoff, and their reports arrive as "[Handoff] ..." messages.'
+    );
+    expect(rules).toContain('Advance only after the stage’s handoff arrives.');
+    expect(rules).toContain(
+      'record it with team_submit_handoff on the verification task before assigning a correction'
+    );
     expect(rules).toContain('do not propose or create extra teammates');
     expect(rules).not.toContain('with dependencies when supported');
   });
@@ -337,10 +346,14 @@ describe('workflow role rules', () => {
     expect(rules).toContain('report findings without starting implementation');
   });
 
-  it('tell members their task carries the handoff and the leader needs theirs as a message', () => {
+  it('tell members their task carries the handoff and to report stage results with team_submit_handoff', () => {
     const rules = buildWorkflowRules('bugfix', 'testing', labels);
     expect(rules).toContain('Your task description carries the handoff');
-    expect(rules).toContain('Send your complete handoff to the leader');
+    expect(rules).toContain('Report your complete stage result with team_submit_handoff on your task');
+    expect(rules).toContain(
+      'do not also mark the task completed with team_task_update or send the same report again as a message'
+    );
+    expect(rules).not.toContain('Send your complete handoff to the leader with the team message tool');
     expect(rules).not.toContain('workflow leader');
   });
 });

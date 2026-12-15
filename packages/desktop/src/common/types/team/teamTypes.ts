@@ -40,6 +40,9 @@ export type TeammateStatus = 'pending' | 'idle' | 'active' | 'completed' | 'fail
 /** Workspace sharing strategy for the team */
 export type WorkspaceMode = 'shared' | 'isolated';
 
+/** Result reporting protocol fixed when the team is created (`'message'` for legacy teams, `'handoff'` for new teams). */
+export type ReportProtocol = 'message' | 'handoff';
+
 export type TeamContextResetAvailability =
   | 'ready'
   | 'initializing'
@@ -97,6 +100,8 @@ export type TTeam = {
   session_mode?: string;
   /** Optional team-level FinOps and execution circuit-breaker guardrails. */
   guardrails?: TeamGuardrails;
+  /** Result reporting protocol fixed at creation (`'message'` or `'handoff'`). */
+  report_protocol?: ReportProtocol;
   created_at: number;
   updated_at: number;
 };
@@ -385,8 +390,8 @@ export type ITeamTaskItem = {
   batch_id?: string;
   /** Optional Phase 3 requirement key (e.g. 'R1'). */
   requirement_key?: string;
-  /** `evaluate` for a read-only evaluation before a change; unset for ordinary tasks. */
-  kind?: 'evaluate';
+  /** `evaluate` for a read-only evaluation before a change, `verify` for a verification task; unset for ordinary tasks. */
+  kind?: 'evaluate' | 'verify';
   /** Optional Phase 3 authoritative delivery stage. */
   delivery_stage?: TeamRequirementStage;
   /** Optional Phase 3 atomic structured handoff submitted on completion. */

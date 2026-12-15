@@ -16,6 +16,7 @@ import {
   buildDeliveryItems,
   confirmationQuestionTitle,
   extractTaskRequirementKeys,
+  isVerificationTask,
   isVerifierAssistant,
   parseConcerns,
   parseHandoffSignal,
@@ -69,6 +70,8 @@ const assistants: TeamAssistant[] = [
   makeAssistant({ slot_id: 'slot-verifier', assistant_name: '验证员' }),
 ];
 
+const assistantsWithoutVerifier = assistants.filter((assistant) => assistant.slot_id !== 'slot-verifier');
+
 const colorOf = (slotId: string | undefined) => `color:${slotId ?? 'none'}`;
 
 describe('isVerifierAssistant', () => {
@@ -94,6 +97,23 @@ describe('isVerifierAssistant', () => {
         makeAssistant({ slot_id: 'l', assistant_name: '复核员', assistant_id: 'woody-verifier', role: 'leader' })
       )
     ).toBe(false);
+  });
+});
+
+describe('isVerificationTask', () => {
+  it('treats a task with kind verify as a verification task regardless of owner or subject', () => {
+    const task = makeTask({ id: 't-verify', subject: '[R1] Threshold check', owner: 'slot-display', kind: 'verify' });
+    expect(isVerificationTask(task, new Set())).toBe(true);
+  });
+
+  it('treats a task owned by a verifier slot as a verification task', () => {
+    const task = makeTask({ id: 't-owner', subject: '[R1] Final pass', owner: 'slot-verifier' });
+    expect(isVerificationTask(task, new Set(['slot-verifier']))).toBe(true);
+  });
+
+  it('returns false for ordinary implementation tasks without kind verify or verifier owner', () => {
+    const task = makeTask({ id: 't-impl', subject: '[R1] Update alarm threshold', owner: 'slot-alarm' });
+    expect(isVerificationTask(task, new Set())).toBe(false);
   });
 });
 
@@ -655,5 +675,126 @@ describe('buildDeliveryItems', () => {
     expect(r1?.violations).toHaveLength(1);
     expect(r2?.stage).toBe('planning');
     expect(r2?.title).toBe('Pending batch plan item');
+  });
+
+  it('keeps a requirement in verifying while a verify-kind task is open without a verifier-named member', () => {
+    const items = buildDeliveryItems({
+      tasks: [
+        makeTask({ id: 't1', subject: '[R1] Implement alarm', owner: 'slot-alarm', status: 'completed' }),
+        makeTask({
+          id: 't2',
+          subject: '[R1] Threshold sign-off',
+          owner: 'slot-display',
+          kind: 'verify',
+          status: 'in_progress',
+          created_at: 2000,
+        }),
+      ],
+      messages: [],
+      questions: [],
+      assistants: assistantsWithoutVerifier,
+      colorOf,
+      sortDirection: 'asc',
+    });
+
+    expect(items).toHaveLength(1);
+    expect(items[0]?.stage).toBe('verifying');
+  });
+
+  it('marks a requirement done with concerns when a verify-kind task passes', () => {
+    const items = buildDeliveryItems({
+      tasks: [
+        makeTask({ id: 't1', subject: '[R1] Implement alarm', owner: 'slot-alarm', status: 'completed' }),
+        makeTask({
+          id: 't2',
+          subject: '[R1] Threshold sign-off',
+          owner: 'slot-display',
+          kind: 'verify',
+          status: 'completed',
+          created_at: 2000,
+          updated_at: 2500,
+          handoff: {
+            task_id: 't2',
+            status: 'passed',
+            summary: 'Threshold matches spec',
+            files_changed: [],
+            evidence: ['Checked (src/alarm.c:42)'],
+            concerns: ['Default applies on cold boot only'],
+            submitted_at: 2500,
+          },
+        }),
+      ],
+      messages: [],
+      questions: [],
+      assistants: assistantsWithoutVerifier,
+      colorOf,
+      sortDirection: 'asc',
+    });
+
+    expect(items[0]?.stage).toBe('done');
+    expect(items[0]?.verification.status).toBe('passed');
+    expect(items[0]?.verification.checkedCount).toBe(1);
+    expect(items[0]?.verification.concerns).toEqual(['Default applies on cold boot only']);
+  });
+
+  it('marks a requirement blocked with rework when a verify-kind task requests changes', () => {
+    const items = buildDeliveryItems({
+      tasks: [
+        makeTask({ id: 't1', subject: '[R1] Implement alarm', owner: 'slot-alarm', status: 'completed' }),
+        makeTask({
+          id: 't2',
+          subject: '[R1] Threshold sign-off',
+          owner: 'slot-display',
+          kind: 'verify',
+          status: 'completed',
+          created_at: 2000,
+          updated_at: 2500,
+          handoff: {
+            task_id: 't2',
+            status: 'changes_requested',
+            summary: 'Missing boundary check',
+            files_changed: [],
+            submitted_at: 2500,
+          },
+        }),
+      ],
+      messages: [],
+      questions: [],
+      assistants: assistantsWithoutVerifier,
+      colorOf,
+      sortDirection: 'asc',
+    });
+
+    expect(items[0]?.stage).toBe('blocked');
+    expect(items[0]?.reworkCycles).toBe(1);
+  });
+
+  it('names a card after the implementation task rather than an earlier verify-kind task', () => {
+    const items = buildDeliveryItems({
+      tasks: [
+        makeTask({
+          id: 't0',
+          subject: '[R1] Threshold sign-off',
+          owner: 'slot-display',
+          kind: 'verify',
+          status: 'pending',
+          created_at: 1000,
+        }),
+        makeTask({
+          id: 't1',
+          subject: '[R1] Update alarm threshold',
+          owner: 'slot-alarm',
+          status: 'in_progress',
+          created_at: 2000,
+        }),
+      ],
+      messages: [],
+      questions: [],
+      assistants: assistantsWithoutVerifier,
+      colorOf,
+      sortDirection: 'asc',
+    });
+
+    expect(items[0]?.title).toBe('Update alarm threshold');
   });
 });

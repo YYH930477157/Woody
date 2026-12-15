@@ -253,3 +253,23 @@ describe('teamMapper', () => {
     ).toThrow('assistant_id is required');
   });
 });
+
+describe('fromBackendTeam report_protocol mapping', () => {
+  it('maps valid report_protocol values from backend team responses', () => {
+    const handoffTeam = fromBackendTeam({ id: 't1', name: 'New', report_protocol: 'handoff', assistants: [] });
+    const legacyTeam = fromBackendTeam({ id: 't2', name: 'Old', report_protocol: 'message', assistants: [] });
+
+    expect(handoffTeam.report_protocol).toBe('handoff');
+    expect(legacyTeam.report_protocol).toBe('message');
+  });
+
+  it('omits report_protocol when absent or unrecognized', () => {
+    const omitted = fromBackendTeam({ id: 't3', name: 'Legacy', assistants: [] });
+    const invalid = fromBackendTeam({ id: 't4', name: 'Unknown', report_protocol: 'webhook', assistants: [] });
+
+    expect(omitted.report_protocol).toBeUndefined();
+    expect('report_protocol' in omitted).toBe(false);
+    expect(invalid.report_protocol).toBeUndefined();
+    expect('report_protocol' in invalid).toBe(false);
+  });
+});

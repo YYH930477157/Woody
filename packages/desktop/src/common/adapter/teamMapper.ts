@@ -6,6 +6,7 @@
 
 import type {
   BackendTeammateStatus,
+  ReportProtocol,
   TeamAssistant,
   TeamContextResetAvailability,
   TeamContextResetCapability,
@@ -60,6 +61,7 @@ export type IAddTeamAssistantParams = {
 
 const VALID_ROLES = new Set<TeammateRole>(['leader', 'teammate']);
 const VALID_WORKSPACE_MODES = new Set<WorkspaceMode>(['shared', 'isolated']);
+const VALID_REPORT_PROTOCOLS = new Set<ReportProtocol>(['message', 'handoff']);
 const VALID_CONTEXT_RESET_AVAILABILITY = new Set<TeamContextResetAvailability>([
   'ready',
   'initializing',
@@ -95,6 +97,12 @@ export function normalizeTeamStatus(raw: BackendTeammateStatus | undefined): Tea
 
 function toWorkspaceMode(raw: string | undefined): WorkspaceMode {
   return VALID_WORKSPACE_MODES.has(raw as WorkspaceMode) ? (raw as WorkspaceMode) : 'shared';
+}
+
+function toReportProtocol(raw: unknown): ReportProtocol | undefined {
+  return typeof raw === 'string' && VALID_REPORT_PROTOCOLS.has(raw as ReportProtocol)
+    ? (raw as ReportProtocol)
+    : undefined;
 }
 
 function toContextResetCapability(raw: unknown): TeamContextResetCapability {
@@ -208,6 +216,7 @@ export function fromBackendTeam(raw: unknown): TTeam {
   const leaderAssistantId =
     (r.leader_assistant_id as string | undefined) ?? (r.leader_agent_id as string | undefined) ?? '';
   const guardrails = toGuardrails(r.guardrails);
+  const reportProtocol = toReportProtocol(r.report_protocol);
   return {
     id: (r.id as string | undefined) ?? '',
     user_id: (r.user_id as string | undefined) ?? '',
@@ -220,6 +229,7 @@ export function fromBackendTeam(raw: unknown): TTeam {
     agents: assistants,
     session_mode: r.session_mode as string | undefined,
     ...(guardrails ? { guardrails } : {}),
+    ...(reportProtocol ? { report_protocol: reportProtocol } : {}),
     created_at: (r.created_at as number | undefined) ?? 0,
     updated_at: (r.updated_at as number | undefined) ?? 0,
   };

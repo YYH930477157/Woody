@@ -37,7 +37,7 @@ describe('module expert team roles', () => {
 
   it('gives the dispatcher the routing table, the confirmation step and the dispatch order', () => {
     const [dispatcher] = buildExpertTeamRoles(plan);
-    expect(dispatcher.rules).toContain('Woody module expert team contract (v1)');
+    expect(dispatcher.rules).toContain('Woody module expert team contract (v2)');
     expect(dispatcher.rules).toContain('The module work is the experts’');
     // The dispatcher may add small glue itself, never builds, and hands its changes to the verifier.
     expect(dispatcher.rules).toContain('Your own changes to project files are limited to small glue');
@@ -82,7 +82,8 @@ describe('module expert team roles', () => {
     expect(sensor).toContain('.woody/features/sensor.md');
     expect(sensor).toContain('UI 专家 (src/ui/ui.c, src/ui/lcd_*)');
     expect(sensor).not.toContain('Sensor 专家 (src/');
-    expect(sensor).toContain('Send your complete handoff to the dispatcher');
+    expect(sensor).toContain('Submit your complete handoff on your task with team_submit_handoff');
+    expect(sensor).toContain('Do not also send the same report with the team message tool.');
   });
 
   it('has experts follow a precedent and the style of each file, and the verifier check both', () => {
@@ -132,7 +133,7 @@ describe('module expert team roles', () => {
     expect(sensor.rules).toContain('look for callers the index misses with search_code');
     expect(sensor.rules).toContain('Write your part of .woody/features/sensor.md after the generated part');
     expect(sensor.rules).toContain(
-      'send the dispatcher one report with the team message tool, the only message of this pass'
+      'report to the dispatcher once (with team_submit_handoff when working on a task, or with the team message tool when there is no task)'
     );
     expect(sensor.rules).toContain('never edit between the woody:generated markers');
     // Without codebase memory there is no brief to quote.
@@ -160,8 +161,12 @@ describe('module expert team roles', () => {
     expect(dispatcher.rules).toContain('keep the values in your task text the same as the user’s words');
     // The verifier's verdict is structured for the acceptance card, and the user reviews it.
     const verifier = buildExpertTeamRoles(plan)[3];
-    expect(verifier.rules).toContain('Start it with the line "status: passed" or "status: changes_requested"');
-    expect(verifier.rules).toContain('a line "concerns:" followed by what the user should know before accepting');
+    expect(verifier.rules).toContain(
+      'submit your verdict with team_submit_handoff on the verification task using status "passed" or "changes_requested" (do not send the same verdict again as a message)'
+    );
+    expect(verifier.rules).toContain(
+      'list what the user should know before accepting (each change with no precedent, each risk) in concerns'
+    );
     expect(verifier.rules).toContain('not only against the dispatcher’s criteria; a difference is a finding');
     expect(dispatcher.rules).toContain('The user accepts in the team overview');
     expect(dispatcher.rules).toContain('the engine reminds you of confirmed requirements nobody is working on');
@@ -249,7 +254,9 @@ describe('module expert team roles', () => {
     expect(verifier.rules).toContain('Checking verdicts: check every verdict in the task in the source yourself');
     expect(verifier.rules).toContain('including the set handlers of the protocol objects');
     expect(verifier.rules).toContain('code that is compiled out does not count');
-    expect(verifier.rules).toContain('Send all results of the task in one message');
+    expect(verifier.rules).toContain(
+      'Submit all results of the task in one team_submit_handoff call when you are done'
+    );
     expect(verifier.rules).toContain('Never send findings one at a time.');
   });
 
@@ -275,7 +282,7 @@ describe('module expert team roles', () => {
     expect(expert.rules).toContain('The aim of this pass is your feature card: build it first.');
     expect(expert.rules).toContain('Risks found while learning');
     expect(expert.rules).toContain(
-      'Only after the whole module is reviewed and the card is written, send the dispatcher one report'
+      'Only after the whole module is reviewed and the card is written, report to the dispatcher once (with team_submit_handoff when working on a task, or with the team message tool when there is no task)'
     );
     expect(dispatcher.rules).toContain('do not ask it for progress meanwhile');
     expect(dispatcher.rules).toContain('every risk, index problem and file list suggestion');
@@ -284,10 +291,12 @@ describe('module expert team roles', () => {
   it('keeps experts to one report per turn and the dispatcher from acknowledging reports', () => {
     const [dispatcher, expert] = buildExpertTeamRoles(plan);
     // Split reports and acknowledgements made the experts and the dispatcher trade four or five rounds.
-    expect(expert.rules).toContain('Report once per turn');
+    expect(expert.rules).toContain(
+      'Report once per task: put everything in that one team_submit_handoff call when done.'
+    );
     expect(expert.rules).toContain('never answer an acknowledgement');
     expect(dispatcher.rules).toContain('An expert’s report needs no reply');
-    expect(dispatcher.rules).not.toContain('Report once per turn');
+    expect(dispatcher.rules).not.toContain('Report once per task');
   });
 
   it('asks the dispatcher to write the overview only when Woody kicks it off', () => {
@@ -383,5 +392,25 @@ describe('module expert team roles', () => {
     expect(roles[1].rules).toContain('- Incomplete card sections: parameters, switches.');
     expect(roles[1].rules).toContain('2 files on disk under your paths are not in the index');
     expect(roles[1].rules).toContain('Account for every .c and .h file you own');
+  });
+
+  it('reports task results with team_submit_handoff and creates kind "verify" tasks one requirement each', () => {
+    const [dispatcher, expert, , verifier] = buildExpertTeamRoles(plan);
+    expect(expert.rules).toContain('Report each task result with team_submit_handoff on that task');
+    expect(expert.rules).toContain('Do not send the same report again as a message');
+    expect(expert.rules).not.toContain('never with team_submit_handoff');
+    expect(dispatcher.rules).toContain(
+      'create one verification task with kind "verify" (one requirement per verification task)'
+    );
+    expect(dispatcher.rules).toContain('always one requirement per verification task');
+    expect(dispatcher.rules).toContain('Reports arrive as structured handoffs ("[Handoff] ...")');
+    expect(dispatcher.rules).toContain(
+      'record it with team_submit_handoff on the verification task before assigning a correction'
+    );
+    expect(dispatcher.rules).not.toContain('share one verifier task');
+    expect(verifier.rules).toContain(
+      'submit your verdict with team_submit_handoff on the verification task using status "passed" or "changes_requested" (do not send the same verdict again as a message)'
+    );
+    expect(verifier.rules).not.toContain('send the dispatcher your result in one message with the team message tool');
   });
 });
