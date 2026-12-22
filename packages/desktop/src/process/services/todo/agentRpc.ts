@@ -21,11 +21,14 @@ import { createServer, type ServerResponse } from 'node:http';
 import { z } from 'zod';
 import { DOC_STANDARD_KINDS, type DocStandardKind } from '@/common/types/todo/docStandards';
 import type { DocLibraryToolRequest } from '@process/services/memory/docLibrary';
+import type { ManualRequest } from '@process/services/memory/manual';
 import type { PlaneItemQuery } from './plane/details';
 import type { WorkbenchQuery } from './workbenchInfo';
 
 export const TODO_RPC_PATH = '/todo';
 const MAX_BODY_BYTES = 8192;
+/** A chapter of a manual or the answers for forty table rows come in one call. */
+const MANUAL_MAX_BODY_BYTES = 1024 * 1024;
 const MAX_ACTIVE = 4;
 
 const planeItemSchema = z
@@ -73,7 +76,23 @@ const docLibrarySchema = z
   })
   .strict();
 
-type Action = 'plane_item' | 'workbench' | 'workbench_directory' | 'doc_standard' | 'doc_library';
+const manualRunSchema = z
+  .object({
+    action: z.literal('manual_run'),
+    op: z.enum(['survey', 'start', 'next', 'submit', 'decide', 'status']),
+    /** The agent's workspace, sent by the todo MCP. */
+    workspace: z.string().trim().min(1).max(1024).optional(),
+    list: z.string().trim().min(1).max(1024).optional(),
+    sheet: z.string().trim().min(1).max(200).optional(),
+    unit: z.string().trim().min(1).max(40).optional(),
+    data: z.unknown().optional(),
+    file: z.string().trim().min(1).max(1024).optional(),
+    skip: z.boolean().optional(),
+    restart: z.boolean().optional(),
+  })
+  .strict();
+
+type Action = 'plane_item' | 'workbench' | 'workbench_directory' | 'doc_standard' | 'doc_library' | 'manual_run';
 
 const INVALID: Record<Action, string> = {
   plane_item: 'Give the todo id (from todo_list), the readable id such as METER-12, or the Plane page link.',
@@ -82,6 +101,8 @@ const INVALID: Record<Action, string> = {
   doc_standard: 'Give kind: manual (user manual), spec (order specification) or check (requirement consistency check).',
   doc_library:
     'Give op: search (with query, optional k up to 20), read (with doc, and chunk with around, or section), add (with path) or list.',
+  manual_run:
+    'Give op: survey (with list), start (with list and data), next, submit (with unit and data), decide (with file, or skip: true) or status.',
 };
 
 const SCHEMAS = {
@@ -90,6 +111,7 @@ const SCHEMAS = {
   workbench_directory: workbenchDirectorySchema,
   doc_standard: docStandardSchema,
   doc_library: docLibrarySchema,
+  manual_run: manualRunSchema,
 };
 
 const ACTIONS: ReadonlySet<string> = new Set<Action>([
@@ -98,6 +120,7 @@ const ACTIONS: ReadonlySet<string> = new Set<Action>([
   'workbench_directory',
   'doc_standard',
   'doc_library',
+  'manual_run',
 ]);
 const actionOf = (value: unknown): Action =>
   typeof value === 'string' && ACTIONS.has(value) ? (value as Action) : 'plane_item';
@@ -114,6 +137,8 @@ export type TodoAgentHandlers = {
   docStandard: (kind: DocStandardKind) => Promise<TodoAgentReply>;
   /** Search, read, add to or list the document library of the agent's project. */
   docLibrary: (request: DocLibraryToolRequest) => Promise<TodoAgentReply>;
+  /** The next piece of a user manual, or what the agent hands in for it. */
+  manualRun: (workspace: string | undefined, request: ManualRequest) => Promise<TodoAgentReply>;
 };
 
 let handlers: TodoAgentHandlers | undefined;
@@ -158,11 +183,12 @@ export async function startTodoAgentRpc(getHandlers: () => TodoAgentHandlers | u
         for await (const chunk of request) {
           const buffer = Buffer.from(chunk as Uint8Array);
           size += buffer.length;
-          if (size > MAX_BODY_BYTES) throw new Error('todo.requestTooLarge');
+          if (size > MANUAL_MAX_BODY_BYTES) throw new Error('todo.requestTooLarge');
           chunks.push(buffer);
         }
         const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as { action?: unknown };
         const action = actionOf(body?.action);
+        if (action !== 'manual_run' && size > MAX_BODY_BYTES) throw new Error('todo.requestTooLarge');
         const parsed = SCHEMAS[action].safeParse(body);
         if (!parsed.success) {
           send(response, 400, { error: INVALID[action] });
@@ -183,6 +209,10 @@ export async function startTodoAgentRpc(getHandlers: () => TodoAgentHandlers | u
         } else if (parsed.data.action === 'doc_library') {
           const { action: _action, ...request } = parsed.data;
           send(response, 200, await current.docLibrary(request));
+        } else if (parsed.data.action === 'manual_run') {
+          const { op, list, sheet, unit, data, file, skip, restart, workspace } = parsed.data;
+          const request = { op, list, sheet, unit, data, file, skip, restart };
+          send(response, 200, await current.manualRun(workspace, request));
         } else {
           const { action: _action, ...query } = parsed.data;
           send(response, 200, await current.planeItem(query));

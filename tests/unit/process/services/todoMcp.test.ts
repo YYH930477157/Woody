@@ -611,6 +611,45 @@ describe('bundled Todo MCP email ownership', () => {
     }
   });
 
+  it('forwards manual_run calls, also when the data comes as JSON text', async () => {
+    const seen: unknown[] = [];
+    const woody = createServer((incoming, response) => {
+      void readBody(incoming).then((body) => {
+        seen.push(body);
+        response.writeHead(200, { 'Content-Type': 'application/json' });
+        response.end(JSON.stringify({ text: 'Not saved: R12', error: true }));
+      });
+    });
+    await new Promise<void>((resolve) => woody.listen(0, '127.0.0.1', resolve));
+    const address = woody.address();
+    const port = typeof address === 'object' && address ? address.port : 0;
+    const workspace = path.join(todoDir, 'meter-project');
+    try {
+      await stopServer();
+      startServer({
+        AIONUI_TODO_RPC_PORT: String(port),
+        AIONUI_TODO_RPC_TOKEN: 'secret-for-test',
+        AIONUI_WORKSPACE: workspace,
+      });
+      const submit = (data: unknown) =>
+        request('tools/call', {
+          name: 'manual_run',
+          arguments: { op: 'submit', unit: ' check-1-1 ', data, skip: false },
+        });
+      const refused = await submit({ results: [] });
+      expect(refused.result).toMatchObject({ isError: true, content: [{ text: 'error: Not saved: R12' }] });
+      await submit('{"results": []}');
+      expect((await submit('{results')).result.isError).toBe(true);
+      expect((await request('tools/call', { name: 'manual_run', arguments: { op: 'drop' } })).result.isError).toBe(
+        true
+      );
+      const sent = { action: 'manual_run', op: 'submit', unit: 'check-1-1', data: { results: [] }, workspace };
+      expect(seen).toEqual([sent, sent]);
+    } finally {
+      await new Promise<void>((resolve) => woody.close(() => resolve()));
+    }
+  });
+
   it('asks Woody for the workbench of its workspace, or of the name given', async () => {
     const seen: unknown[] = [];
     const woody = createServer((incoming, response) => {

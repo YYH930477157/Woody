@@ -8,10 +8,8 @@ import type { TFunction } from 'i18next';
 import dayjs from 'dayjs';
 import { ipcBridge } from '@/common';
 import type { TeamAssistant, TTeam } from '@/common/types/team/teamTypes';
+import { DOC_EXPERT_ID } from '@/common/types/todo/docStandards';
 import { resolveDefaultTeamAgentModel } from '../components/teamCreateModelResolver';
-
-/** The built-in documentation expert (AionCore assistant id). */
-export const DOC_EXPERT_ID = 'woody-doc-specialist';
 
 /** The expert's jobs: the user manual, the order specification, the requirement check (as doc_standard names them). */
 export type DocTaskKind = 'manual' | 'spec' | 'check';

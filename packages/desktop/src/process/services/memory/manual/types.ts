@@ -1,0 +1,155 @@
+/**
+ * @license
+ * Copyright 2026 AionUi (aionui.com)
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/** What a manual run keeps on disk, and the pieces it is made of. */
+
+import type { ManualBuilt } from '@/common/types/todo/manualRun';
+import type { LineStatus } from '@process/services/cmake/workspace/compiled';
+
+/** One row of the main requirement sheet; `ref` is its place (`R12` is row 12). */
+export type RequirementItem = {
+  ref: string;
+  id: string;
+  title: string;
+  module: string;
+  /** Null when the column holds neither yes nor no. */
+  supported: boolean | null;
+  requirement: string;
+  /** Description and notes, for the reader of the requirement. */
+  notes: string;
+  /** Struck out in the list: a decision for the user. */
+  struck: boolean;
+};
+
+export type DetailRow = { ref: string; cells: string[]; struck: boolean };
+
+/** A table from the other sheets; its rows are `T3:45`, table 3, row 45 of its sheet. */
+export type DetailTable = {
+  id: string;
+  sheet: string;
+  title: string;
+  columns: string[];
+  /** Columns that only hold tick marks, such as one per wiring type. */
+  marks: string[];
+  rows: DetailRow[];
+};
+
+export type RequirementList = { sheet: string; items: RequirementItem[]; tables: DetailTable[] };
+
+export type ManualModule = {
+  name: string;
+  /** Module names in the list that belong here. */
+  from: string[];
+  /** Detail tables that belong here. */
+  tables: string[];
+  /** The template chapter it is written in, e.g. `C7`. */
+  chapter: string;
+};
+
+export type ManualPlan = {
+  list: string;
+  sheet?: string;
+  /** Tick columns (wiring types) this manual is for; empty when the list has none. */
+  types: string[];
+  modules: ManualModule[];
+  /** The manual to write (.docx). */
+  output: string;
+  /** Texts to replace on the cover and in page headers and footers. */
+  cover: Replacement[];
+  /** Modules of the list with supported entries, and detail tables, that this manual leaves out. */
+  not_covered?: { from: string[]; tables?: string[]; why: string }[];
+  /** Chapters to write that the list has nothing for: they stay as the template has them. */
+  no_entries?: { chapter: string; why: string }[];
+  /** Chapters a person fills in, as the document standards said at the start. */
+  by_hand?: string[];
+  /** A second reader with a fresh context looks at every chapter once. */
+  review?: boolean;
+};
+
+/** `everywhere` also replaces it in the chapters that stay, as for the product's name. */
+export type Replacement = { from: string; to: string; everywhere?: boolean };
+
+/** `absent`: the entry asks for something not to be there, and it is not. */
+export const VERDICTS = ['match', 'absent', 'differs', 'not_built', 'missing', 'cannot_tell'] as const;
+export type Verdict = (typeof VERDICTS)[number];
+
+export type Evidence = { file: string; line: number; seen: string; compiled?: LineStatus['state']; condition?: string };
+
+export type CheckResult = {
+  verdict: Verdict;
+  /** What the code does, when it differs. */
+  value: string;
+  /** Table rows: the cells the code has otherwise, by column title. */
+  cells?: Record<string, string>;
+  evidence: Evidence[];
+  /** Missing: what was searched for. */
+  searched: string[];
+  note: string;
+};
+
+/** Behavior in the code that the list does not have, or says is not supported (`ref`). */
+export type ExtraFeature = {
+  id: string;
+  module: string;
+  title: string;
+  text: string;
+  ref?: string;
+  /** A row a detail table lacks: shown in tables filled from it, after row `after`. */
+  row?: { after: string; cells: Record<string, string> };
+  evidence: Evidence[];
+};
+
+export const CHOICES = ['code', 'requirement', 'omit', 'value'] as const;
+export type Choice = (typeof CHOICES)[number];
+export type Decision = { choice: Choice; value: string };
+
+export type ManualTable = {
+  /** The detail table the rows come from. */
+  from: string;
+  /** Rows to show, as refs or ranges; all when left out. */
+  rows?: string[];
+  /** `merge` joins equal cells below each other, as for a group name. */
+  columns: { title: string; from?: string; values?: Record<string, string>; merge?: boolean }[];
+  /** The template table to look like, counted in the chapter from 1. */
+  like?: number;
+};
+
+export type ChapterText = {
+  markdown: string;
+  tables: Record<string, ManualTable>;
+  covers: string[];
+  left_out: { ref: string; why: string }[];
+  /** Entries the user decided otherwise after this was written. */
+  changed?: string[];
+  /** What the second reader found; `done` once nothing is left to correct, `skipped` when no review came. */
+  review?: 'done' | 'skipped' | string[];
+};
+
+export type ManualRun = {
+  version: 1;
+  created_at: number;
+  plan: ManualPlan;
+  list: RequirementList;
+  results: Record<string, CheckResult>;
+  /** Check units answered in full; a unit may hold nothing to answer but its extras. */
+  units_done: string[];
+  extras: ExtraFeature[];
+  /** The confirmation workbook, once written. */
+  confirm: string | null;
+  /** Null until the user decided or chose to see a draft first. */
+  decisions: Record<string, Decision> | null;
+  /** Template chapters the user removes from this manual, or keeps as they are. */
+  chapters: Record<string, 'keep' | 'delete'>;
+  /** Chapters that go because one around them is removed. */
+  removed_with?: string[];
+  /** What the facts of a chapter were when it was given out to be written. */
+  handed?: Record<string, string>;
+  written: Record<string, ChapterText>;
+  /** Files this run wrote, with their state then: one that was edited since is never written again. */
+  outputs: Record<string, string>;
+  /** The finished files; null when something was handed in or decided since. */
+  built?: ManualBuilt | null;
+};

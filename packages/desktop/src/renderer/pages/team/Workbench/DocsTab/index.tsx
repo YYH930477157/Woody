@@ -18,6 +18,9 @@ import { WORKBENCH_SETTINGS_KEY, type WorkbenchEntry } from '@renderer/pages/tod
 import { addDocExpert, docTaskFileName, docTaskMessage, findDocExpert, type DocTaskKind } from '../docTasks';
 import { useWorkbenchDocuments } from '../useWorkbenchData';
 import LibraryPanel from './LibraryPanel';
+import ManualRun from './ManualRun';
+import StartModal from './ManualRun/StartModal';
+import { useManualRun } from './ManualRun/useManualRun';
 
 const EXT_COLOR: Record<string, string> = {
   docx: 'arcoblue',
@@ -193,6 +196,16 @@ export function DocExpertPanel({
   const expert = findDocExpert(team);
   const [busy, setBusy] = useState<DocTaskKind | 'add' | null>(null);
   const requirementsDir = settings.requirements_dir;
+  const manual = useManualRun(team.id);
+  const [starting, setStarting] = useState(false);
+
+  /** Where the manual goes unless the user says otherwise. */
+  const manualOutput = () => {
+    const separator = team.workspace.includes('\\') ? '\\' : '/';
+    // Never the requirement folder: it only holds what the team was given.
+    const dir = outputs?.dir ?? [team.workspace.replace(/[\\/]+$/, ''), '.woody', 'manual'].join(separator);
+    return `${dir.replace(/[\\/]+$/, '')}${separator}${docTaskFileName(t, 'manual', team.name)}`;
+  };
 
   const add = async () => {
     setBusy('add');
@@ -236,9 +249,13 @@ export function DocExpertPanel({
         size='small'
         type='primary'
         loading={busy === kind}
-        disabled={Boolean(disabledReason) || (busy !== null && busy !== kind)}
+        disabled={
+          Boolean(disabledReason) ||
+          (busy !== null && busy !== kind) ||
+          (kind === 'manual' && manual.state?.drive?.state === 'running')
+        }
         data-testid={`workbench-doc-${kind}`}
-        onClick={() => void run(kind)}
+        onClick={() => (kind === 'manual' && manual.state ? setStarting(true) : void run(kind))}
       >
         {t(TASK_LABELS[kind])}
       </Button>
@@ -292,6 +309,30 @@ export function DocExpertPanel({
             {t('team.workbench.docs.addExpert')}
           </Button>
         </div>
+      )}
+      {expert && manual.state && (
+        <ManualRun
+          team_id={team.id}
+          state={manual.state}
+          onChanged={() => void manual.refresh()}
+          onRestart={() => setStarting(true)}
+        />
+      )}
+      {starting && manual.state && requirementsDir && (
+        <StartModal
+          team_id={team.id}
+          state={manual.state}
+          output={manualOutput()}
+          onClose={() => setStarting(false)}
+          onStarted={() => {
+            setStarting(false);
+            void manual.refresh();
+          }}
+          onWithout={() => {
+            setStarting(false);
+            void run('manual');
+          }}
+        />
       )}
       <div className='flex flex-col gap-4px'>
         <div className='text-12px font-500 text-t-tertiary'>{t('team.workbench.docs.outputs')}</div>

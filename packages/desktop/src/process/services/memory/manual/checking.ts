@@ -1,0 +1,328 @@
+/**
+ * @license
+ * Copyright 2026 AionUi (aionui.com)
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/**
+ * Checking the list against the code: the list is cut into pieces an agent can finish in one go,
+ * and what it hands in is only kept when the evidence holds: the file has that text on that line,
+ * and the line is compiled when the answer says that the feature is there.
+ */
+
+import fs from 'fs';
+import path from 'path';
+import { z } from 'zod';
+import type { LineStatus } from '@process/services/cmake/workspace/compiled';
+import { expandRefs, rowApplies } from './list';
+import {
+  VERDICTS,
+  type DetailTable,
+  type Evidence,
+  type ExtraFeature,
+  type ManualModule,
+  type ManualRun,
+} from './types';
+
+export type CheckUnit = {
+  id: string;
+  module: ManualModule;
+  /** Entries to answer, each once. */
+  refs: string[];
+  /** Entries the list says are not supported: only those the build has after all are reported. */
+  unsupported: string[];
+};
+
+const UNIT_ITEMS = 20;
+const UNIT_ROWS = 40;
+const UNIT_UNSUPPORTED = 60;
+const UNIT_CHARS = 9000;
+/** Lines above and below the given one where the quoted text is still accepted. */
+const NEAR_LINES = 3;
+const SEEN_MIN = 3;
+const SOURCE_MAX_BYTES = 8 * 1024 * 1024;
+const C_SOURCE = /\.(?:c|cc|cpp|cxx|h|hh|hpp|hxx|inc|inl)$/i;
+
+const same = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+export const itemsOf = (run: ManualRun, module: ManualModule) =>
+  run.list.items.filter((item) => module.from.some((name) => same(name, item.module)));
+
+export const tableOf = (run: ManualRun, id: string): DetailTable | undefined =>
+  run.list.tables.find((table) => table.id === id);
+
+/** The rows of a table for this manual's types, struck-out ones left out unless asked for. */
+export const rowsFor = (run: ManualRun, table: DetailTable, struck = false) =>
+  table.rows.filter((row) => (struck || !row.struck) && rowApplies(table, row.cells, run.plan.types));
+
+function chunks<T>(entries: readonly T[], most: number, size: (entry: T) => number): T[][] {
+  const out: T[][] = [];
+  let used = 0;
+  for (const entry of entries) {
+    const last = out.at(-1);
+    const chars = size(entry);
+    if (last && last.length < most && used + chars <= UNIT_CHARS) {
+      last.push(entry);
+      used += chars;
+    } else {
+      out.push([entry]);
+      used = chars;
+    }
+  }
+  return out;
+}
+
+export function checkUnits(run: ManualRun): CheckUnit[] {
+  return run.plan.modules.flatMap((module, index) => {
+    const items = itemsOf(run, module);
+    const pieces: Omit<CheckUnit, 'id'>[] = [
+      ...chunks(
+        items.filter((item) => item.supported !== false && !item.struck),
+        UNIT_ITEMS,
+        (item) => item.title.length + item.requirement.length + item.notes.length
+      ).map((part) => ({ module, refs: part.map((item) => item.ref), unsupported: [] as string[] })),
+      ...module.tables.flatMap((id) => {
+        const table = tableOf(run, id);
+        return table
+          ? chunks(rowsFor(run, table), UNIT_ROWS, (row) => row.cells.join('').length).map((part) => ({
+              module,
+              refs: part.map((row) => row.ref),
+              unsupported: [] as string[],
+            }))
+          : [];
+      }),
+      ...chunks(
+        items.filter((item) => item.supported === false),
+        UNIT_UNSUPPORTED,
+        (item) => item.title.length + item.requirement.length
+      ).map((part) => ({ module, refs: [] as string[], unsupported: part.map((item) => item.ref) })),
+    ];
+    return pieces.map((piece, at) => ({ id: `check-${index + 1}-${at + 1}`, ...piece }));
+  });
+}
+
+const evidenceSchema = z.object({
+  file: z.string().trim().min(1).max(1024),
+  line: z.coerce.number().int().positive(),
+  seen: z.string().trim().min(1).max(2000),
+});
+const resultSchema = z.object({
+  refs: z.union([z.string().min(1), z.array(z.string().min(1)).min(1)]),
+  verdict: z.enum(VERDICTS),
+  value: z.string().trim().max(4000).default(''),
+  cells: z.record(z.string(), z.string().max(2000)).optional(),
+  evidence: z.array(evidenceSchema).max(20).default([]),
+  searched: z.array(z.string().trim().min(1).max(200)).max(30).default([]),
+  note: z.string().trim().max(2000).default(''),
+});
+const extraSchema = z.object({
+  title: z.string().trim().min(1).max(300),
+  text: z.string().trim().min(1).max(4000),
+  ref: z.string().trim().max(40).optional(),
+  row: z.object({ after: z.string().trim().min(1), cells: z.record(z.string(), z.string().max(2000)) }).optional(),
+  evidence: z.array(evidenceSchema).min(1).max(20),
+});
+const checkSchema = z.object({
+  results: z.array(z.unknown()).default([]),
+  extra: z.array(z.unknown()).default([]),
+});
+
+export type CompiledLines = (places: { file: string; line: number }[]) => Promise<LineStatus[] | null>;
+
+/** Source text in the encodings embedded projects use. */
+function decode(bytes: Buffer): string {
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    return new TextDecoder('gb18030').decode(bytes);
+  }
+}
+
+const squeezed = (text: string): string => text.replace(/\s+/g, ' ').trim();
+
+/** Looks the quoted text up in the project; the line is corrected when it is a few lines off. */
+function createEvidenceReader(workspace: string) {
+  const sources = new Map<string, Promise<string[] | null>>();
+  const linesOf = (file: string) => {
+    const known = sources.get(file);
+    if (known) return known;
+    const reading = fs.promises
+      .stat(file)
+      .then(async (stat) => {
+        if (!stat.isFile() || stat.size > SOURCE_MAX_BYTES) return null;
+        return decode(await fs.promises.readFile(file)).split(/\r?\n/);
+      })
+      .catch((): null => null);
+    sources.set(file, reading);
+    return reading;
+  };
+  return async (entry: z.infer<typeof evidenceSchema>): Promise<{ found: Evidence } | { problem: string }> => {
+    const full = path.resolve(workspace, entry.file);
+    const relative = path.relative(workspace, full).replace(/\\/g, '/');
+    if (!relative || relative.startsWith('..') || path.isAbsolute(relative) || relative.startsWith('.woody/')) {
+      return { problem: `${entry.file} is not a file of the project` };
+    }
+    const lines = await linesOf(full);
+    if (!lines) return { problem: `${relative} cannot be read` };
+    const seen = squeezed(entry.seen);
+    if (seen.length < SEEN_MIN) return { problem: `quote more of ${relative}:${entry.line} in seen` };
+    const near = Array.from({ length: NEAR_LINES * 2 + 1 }, (_, index) =>
+      index % 2 ? entry.line - (index + 1) / 2 : entry.line + index / 2
+    );
+    const line = near.find((n) => squeezed(lines[n - 1] ?? '').includes(seen));
+    if (line) return { found: { file: relative, line, seen } };
+    // A text over several lines: it begins on the last line from which all of it still follows.
+    const end = entry.line + NEAR_LINES;
+    const from = near
+      .filter((n) => n >= 1 && squeezed(lines.slice(n - 1, end).join('\n')).includes(seen))
+      .toSorted((a, b) => b - a)[0];
+    if (from) return { found: { file: relative, line: from, seen } };
+    return {
+      problem: `${relative}:${entry.line} does not have "${seen.slice(0, 80)}"; the line reads "${squeezed(lines[entry.line - 1] ?? '(past the end)').slice(0, 120)}"`,
+    };
+  };
+}
+
+const isOff = (entry: Evidence): boolean => entry.compiled === 'skipped' || entry.compiled === 'unused';
+const conditionOf = (entry: Evidence): string =>
+  `${entry.file}:${entry.line} is not compiled in this build${entry.condition ? ` (#if ${entry.condition})` : ''}`;
+
+export type Accepted = { saved: number; extras: number; problems: string[]; open: string[] };
+
+/** Keeps what holds, and says what does not. Answering an entry again replaces its answer. */
+export async function acceptCheck(
+  run: ManualRun,
+  unit: CheckUnit,
+  data: unknown,
+  workspace: string,
+  compiled: CompiledLines
+): Promise<Accepted> {
+  const problems: string[] = [];
+  const parsed = checkSchema.safeParse(data);
+  if (!parsed.success)
+    return { saved: 0, extras: 0, problems: ['Send {"results": [...], "extra": [...]}.'], open: unit.refs };
+  const read = createEvidenceReader(workspace);
+  const known = [...unit.refs, ...unit.unsupported];
+
+  const evidenceFor = async (entries: z.infer<typeof evidenceSchema>[]) => {
+    const checked = await Promise.all(entries.map(read));
+    const found = checked.flatMap((entry) => ('found' in entry ? [entry.found] : []));
+    const sources = found.filter((entry) => C_SOURCE.test(entry.file));
+    const states = sources.length ? await compiled(sources.map(({ file, line }) => ({ file, line }))) : null;
+    sources.forEach((entry, index) => {
+      const status = states?.[index];
+      if (!status) return;
+      entry.compiled = status.state;
+      if (status.condition) entry.condition = status.condition;
+    });
+    return { found, wrong: checked.flatMap((entry) => ('problem' in entry ? [entry.problem] : [])) };
+  };
+  const issueText = (error: z.ZodError): string =>
+    error.issues
+      .slice(0, 3)
+      .map((issue) => `${issue.path.join('.') || 'entry'}: ${issue.message}`)
+      .join('; ');
+
+  let saved = 0;
+  for (const [index, entry] of parsed.data.results.entries()) {
+    const result = resultSchema.safeParse(entry);
+    if (!result.success) {
+      problems.push(`results[${index}]: ${issueText(result.error)}`);
+      continue;
+    }
+    const { refs: given, evidence, cells, ...answer } = result.data;
+    const { refs, unknown } = expandRefs([given].flat(), unit.refs);
+    const label = [given].flat().join(', ');
+    if (unknown.length) problems.push(`${unknown.join(', ')}: not in this unit`);
+    if (refs.length === 0) continue;
+    // oxlint-disable-next-line no-await-in-loop -- the sources read for one entry serve the next
+    const { found, wrong } = await evidenceFor(evidence);
+    const table = tableOf(run, refs[0].split(':')[0]);
+    const odd = Object.keys(cells ?? {}).filter((column) => !table?.columns.includes(column));
+    const present = answer.verdict === 'match' || answer.verdict === 'differs';
+    const off = found.find(isOff);
+    const reasons = [
+      ...wrong,
+      ...(odd.length ? [`cells: no column ${odd.join(', ')}`] : []),
+      ...((present || answer.verdict === 'not_built') && found.length === 0 && !wrong.length
+        ? ['give evidence: file, line and the text seen there']
+        : []),
+      // A declaration in a header is compiled even where the code behind it is left out.
+      ...(off && (answer.verdict === 'match' || (answer.verdict === 'differs' && found.every(isOff)))
+        ? [`${conditionOf(off)}: cite only code that is compiled, or answer not_built`]
+        : []),
+      ...(answer.verdict === 'differs' && !answer.value && !cells ? ['say in value what the code does'] : []),
+      ...(answer.verdict === 'differs' && table && !cells
+        ? [
+            'give cells with the column that differs and what the code has there, or {} and value when no column shows it',
+          ]
+        : []),
+      ...(answer.verdict === 'not_built' && !answer.note && found.length > 0 && !found.some(isOff)
+        ? ['the cited lines are not left out by the build: say in note what switches the feature off']
+        : []),
+      ...(answer.verdict === 'missing' && answer.searched.length < 2
+        ? ['list in searched at least two names or texts you searched for']
+        : []),
+      ...(answer.verdict === 'absent' && found.length === 0 && !wrong.length && answer.searched.length < 2
+        ? ['give evidence of what switches it off, or in searched at least two names or texts you searched for']
+        : []),
+      ...(answer.verdict === 'cannot_tell' && !answer.note ? ['say in note what is needed to decide'] : []),
+    ];
+    if (reasons.length) {
+      problems.push(`${label}: ${reasons.join('; ')}`);
+      continue;
+    }
+    const { verdict, value, searched, note } = answer;
+    for (const ref of refs) {
+      run.results[ref] = { verdict, value, searched, note, ...(cells ? { cells } : {}), evidence: found };
+    }
+    saved += refs.length;
+  }
+
+  const extras: ExtraFeature[] = [];
+  for (const [index, entry] of parsed.data.extra.entries()) {
+    const extra = extraSchema.safeParse(entry);
+    if (!extra.success) {
+      problems.push(`extra[${index}]: ${issueText(extra.error)}`);
+      continue;
+    }
+    const ref = extra.data.ref?.toUpperCase();
+    const row = extra.data.row && { ...extra.data.row, after: extra.data.row.after.toUpperCase() };
+    const rowTable =
+      row && unit.module.tables.includes(row.after.split(':')[0]) ? tableOf(run, row.after.split(':')[0]) : undefined;
+    const oddCells = Object.keys(row?.cells ?? {}).filter((column) => rowTable && !rowTable.columns.includes(column));
+    // oxlint-disable-next-line no-await-in-loop -- as above
+    const { found, wrong } = await evidenceFor(extra.data.evidence);
+    const off = found.find(isOff);
+    const reasons = [
+      ...wrong,
+      ...(ref && !known.includes(ref) ? [`${ref} is not in this unit`] : []),
+      ...(row && !rowTable?.rows.some((entry) => entry.ref === row.after)
+        ? [`row.after: ${row.after} is no row of this module's detail tables`]
+        : []),
+      ...(oddCells.length ? [`row.cells: no column ${oddCells.join(', ')}`] : []),
+      ...(off ? [`${conditionOf(off)}: when the product has it, cite only code that is compiled`] : []),
+    ];
+    if (reasons.length) {
+      problems.push(`extra "${extra.data.title}": ${reasons.join('; ')}`);
+      continue;
+    }
+    extras.push({
+      id: '',
+      module: unit.module.name,
+      title: extra.data.title,
+      text: extra.data.text,
+      ...(ref ? { ref } : {}),
+      ...(row ? { row: { after: row.after, cells: row.cells } as ExtraFeature['row'] } : {}),
+      evidence: found,
+    });
+  }
+  for (const extra of extras) {
+    const before = run.extras.find((entry) => entry.module === extra.module && same(entry.title, extra.title));
+    if (before) Object.assign(before, extra, { id: before.id });
+    else run.extras.push({ ...extra, id: `E${run.extras.length + 1}` });
+  }
+  const open = unit.refs.filter((ref) => !run.results[ref]);
+  if (open.length === 0 && problems.length === 0 && !run.units_done.includes(unit.id)) run.units_done.push(unit.id);
+  return { saved, extras: extras.length, problems, open };
+}

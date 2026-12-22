@@ -18,11 +18,20 @@ import { bridge } from '@/common/platform/bridge';
 import type * as GitStorage from '@/common/types/sourceControl/storageTypes';
 import { replyProvider } from '@/common/platform/replyProvider';
 import type {
+  ChapterLabel,
   DocSampleFacts,
   DocStandardKind,
   DocStandards,
   DocStandardsSaveParams,
+  TemplateChapter,
 } from '@/common/types/todo/docStandards';
+import type {
+  ManualDecisions,
+  ManualListInfo,
+  ManualQuestions,
+  ManualStartInput,
+  ManualState,
+} from '@/common/types/todo/manualRun';
 import type {
   DocAddResult,
   DocLibraryEmbedding,
@@ -1900,6 +1909,31 @@ export const docStandards = {
   ),
   /** Describe the format of a sample Word document, for draft rules. */
   describeSample: replyProvider<DocSampleFacts, { path: string }>('doc-standards.describe-sample'),
+  /** The main chapters of the user manual's template with their sources; empty without a template. */
+  chapters: replyProvider<TemplateChapter[], void>('doc-standards.chapters'),
+  saveChapters: replyProvider<DocStandards, { labels: ChapterLabel[] }>('doc-standards.save-chapters'),
+};
+
+/**
+ * The user manual of a team's project (Electron-only): Woody hands out its pieces to chats of the
+ * documentation expert. The state is in the workspace's `.woody/manual/`. Failures reject with an
+ * Error whose message is a manualRun.* key where the user can do something about it.
+ */
+export const manualRun = {
+  /** null when the team has no project folder. */
+  state: replyProvider<ManualState | null, { team_id: string }>('manual-run.state'),
+  /** Label of the configured build; null when nothing is configured. */
+  build: replyProvider<string | null, { team_id: string }>('manual-run.build'),
+  listInfo: replyProvider<ManualListInfo, { list: string; sheet?: string }>('manual-run.list-info'),
+  start: replyProvider<void, ManualStartInput>('manual-run.start'),
+  /** Goes on where the manual in work stopped. */
+  resume: replyProvider<void, { team_id: string }>('manual-run.resume'),
+  stop: replyProvider<void, { team_id: string }>('manual-run.stop'),
+  questions: replyProvider<ManualQuestions, { team_id: string }>('manual-run.questions'),
+  /** Saves the user's decisions and goes on. */
+  decide: replyProvider<void, { team_id: string } & ManualDecisions>('manual-run.decide'),
+  /** The same from the workbook the user filled in. */
+  importDecisions: replyProvider<void, { team_id: string; file: string }>('manual-run.import-decisions'),
 };
 
 /**

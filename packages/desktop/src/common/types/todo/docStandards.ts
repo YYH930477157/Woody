@@ -29,11 +29,38 @@ export type DocTemplate = {
   saved_at: number;
 };
 
+/** The built-in documentation expert (AionCore assistant id). */
+export const DOC_EXPERT_ID = 'woody-doc-specialist';
+
+/** Where a chapter of the user manual comes from: kept as it is, written by the expert, or filled in by a person. */
+export const CHAPTER_SOURCES = ['fixed', 'generated', 'by_hand'] as const;
+export type ChapterSource = (typeof CHAPTER_SOURCES)[number];
+
+/**
+ * The source of a template chapter that is not fixed. Chapters are found by title, so the label
+ * holds when the template is changed; `nth` tells equal titles of one level apart.
+ */
+export type ChapterLabel = { title: string; level: number; nth: number; source: Exclude<ChapterSource, 'fixed'> };
+
+/** A chapter of the template as the settings show it; `inherited` when the one above it decides. */
+export type TemplateChapter = {
+  id: string;
+  level: number;
+  /** As Word shows it, e.g. `7.2`; empty when not numbered. */
+  number: string;
+  title: string;
+  nth: number;
+  source: ChapterSource;
+  inherited: boolean;
+};
+
 export type DocStandard = {
   kind: DocStandardKind;
   /** The rules in the user's words (Markdown); empty leaves the expert to its own defaults. */
   rules: string;
   template: DocTemplate | null;
+  /** User manual only: the chapters that are not fixed. */
+  chapters?: ChapterLabel[];
   updated_at: number;
 };
 

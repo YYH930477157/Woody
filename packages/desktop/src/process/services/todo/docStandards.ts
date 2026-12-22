@@ -19,6 +19,7 @@ import {
   DOC_STANDARD_KINDS,
   DOC_TEMPLATE_EXTENSIONS,
   isDocStandardKind,
+  type ChapterLabel,
   type DocStandard,
   type DocStandardKind,
   type DocStandards,
@@ -45,6 +46,16 @@ const isTemplate = (value: unknown): value is DocTemplate => {
   );
 };
 
+const isLabel = (value: unknown): value is ChapterLabel => {
+  const label = value as Partial<ChapterLabel> | null;
+  return (
+    typeof label?.title === 'string' &&
+    Number.isInteger(label.level) &&
+    Number.isInteger(label.nth) &&
+    (label.source === 'generated' || label.source === 'by_hand')
+  );
+};
+
 function readStored(dir: string): DocStandards {
   const standards = Object.fromEntries(DOC_STANDARD_KINDS.map((kind) => [kind, blank(kind)])) as Record<
     DocStandardKind,
@@ -58,6 +69,7 @@ function readStored(dir: string): DocStandards {
         kind: entry.kind,
         rules: typeof entry.rules === 'string' ? entry.rules : '',
         template: isTemplate(entry.template) ? entry.template : null,
+        ...(Array.isArray(entry.chapters) ? { chapters: entry.chapters.filter(isLabel) } : {}),
         updated_at: typeof entry.updated_at === 'number' ? entry.updated_at : 0,
       };
     }
@@ -113,6 +125,17 @@ export function createDocStandardsStore(dir: string, now: () => number = Date.no
       return data;
     },
 
+    /** Which chapters of the user manual are written or filled in by hand; the others are fixed. */
+    saveChapters(labels: ChapterLabel[]): DocStandards {
+      const data = readStored(dir);
+      const at = now();
+      const chapters = labels.filter(isLabel).map(({ title, level, nth, source }) => ({ title, level, nth, source }));
+      data.standards.manual = { ...data.standards.manual, chapters, updated_at: at };
+      data.updated_at = at;
+      writeStored(dir, data);
+      return data;
+    },
+
     /** Copy `source` in as the kind's template, or drop the template when `source` is null. */
     async setTemplate(kind: DocStandardKind, source: string | null): Promise<DocStandards> {
       if (!isDocStandardKind(kind)) throw new Error('docStandards.kind');
@@ -160,7 +183,7 @@ export function describeDocStandard(data: DocStandards, kind: DocStandardKind): 
   if (standard.template) {
     lines.push(
       `Template: ${standard.template.path}`,
-      `(a copy of "${standard.template.name}", saved ${dateOf(standard.template.saved_at)}). Copy it to your output file and write into that copy; never change this file. Keep its cover, revision table, page header and footer, styles and table of contents.`
+      `(a copy of "${standard.template.name}", saved ${dateOf(standard.template.saved_at)}). ${kind === 'manual' ? 'manual_run fills a copy of it by itself. Without manual_run, copy' : 'Copy'} it to your output file and write into that copy; never change this file. Keep its cover, revision table, page header and footer, styles and table of contents.`
     );
   } else {
     lines.push('Template: none. Build the document as your skill describes.');

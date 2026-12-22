@@ -32,15 +32,10 @@ vi.mock('@/renderer/pages/team/components/teamCreateModelResolver', () => ({
   resolveDefaultTeamAgentModel: mocks.resolveModel,
 }));
 
+import { DOC_EXPERT_ID } from '@/common/types/todo/docStandards';
 import { handOffMessage, handOffTodo } from '@/renderer/pages/todo/workbench/handOff';
 import { keepOldNameAsAlias, toWorkbench } from '@/renderer/pages/todo/workbench/useWorkbenches';
-import {
-  addDocExpert,
-  DOC_EXPERT_ID,
-  docTaskFileName,
-  docTaskMessage,
-  findDocExpert,
-} from '@/renderer/pages/team/Workbench/docTasks';
+import { addDocExpert, docTaskFileName, docTaskMessage, findDocExpert } from '@/renderer/pages/team/Workbench/docTasks';
 
 let zh: TFunction;
 let en: TFunction;

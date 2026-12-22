@@ -25,7 +25,7 @@ import type {
   DocSampleTables,
 } from '@/common/types/todo/docStandards';
 
-const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+export const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const REL_NS = 'http://schemas.openxmlformats.org/package/2006/relationships';
 
@@ -51,7 +51,7 @@ export type DocxParts = {
 // ---------------------------------------------------------------------------------------------
 // XML helpers
 
-const elementChildren = (node: Element | null | undefined, local?: string): Element[] => {
+export const elementChildren = (node: Element | null | undefined, local?: string): Element[] => {
   if (!node) return [];
   const out: Element[] = [];
   for (let child = node.firstChild; child; child = child.nextSibling) {
@@ -62,13 +62,13 @@ const elementChildren = (node: Element | null | undefined, local?: string): Elem
   return out;
 };
 
-const firstChild = (node: Element | null | undefined, local: string): Element | null =>
+export const firstChild = (node: Element | null | undefined, local: string): Element | null =>
   elementChildren(node, local)[0] ?? null;
 
-const descendants = (node: Element | Document | null | undefined, local: string): Element[] =>
+export const descendants = (node: Element | Document | null | undefined, local: string): Element[] =>
   node ? Array.from(node.getElementsByTagNameNS(W_NS, local)) : [];
 
-const attr = (node: Element | null | undefined, local: string): string | null =>
+export const attr = (node: Element | null | undefined, local: string): string | null =>
   node && node.hasAttributeNS(W_NS, local) ? node.getAttributeNS(W_NS, local) : null;
 
 /** An on/off property such as <w:b/>: present and not switched off. */
@@ -86,17 +86,24 @@ const inFallback = (node: Node): boolean => {
   return false;
 };
 
-const textOf = (node: Element | null | undefined): string =>
-  descendants(node, 't')
-    .filter((t) => !inFallback(t))
-    .map((t) => t.textContent ?? '')
-    .join('')
-    .replace(/\s+/g, ' ')
-    .trim();
+const wordsIn = (el: Element): string => {
+  if (el.localName === 'Fallback') return '';
+  const own = el.namespaceURI === W_NS ? el.localName : '';
+  if (own === 't') return el.textContent ?? '';
+  // A line break or the next paragraph parts words like a space does.
+  if (own === 'br' || own === 'cr' || own === 'tab') return ' ';
+  // Text boxes are inside elements of other namespaces.
+  const words = Array.from(el.childNodes)
+    .map((child) => (child.nodeType === 1 ? wordsIn(child as Element) : ''))
+    .join('');
+  return own === 'p' ? `${words} ` : words;
+};
+export const textOf = (node: Element | null | undefined): string =>
+  node ? wordsIn(node).replace(/\s+/g, ' ').trim() : '';
 
 const clip = (text: string, max: number): string => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
 
-const parseXml = (xml: string): Document => {
+export const parseXml = (xml: string): Document => {
   let doc: Document | undefined;
   try {
     doc = new DOMParser({ errorHandler: (): undefined => undefined }).parseFromString(xml, 'text/xml');
@@ -110,7 +117,7 @@ const parseXml = (xml: string): Document => {
 const pictures = (node: Element): number =>
   [...descendants(node, 'drawing'), ...descendants(node, 'pict')].filter((el) => !inFallback(el)).length;
 
-const hasPicture = (node: Element): boolean => pictures(node) > 0;
+export const hasPicture = (node: Element): boolean => pictures(node) > 0;
 
 const fieldCodes = (node: Element | Document): string[] => {
   const codes = [
@@ -133,14 +140,14 @@ type RawStyle = {
   pPr: Element | null;
 };
 
-type Styles = {
+export type Styles = {
   byId: Map<string, RawStyle>;
   defaultRun: Element | null;
   defaultPara: Element | null;
   normalId: string | null;
 };
 
-function readStyles(xml: string | undefined): Styles {
+export function readStyles(xml: string | undefined): Styles {
   const styles: Styles = { byId: new Map(), defaultRun: null, defaultPara: null, normalId: null };
   if (!xml) return styles;
   const root = parseXml(xml).documentElement;
@@ -240,9 +247,9 @@ function styleProp(styles: Styles, id: string | null, local: string): Element | 
   return null;
 }
 
-type Numbering = { lvlText: (numId: string, ilvl: number, styleId: string) => string | null };
+export type Numbering = { lvlText: (numId: string, ilvl: number, styleId: string) => string | null };
 
-function readNumbering(xml: string | undefined): Numbering {
+export function readNumbering(xml: string | undefined): Numbering {
   if (!xml) return { lvlText: () => null };
   const root = parseXml(xml).documentElement;
   const abstracts = new Map<string, Element>();
@@ -278,7 +285,12 @@ function styleNumbering(styles: Styles, numbering: Numbering, id: string): strin
 }
 
 /** The numbering text of a paragraph: its own numPr first, then its style's. */
-function paragraphNumbering(styles: Styles, numbering: Numbering, el: Element, style: string | null): string | null {
+export function paragraphNumbering(
+  styles: Styles,
+  numbering: Numbering,
+  el: Element,
+  style: string | null
+): string | null {
   const numPr = firstChild(firstChild(el, 'pPr'), 'numPr');
   const numId = attr(firstChild(numPr, 'numId'), 'val');
   if (numId === '0') return null;
@@ -295,7 +307,7 @@ const sampleNumber = (lvlText: string): string => lvlText.replace(/%\d/g, '1');
 // ---------------------------------------------------------------------------------------------
 // The body
 
-type Block = { kind: 'p'; el: Element; style: string | null; text: string } | { kind: 'tbl'; el: Element };
+export type Block = { kind: 'p'; el: Element; style: string | null; text: string } | { kind: 'tbl'; el: Element };
 
 /** The body's paragraphs and tables in order, looking inside content controls. */
 function bodyBlocks(body: Element): Block[] {
@@ -320,10 +332,10 @@ function bodyBlocks(body: Element): Block[] {
   return blocks;
 }
 
-const rowsOf = (table: Element): Element[] => elementChildren(table, 'tr');
-const cellsOf = (row: Element | undefined): Element[] => (row ? elementChildren(row, 'tc') : []);
+export const rowsOf = (table: Element): Element[] => elementChildren(table, 'tr');
+export const cellsOf = (row: Element | undefined): Element[] => (row ? elementChildren(row, 'tc') : []);
 
-function headingLevel(styles: Styles, block: Block): number | null {
+export function headingLevel(styles: Styles, block: Block): number | null {
   if (block.kind !== 'p' || !block.text) return null;
   const direct = attr(firstChild(firstChild(block.el, 'pPr'), 'outlineLvl'), 'val');
   const value = direct ?? attr(styleProp(styles, block.style, 'outlineLvl'), 'val');
@@ -336,7 +348,7 @@ function headingLevel(styles: Styles, block: Block): number | null {
   return match ? Number(match[1]) : null;
 }
 
-const mostCommon = <T>(values: T[]): T | undefined => {
+export const mostCommon = <T>(values: T[]): T | undefined => {
   const counts = new Map<T, number>();
   for (const value of values) counts.set(value, (counts.get(value) ?? 0) + 1);
   let best: T | undefined;
@@ -353,7 +365,7 @@ const mostCommon = <T>(values: T[]): T | undefined => {
 const majority = (values: boolean[]): boolean => values.filter(Boolean).length * 2 > values.length;
 
 /** A caption paragraph: a numbered label from its style, or a SEQ field. */
-function captionLabel(styles: Styles, numbering: Numbering, block: Block): string | null {
+export function captionLabel(styles: Styles, numbering: Numbering, block: Block): string | null {
   if (block.kind !== 'p') return null;
   const lvlText = paragraphNumbering(styles, numbering, block.el, block.style);
   if (lvlText && /%1/.test(lvlText) && /[^\s%\d.\-–:]/.test(lvlText.replace(/%\d/g, ''))) {
@@ -363,7 +375,7 @@ function captionLabel(styles: Styles, numbering: Numbering, block: Block): strin
 }
 
 /** The label a SEQ caption starts with, e.g. "Table 3 - ". */
-const SEQ_LABEL = /^\D{1,20}?\d+\s*[-–:.．：]?\s*/;
+export const SEQ_LABEL = /^\D{1,20}?\d+\s*[-–:.．：]?\s*/;
 
 const seqLabel = (text: string): string | null => SEQ_LABEL.exec(text)?.[0] ?? null;
 

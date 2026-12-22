@@ -10,7 +10,12 @@ import { markInternalPrompt } from '@/common/chat/chatLib';
 
 export type Request = <T>(method: string, path: string, body?: unknown) => Promise<T>;
 
-type Runtime = { is_processing?: boolean; can_send_message?: boolean; turn_id?: string | null };
+type Runtime = {
+  is_processing?: boolean;
+  can_send_message?: boolean;
+  turn_id?: string | null;
+  pending_confirmations?: number;
+};
 type Conversation = { runtime?: Runtime };
 type Message = {
   id: string;
@@ -60,11 +65,23 @@ export function startHiddenTurn(
   request: Request,
   conversationId: string,
   prompt: string,
-  options: { wait: (ms: number) => Promise<void>; timeoutMs: number; now: () => number }
+  options: {
+    wait: (ms: number) => Promise<void>;
+    timeoutMs: number;
+    now: () => number;
+    /** Shows the message in the chat, for work the user may look at. */
+    visible?: boolean;
+    /** Hears how many tool calls wait for the user's approval. */
+    onConfirmations?: (count: number) => void;
+  }
 ): HiddenTurn {
   const base = `/api/conversations/${encodeURIComponent(conversationId)}`;
   let turnId: string | undefined;
+  let sending: Promise<unknown> | undefined;
   let cancelled = false;
+  let stopping: Promise<void> | undefined;
+  const stopTurn = (): Promise<void> =>
+    (stopping ??= request<void>('POST', `${base}/cancel`, { turn_id: turnId }).catch((): void => {}));
 
   const readAnswer = async (msgId: string): Promise<string> => {
     let path = `${base}/messages?anchor_message_id=${encodeURIComponent(msgId)}&content_mode=full&limit=100`;
@@ -98,11 +115,17 @@ export function startHiddenTurn(
     if (!conversation.runtime || conversation.runtime.is_processing || !conversation.runtime.can_send_message)
       throw new HiddenTurnError('busy');
     if (cancelled) throw new HiddenTurnError('cancelled');
-    const sent = await request<{ turn_id: string; msg_id: string }>('POST', `${base}/messages`, {
-      content: markInternalPrompt(prompt),
-      hidden: true,
+    const posted = request<{ turn_id: string; msg_id: string }>('POST', `${base}/messages`, {
+      content: options.visible ? prompt : markInternalPrompt(prompt),
+      hidden: !options.visible,
+    }).then((answered) => {
+      turnId = answered.turn_id;
+      // Nobody waits for this turn any more, however late its id comes.
+      if (cancelled && turnId) void stopTurn();
+      return answered;
     });
-    turnId = sent.turn_id;
+    sending = posted;
+    const sent = await posted;
     if (!turnId || !sent.msg_id) throw new HiddenTurnError('failed');
     const deadline = options.now() + options.timeoutMs;
     while (options.now() < deadline) {
@@ -111,6 +134,7 @@ export function startHiddenTurn(
       const runtime = current.runtime;
       if (!runtime) throw new HiddenTurnError('failed');
       if (runtime.turn_id && runtime.turn_id !== turnId) throw new HiddenTurnError('busy');
+      options.onConfirmations?.(runtime.pending_confirmations ?? 0);
       if (!runtime.is_processing && runtime.can_send_message) return readAnswer(sent.msg_id);
       await options.wait(1000);
     }
@@ -121,8 +145,10 @@ export function startHiddenTurn(
 
   const cancel = async () => {
     cancelled = true;
+    // A message on its way starts a turn all the same: wait for its id, or nothing would stop it.
+    if (!turnId && sending) await Promise.race([sending.catch((): void => {}), options.wait(5000)]);
     if (!turnId) return;
-    await request('POST', `${base}/cancel`, { turn_id: turnId }).catch((): void => {});
+    await stopTurn();
     // Wait briefly for the agent to stop, so the user's message starts a new turn.
     const deadline = options.now() + 5000;
     while (options.now() < deadline) {

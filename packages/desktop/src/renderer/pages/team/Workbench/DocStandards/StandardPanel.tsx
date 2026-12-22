@@ -15,6 +15,7 @@ import {
   type DocStandardKind,
   type DocStandards,
 } from '@/common/types/todo/docStandards';
+import ChapterSources from './ChapterSources';
 import { formatDocDraft } from './draftRules';
 
 const K = 'settings.docStandards';
@@ -160,6 +161,10 @@ export default function StandardPanel({
           {t(wordKind ? `${K}.templateHint.docx` : `${K}.templateHint.xlsx`)}
         </div>
       </div>
+
+      {kind === 'manual' && template && (
+        <ChapterSources template={`${template.path}:${template.saved_at}`} onChange={onChange} />
+      )}
 
       <div className='flex flex-col gap-6px'>
         <div className='flex items-center gap-8px flex-wrap'>

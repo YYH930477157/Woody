@@ -34,6 +34,13 @@ import { setTodoAgentHandlers } from '@process/services/todo/agentRpc';
 import { describeDocSample } from '@process/services/todo/docSample';
 import { createDocStandardsStore, describeDocStandard } from '@process/services/todo/docStandards';
 import { answerDocLibraryTool, getDocLibrary, testEmbeddingModel } from '@process/services/memory/docLibrary';
+import { createManualService } from '@process/services/memory/manual';
+import { chapterSources, LABEL_LEVELS } from '@process/services/memory/manual/office/sources';
+import { openWord } from '@process/services/memory/manual/office/template';
+import { createManualConversations } from '@process/services/memory/manual/workbench/conversations';
+import { createManualDrive } from '@process/services/memory/manual/workbench/drive';
+import { getCmakeRuntime } from '@process/services/cmake/runtime';
+import i18n from '@process/services/i18n';
 import { createPlaneService, PlaneApiError } from '@process/services/todo/plane';
 import { describePlaneItem, planeErrorText } from '@process/services/todo/plane/details';
 import { surveyFileName } from '@process/services/todo/plane/survey';
@@ -47,13 +54,16 @@ import {
 import { createWorkbenchStore, listDocuments } from '@process/services/todo/workbenchStore';
 import { createAppNightDutyService } from '@process/services/todo/nightDuty';
 import { getGitBridgeRuntime } from '@process/bridge/sourceControlBridge/runtime';
-import { app, BrowserWindow, dialog, net, safeStorage, shell } from 'electron';
+import { onConfirmedQuit } from '@process/startup/quitCleanup';
+import { app, BrowserWindow, dialog, net, powerSaveBlocker, safeStorage, shell } from 'electron';
 import fs from 'fs';
 import path from 'path';
 import type { ICronJob } from '@/common/adapter/ipcBridge';
 import type { TodoScanSession } from '@/common/types/todo/todoTypes';
 
 export const TODO_SCAN_JOB_NAME = 'Todo email scan';
+/** Evidence for a manual waits this long for the compile status of its lines. */
+const COMPILED_LINES_MS = 20_000;
 
 /** Nights that were running when Woody stopped resume (or end) once the backend answers. */
 function resumeNightDutyWhenBackendIsUp(resume: () => Promise<void>, attempt = 0): void {
@@ -108,6 +118,47 @@ export function initTodoBridge(): void {
     return workspace;
   };
 
+  const compiledCode = async (workspace: string) => (await getCmakeRuntime()).service.compiledCode(workspace);
+  // Without a configured build the manual can still be written; its compile status is unknown then.
+  const buildLabel = (workspace: string): Promise<string | null> =>
+    compiledCode(workspace).then(
+      ({ label }) => label || 'default',
+      (): null => null
+    );
+  const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+  const manualStandard = () => docStandards.get().standards.manual;
+  const manual = createManualService({
+    template: () => manualStandard().template?.path ?? null,
+    chapters: () => manualStandard().chapters ?? [],
+    build: buildLabel,
+    compiled: (workspace) => async (places) => {
+      const code = await compiledCode(workspace).catch((): null => null);
+      if (!code) return null;
+      const absolute = places.map(({ file, line }) => ({ file: path.resolve(workspace, file), line }));
+      return code.lines(absolute, COMPILED_LINES_MS);
+    },
+    t: (key, values) => i18n.t(key, values ?? {}),
+  });
+  const manualDrive = createManualDrive({
+    manual,
+    conversations: createManualConversations((method, url, body) => httpRequest(method, url, body), {
+      wait,
+      now: Date.now,
+    }),
+    t: (key, values) => i18n.t(key, values ?? {}),
+    wait,
+    hold: () => {
+      const handle = powerSaveBlocker.start('prevent-app-suspension');
+      return () => powerSaveBlocker.stop(handle);
+    },
+  });
+  onConfirmedQuit(() => manualDrive.dispose());
+  const manualWorkspace = async (team_id: string): Promise<string> =>
+    (await teamWorkspace(team_id)) ??
+    (() => {
+      throw new Error('manualRun.noProject');
+    })();
+
   // Agents read a work item through the todo MCP; the token stays here.
   setTodoAgentHandlers({
     planeItem: async (query) => {
@@ -137,12 +188,51 @@ export function initTodoBridge(): void {
     },
     docStandard: async (kind) => ({ text: describeDocStandard(docStandards.get(), kind) }),
     docLibrary: (request) => answerDocLibraryTool(library.service, request),
+    manualRun: (workspace, request) => manual.answer(workspace, request),
   });
 
   ipcBridge.docStandards.get.provider(() => docStandards.get());
   ipcBridge.docStandards.save.provider((input) => docStandards.save(input));
   ipcBridge.docStandards.setTemplate.provider(({ kind, path: source }) => docStandards.setTemplate(kind, source));
   ipcBridge.docStandards.describeSample.provider(({ path: file }) => describeDocSample(file));
+  ipcBridge.docStandards.chapters.provider(async () => {
+    const { template, chapters } = manualStandard();
+    if (!template) return [];
+    const word = await openWord(template.path);
+    return chapterSources(word.chapters, chapters ?? []).filter((chapter) => chapter.level <= LABEL_LEVELS);
+  });
+  ipcBridge.docStandards.saveChapters.provider(({ labels }) => docStandards.saveChapters(labels));
+
+  ipcBridge.manualRun.state.provider(async ({ team_id }) => {
+    const workspace = await teamWorkspace(team_id);
+    if (!workspace) return null;
+    return {
+      template: Boolean(manualStandard().template),
+      run: await manual.view(workspace),
+      drive: manualDrive.state(workspace),
+    };
+  });
+  ipcBridge.manualRun.build.provider(async ({ team_id }) => buildLabel(await manualWorkspace(team_id)));
+  ipcBridge.manualRun.listInfo.provider(({ list, sheet }) => manual.listInfo(list, sheet));
+  ipcBridge.manualRun.start.provider(async ({ team_id, ...order }) =>
+    manualDrive.start(team_id, await manualWorkspace(team_id), order)
+  );
+  ipcBridge.manualRun.resume.provider(async ({ team_id }) =>
+    manualDrive.start(team_id, await manualWorkspace(team_id))
+  );
+  ipcBridge.manualRun.stop.provider(async ({ team_id }) => manualDrive.stop(await manualWorkspace(team_id)));
+  ipcBridge.manualRun.questions.provider(async ({ team_id }) => manual.questions(await manualWorkspace(team_id)));
+  ipcBridge.manualRun.decide.provider(async ({ team_id, decisions, chapters }) => {
+    const workspace = await manualWorkspace(team_id);
+    await manualDrive.decide(team_id, workspace, () => manual.decided(workspace, { decisions, chapters }));
+  });
+  ipcBridge.manualRun.importDecisions.provider(async ({ team_id, file }) => {
+    const workspace = await manualWorkspace(team_id);
+    await manualDrive.decide(team_id, workspace, async () => {
+      const { error, text } = await manual.answer(workspace, { op: 'decide', file });
+      if (error) throw new Error(`manualRun.workbook\n${text}`);
+    });
+  });
 
   ipcBridge.docLibrary.state.provider(async ({ team_id }) => {
     const workspace = await teamWorkspace(team_id);

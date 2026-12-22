@@ -44,6 +44,9 @@
  * and template for a user manual, order specification or consistency check, and
  * where the code keeps its defaults. They live in Woody's data folder.
  *
+ * User manual: manual_run hands the documentation expert one piece of the manual at a time and
+ * checks what comes back (main process, memory/manual).
+ *
  * Document library: doc_library keeps the full text of the project's Word, Excel and
  * PDF documents in <workspace>/.woody/doc-library, cut into passages by chapter, and
  * searches them by keywords and vectors. The main process reads the files and calls
@@ -644,6 +647,36 @@ async function toolDocLibrary(params) {
   return callWoody(request, 'The document library', op === 'add' ? DOC_LIBRARY_ADD_TIMEOUT_MS : PLANE_ITEM_TIMEOUT_MS);
 }
 
+const MANUAL_OPS = ['survey', 'start', 'next', 'submit', 'decide', 'status'];
+/** Reading a large list, looking up evidence in the build and writing the manual take a while. */
+const MANUAL_TIMEOUT_MS = 3 * 60 * 1000;
+
+/** Data as an object; some models send it as JSON text. */
+function manualData(value) {
+  if (typeof value !== 'string') return value;
+  try {
+    return JSON.parse(value);
+  } catch (error) {
+    throw new Error(`data is not valid JSON: ${error && error.message ? error.message : error}`);
+  }
+}
+
+/** Survey, start, next, submit, decide or status of this project's user manual. */
+async function toolManualRun(params) {
+  const op = params && typeof params.op === 'string' ? params.op.trim() : '';
+  if (!MANUAL_OPS.includes(op)) throw new Error(`give op: ${MANUAL_OPS.join(', ')}`);
+  const request = { action: 'manual_run', op };
+  for (const key of ['list', 'sheet', 'unit', 'file']) {
+    const value = typeof params[key] === 'string' ? params[key].trim() : '';
+    if (value) request[key] = value;
+  }
+  for (const key of ['skip', 'restart']) if (params[key] === true || params[key] === 'true') request[key] = true;
+  if (params.data !== undefined && params.data !== null) request.data = manualData(params.data);
+  const workspace = (process.env.AIONUI_WORKSPACE || '').trim();
+  if (workspace) request.workspace = workspace;
+  return callWoody(request, 'The manual', MANUAL_TIMEOUT_MS);
+}
+
 async function toolTodoCreate(params) {
   const title = String((params && params.title) || '').trim();
   if (!title) throw new Error('title is required');
@@ -989,6 +1022,32 @@ const TOOLS = [
     },
   },
   {
+    name: 'manual_run',
+    description:
+      "Writes the product's user manual (Word) from its standard requirement list (Excel) and its code, piece by piece; the state is kept in the project, so a new session goes on where the last one stopped. survey (list) shows the modules and tables of the list, the chapters of the company template and the configured build; start (list, data) begins with your plan; next gives the next piece of work with everything it needs and how to hand it in; submit (unit, data) hands it in and says what is wrong with it; decide (file, or skip) takes the user's decisions; status shows the progress. Follow what next says until it reports the finished files.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        op: { type: 'string', enum: MANUAL_OPS },
+        list: { type: 'string', description: 'survey, start: the standard requirement list (.xlsx).' },
+        sheet: { type: 'string', description: 'survey, start: the main sheet, when survey chose the wrong one.' },
+        unit: {
+          type: 'string',
+          description:
+            'submit: the unit id that next gave. next: only to read a chapter somebody else wrote (review-1).',
+        },
+        data: { type: 'object', description: 'start, submit: an object in the form that survey or next describes.' },
+        file: { type: 'string', description: 'decide: the workbook the user filled in.' },
+        skip: {
+          type: 'boolean',
+          description: 'decide: true only when the user wants to see a draft before deciding.',
+        },
+        restart: { type: 'boolean', description: 'start: true only when the user gives up the manual in work.' },
+      },
+      required: ['op'],
+    },
+  },
+  {
     name: 'todo_create',
     description:
       'Create a todo item. Pass email_ref when the task comes from an email so repeats stay deduplicated. due_at accepts epoch ms or an ISO 8601 string.',
@@ -1133,6 +1192,7 @@ const TOOL_HANDLERS = {
   workbench_info: toolWorkbenchInfo,
   doc_standard: toolDocStandard,
   doc_library: toolDocLibrary,
+  manual_run: toolManualRun,
   todo_create: toolTodoCreate,
   todo_update: toolTodoUpdate,
   todo_link_requirement: toolTodoLinkRequirement,

@@ -47,6 +47,14 @@ describe('the document standards store', () => {
     expect(createDocStandardsStore(dir).get().code_guide).toBe('Event codes: the event enum');
   });
 
+  it('keeps the chapter sources when rules or the template change, and drops what is not one', () => {
+    const standards = store();
+    const label = { title: 'Events', level: 1, nth: 0, source: 'generated' as const };
+    standards.saveChapters([label, { ...label, source: 'fixed' } as never]);
+    standards.save({ rules: { manual: '- Captions above' } });
+    expect(createDocStandardsStore(dir).get().standards.manual.chapters).toEqual([label]);
+  });
+
   it('refuses rules longer than the limit without changing what was saved', () => {
     const standards = store();
     standards.save({ rules: { manual: 'kept' } });

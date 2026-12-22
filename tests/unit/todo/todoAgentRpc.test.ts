@@ -21,6 +21,7 @@ describe('the todo MCP endpoint in the main process', () => {
       workbenchDirectory: vi.fn(),
       docStandard: vi.fn(),
       docLibrary: vi.fn(),
+      manualRun: vi.fn(),
       ...given,
     };
     const rpc = await startTodoAgentRpc(() => handlers);
@@ -70,6 +71,21 @@ describe('the todo MCP endpoint in the main process', () => {
     expect((await post({ action: 'workbench', team_id: 'other' })).status).toBe(400);
     expect(planeItem).not.toHaveBeenCalled();
     expect(workbench).not.toHaveBeenCalled();
+  });
+
+  it('takes a whole chapter of a manual, but no other request of that size', async () => {
+    const manualRun = vi.fn(async () => ({ text: 'write-1 is saved' }));
+    const docLibrary = vi.fn();
+    const { post } = await start({ manualRun, docLibrary });
+    const data = { markdown: 'x'.repeat(200_000) };
+    const reply = await post({ action: 'manual_run', op: 'submit', workspace: 'D:/proj', unit: 'write-1', data });
+    expect(await reply.json()).toEqual({ text: 'write-1 is saved' });
+    expect(manualRun).toHaveBeenCalledWith('D:/proj', expect.objectContaining({ op: 'submit', unit: 'write-1', data }));
+    expect((await post({ action: 'manual_run', op: 'submit', data: 'x'.repeat(1_100_000) })).status).toBe(400);
+    expect((await post({ action: 'manual_run', op: 'delete' })).status).toBe(400);
+    expect((await post({ action: 'doc_library', op: 'search', query: 'x'.repeat(9000) })).status).toBe(400);
+    expect(manualRun).toHaveBeenCalledTimes(1);
+    expect(docLibrary).not.toHaveBeenCalled();
   });
 
   it('answers a workbench request with the workspace and name the todo MCP sends', async () => {

@@ -1810,6 +1810,20 @@
         "figures": "{{count}} figures"
       },
       "truncated": "- … (only the first {{count}} sections)"
+    },
+    "chapters": {
+      "title": "Chapter sources",
+      "hint": "Mark which chapters of the template the documentation expert writes from the requirement list and the code, and which a person fills in; the others stay as they are. Marked once, used for every manual.",
+      "source": {
+        "fixed": "Keep",
+        "generated": "Write",
+        "by_hand": "By hand"
+      },
+      "summary": "{{generated}} chapters to write, {{by_hand}} by hand",
+      "none": "Nothing marked: the documentation expert chooses the chapters to write",
+      "inherited": "Follows its parent",
+      "empty": "No chapter headings found in the template",
+      "failed": "The chapters of the template cannot be read"
     }
   }
 }
