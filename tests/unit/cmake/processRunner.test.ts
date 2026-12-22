@@ -31,6 +31,20 @@ describe('CMake process runner', () => {
     expect(output).toContain('space & literal');
     expect(result.code).toBe(7);
   });
+  it('hands errors over apart from the output when asked to', async () => {
+    const seen = { output: '', errors: '' };
+    await runProcess({
+      executable: process.execPath,
+      args: ['-e', 'console.log("line");console.error("note")'],
+      cwd: process.cwd(),
+      env: process.env,
+      timeoutMs: 3000,
+      signal: new AbortController().signal,
+      onOutput: (text) => (seen.output += text),
+      onError: (text) => (seen.errors += text),
+    });
+    expect(seen).toEqual({ output: 'line\n', errors: 'note\n' });
+  });
   it('terminates a running child on cancellation before resolving', async () => {
     const controller = new AbortController();
     const running = runProcess({

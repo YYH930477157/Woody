@@ -10,6 +10,8 @@ export type ProcessRequest = {
   timeoutMs: number;
   signal: AbortSignal;
   onOutput: (text: string) => void;
+  /** What the process reports as errors; it comes with the output when nobody asks for it. */
+  onError?: (text: string) => void;
 };
 export type ProcessResult = { code: number; output: string };
 export type ProcessRunner = (request: ProcessRequest) => Promise<ProcessResult>;
@@ -60,14 +62,16 @@ export const runProcess: ProcessRunner = async (request) => {
     let output = '';
     let stopping = false;
     let termination = Promise.resolve();
-    const emit = (text: string): void => {
-      output += text;
-      // Trim in batches; slicing the tail for every line would copy it once per line.
-      if (output.length > OUTPUT_TAIL * 2) output = output.slice(-OUTPUT_TAIL);
-      request.onOutput(text);
-    };
-    const stdout = createOutputDecoder(codePage, emit);
-    const stderr = createOutputDecoder(codePage, emit);
+    const emitTo =
+      (receive: (text: string) => void) =>
+      (text: string): void => {
+        output += text;
+        // Trim in batches; slicing the tail for every line would copy it once per line.
+        if (output.length > OUTPUT_TAIL * 2) output = output.slice(-OUTPUT_TAIL);
+        receive(text);
+      };
+    const stdout = createOutputDecoder(codePage, emitTo(request.onOutput));
+    const stderr = createOutputDecoder(codePage, emitTo(request.onError ?? request.onOutput));
     child.stdout.on('data', (chunk: Buffer) => stdout.write(chunk));
     child.stderr.on('data', (chunk: Buffer) => stderr.write(chunk));
     const stop = (reason: string): void => {

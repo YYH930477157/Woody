@@ -1,10 +1,13 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 const bundleDir = 'resources/bundled-mcp/codebase-memory';
 const skillDir = `${bundleDir}/skills/woody-codebase-memory`;
 type ToolSchema = { name: string; inputSchema: { properties: Record<string, unknown>; required?: string[] } };
-const tools = JSON.parse(readFileSync(`${bundleDir}/tools.json`, 'utf8')) as ToolSchema[];
+const { TOOL } = createRequire(import.meta.url)(path.resolve(bundleDir, 'lib/compiled.cjs')) as { TOOL: ToolSchema };
+const tools = [...(JSON.parse(readFileSync(`${bundleDir}/tools.json`, 'utf8')) as ToolSchema[]), TOOL];
 
 describe('bundled skill tool contract', () => {
   it('documents only tool calls and arguments exposed by the project adapter', () => {

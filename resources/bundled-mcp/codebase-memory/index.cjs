@@ -4,7 +4,9 @@ const path = require('node:path');
 const os = require('node:os');
 const { createRuntime } = require('./runtime.cjs');
 // Curated v0.12.1 upstream schemas; see bundled THIRD_PARTY_NOTICES.
-const tools = require('./tools.json');
+const nativeTools = require('./tools.json');
+const compiled = require('./lib/compiled.cjs');
+const tools = [...nativeTools, compiled.TOOL];
 // A new chat binds the project explicitly. Team members get the shared catalog entry,
 // which names no project; AionCore puts the conversation's workspace in AIONUI_WORKSPACE.
 const repo = process.env.WOODY_CBM_REPO || process.env.AIONUI_WORKSPACE || '';
@@ -31,7 +33,7 @@ async function handle(request) {
         capabilities: { tools: {} },
         serverInfo: { name: 'woody-codebase-memory', version: '1.0.0' },
         instructions:
-          'Tools are bound to one enabled project; project names and filesystem roots are supplied by Woody. Call the tool that answers the question directly, and index_status only when results are empty. Calls through C/C++ macros and function pointers are usually missing from the graph: confirm with search_code before concluding there are no callers. C globals inside #if blocks and arrays are not in the graph either: find their readers and writers with search_code. search_graph matches code names; search Chinese words with search_code. If the project has .woody/architecture.md, read it before changing code and follow its tasks, dispatch table order and Change rules.',
+          'Tools are bound to one enabled project; project names and filesystem roots are supplied by Woody. Call the tool that answers the question directly, and index_status only when results are empty. Calls through C/C++ macros and function pointers are usually missing from the graph: confirm with search_code before concluding there are no callers. C globals inside #if blocks and arrays are not in the graph either: find their readers and writers with search_code. search_graph matches code names; search Chinese words with search_code. If the project has .woody/architecture.md, read it before changing code and follow its tasks, dispatch table order and Change rules. The graph holds code of every #if branch, compiled or not: before stating that a feature is present or what a macro is worth, ask compile_status.',
       };
       break;
     case 'ping':
@@ -42,7 +44,12 @@ async function handle(request) {
       break;
     case 'tools/call':
       try {
-        result = await runtime.callTool(repo, request.params?.name, request.params?.arguments || {});
+        const name = request.params?.name;
+        const args = request.params?.arguments || {};
+        result =
+          name === compiled.TOOL.name
+            ? await compiled.compileStatus(repo, args)
+            : await compiled.markCompiled(repo, name, await runtime.callTool(repo, name, args));
       } catch (error) {
         result = { isError: true, content: [{ type: 'text', text: error.message }] };
       }

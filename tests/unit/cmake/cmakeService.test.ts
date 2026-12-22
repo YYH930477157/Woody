@@ -77,6 +77,45 @@ afterEach(async () => {
   await fs.rm(root, { recursive: true, force: true });
 });
 
+describe('the build that compiles a folder', () => {
+  const makeProject = async (...parts: string[]) => {
+    const folder = path.join(root, 'firmware', ...parts);
+    await fs.mkdir(folder, { recursive: true });
+    await fs.writeFile(path.join(folder, 'CMakeLists.txt'), 'project(test LANGUAGES C)');
+    return folder;
+  };
+  /** Sources beside the CMake project, with a library that brings a project of its own. */
+  const layout = async () => {
+    const [chosen] = await Promise.all([makeProject('project'), makeProject('code', 'thirdparty', 'graphics')]);
+    return { workspace: path.join(root, 'firmware'), sources: path.join(root, 'firmware', 'code'), chosen };
+  };
+  const configure = async (instance: CmakeService, folder: string) => {
+    const { config } = await instance.inspect(folder);
+    await instance.save(folder, { ...config, require32Bit: false });
+    const { job } = await finish(instance, (await instance.start(folder, 'configure')).id);
+    expect(job.status).toBe('succeeded');
+  };
+
+  it('is the project chosen in the panel, also for a chat in the source folder beside it', async () => {
+    const instance = await service();
+    const { workspace, sources, chosen } = await layout();
+    await expect(instance.compiledCode(workspace)).rejects.toThrow('cmake.ambiguousProject');
+    await instance.discover(workspace, 'project');
+    await expect(instance.compiledCode(sources)).rejects.toThrow('compiled.notConfigured');
+    await configure(instance, chosen);
+    const compiled = await instance.compiledCode(workspace);
+    expect(await instance.compiledCode(sources)).toBe(compiled);
+    expect(await instance.compiledCode(chosen)).toBe(compiled);
+  });
+
+  it('is not guessed when nothing was chosen', async () => {
+    const instance = await service();
+    const { chosen, sources } = await layout();
+    await configure(instance, chosen);
+    await expect(instance.compiledCode(sources)).rejects.toThrow('compiled.notConfigured');
+  });
+});
+
 describe('CMake workbench service', () => {
   it.each([1, 2])('keeps tool settings recoverable when tool metadata read %i is denied', async (deniedRead) => {
     const instance = await service();

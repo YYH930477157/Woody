@@ -22,6 +22,7 @@ import type { DebugTarget } from './gdb';
 import {
   buildDirectory,
   canonicalProject,
+  discoverProject,
   discoverProjects,
   loadWorkspaceSelection,
   storeWorkspaceSelection,
@@ -44,6 +45,7 @@ import {
   type CheckedCompiler,
   type ToolCheckRecord,
 } from './workspace/checkHistory';
+import { createCompiledCode, type CompiledCode } from './workspace/compiled';
 
 type Dependencies = {
   runner?: ProcessRunner;
@@ -94,6 +96,7 @@ export class CmakeService {
   private readonly retention: number;
   private disposed = false;
   private readonly reader: ConfigurationReader;
+  private readonly compiled = new Map<string, CompiledCode>();
   private readonly toolChecks = new Map<string, { settings: CmakeTools; checks: CmakeToolCheck[] }>();
 
   constructor(
@@ -356,6 +359,73 @@ export class CmakeService {
       release();
       throw error;
     }
+  }
+
+  /**
+   * The CMake projects that may build the code in `folder`, the likeliest first: the one chosen in
+   * the panel for it, its only one, then those chosen for the folders above it. A chat is often
+   * opened on the source folder while `CMakeLists.txt` lies in a folder beside it, and libraries in
+   * the sources bring projects of their own.
+   */
+  private async projectsFor(folder: string): Promise<string[]> {
+    const start = await fs.realpath(folder);
+    const chosen = async (workspace: string): Promise<string | undefined> => {
+      const remembered = await loadWorkspaceSelection(this.storagePath, workspace);
+      if (remembered === undefined) return undefined;
+      const candidate = path.resolve(workspace, remembered);
+      if (projectKey(candidate) !== projectKey(workspace) && !isInside(workspace, candidate)) return undefined;
+      return canonicalProject(candidate).catch((): undefined => undefined);
+    };
+    const above: string[] = [];
+    for (let at = path.dirname(start); at !== path.dirname(at); at = path.dirname(at)) above.push(at);
+    const [own, ...others] = await Promise.all([start, ...above].map(chosen));
+    const known = own ?? others.find(Boolean);
+    const single = await discoverProject(start).catch((error: unknown): undefined => {
+      if (!known) throw error;
+    });
+    return [...new Set([own, single, ...others].filter((root): root is string => Boolean(root)))];
+  }
+
+  /**
+   * What the configured build compiles, for the code in `folder`. The build has to be configured
+   * for the current settings; reading it changes nothing.
+   */
+  async compiledCode(folder: string): Promise<CompiledCode> {
+    let failure: unknown = new Error('compiled.notConfigured');
+    for (const [index, root] of (await this.projectsFor(folder)).entries()) {
+      try {
+        // oxlint-disable-next-line no-await-in-loop -- the first configured one is the answer
+        return await this.compiledProject(root);
+      } catch (error) {
+        if (index === 0) failure = error;
+      }
+    }
+    throw failure;
+  }
+
+  private async compiledProject(root: string): Promise<CompiledCode> {
+    const { project, tools, variants, hash } = await this.project(root);
+    if (!(await configuredFor(project.buildDirectory, hash))) throw new Error('compiled.notConfigured');
+    const known = this.compiled.get(project.buildDirectory);
+    if (known) return known;
+    const compilers = [tools.cCompiler, tools.cxxCompiler].filter(Boolean);
+    const compiled = createCompiledCode(
+      {
+        buildDirectory: project.buildDirectory,
+        compilers,
+        env: childEnvironment(
+          this.env,
+          variants.env,
+          compilers.map((file) => path.dirname(file))
+        ),
+        label: Object.entries(project.selection)
+          .map(([name, choice]) => `${name}=${choice}`)
+          .join(', '),
+      },
+      this.runner
+    );
+    this.compiled.set(project.buildDirectory, compiled);
+    return compiled;
   }
 
   /** Start asynchronously and return an operation id for incremental reads. */

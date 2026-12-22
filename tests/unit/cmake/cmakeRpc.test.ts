@@ -96,6 +96,24 @@ describe('shared CMake AI access', () => {
     expect(await call({ action: 'projects' })).toEqual({ result: [] });
   });
 
+  it('tells what the build compiles without build access, and only inside the project', async () => {
+    const { service, projectPath, call } = await setup();
+    const compiled = {
+      label: 'product=a1',
+      file: vi.fn(async () => ({ state: 'unused' })),
+      lines: vi.fn(async () => [{ state: 'compiled' }]),
+    };
+    Object.assign(service, { compiledCode: vi.fn(async () => compiled) });
+    const ask = async (body: object) => (await call({ projectPath, ...body })).json();
+    expect((await ask({ action: 'compileStatus', file: 'src/a.c' })).result.text).toContain('NOT part of this build');
+    expect(await ask({ action: 'compiledLines', places: [{ file: 'src/a.c', line: 3 }] })).toEqual({
+      result: { label: 'product=a1', lines: [{ state: 'compiled' }] },
+    });
+    expect(await ask({ action: 'compileStatus', file: '../other.c' })).toEqual({ error: 'compiled.outside' });
+    expect((await call({ action: 'compileStatus', projectPath, macro: 'A;B' })).status).toBe(400);
+    expect(service.start).not.toHaveBeenCalled();
+  });
+
   it('denies invalid credentials and browser origins', async () => {
     const { call } = await setup();
     expect((await call({ action: 'projects' }, { authorization: 'Bearer wrong' })).status).toBe(403);

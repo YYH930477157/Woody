@@ -5,6 +5,7 @@ import { z } from 'zod';
 import type { CmakeService } from '../cmakeService';
 import type { GdbService } from '../gdb/gdbService';
 import { gdbRequestSchema } from '../gdb/validation';
+import { compileStatus, inFolder } from '../workspace/compiled/describe';
 
 const root = z.string().min(1).max(32768);
 const requestSchema = z.discriminatedUnion('action', [
@@ -28,13 +29,42 @@ const requestSchema = z.discriminatedUnion('action', [
     })
     .strict(),
   z.object({ action: z.literal('cancel'), jobId: z.string().min(1).max(128) }).strict(),
+  z
+    .object({
+      action: z.literal('compileStatus'),
+      projectPath: root,
+      file: z.string().min(1).max(1024).optional(),
+      line: z.number().int().positive().optional(),
+      macro: z
+        .string()
+        .regex(/^[A-Za-z_]\w{0,255}$/)
+        .optional(),
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal('compiledLines'),
+      projectPath: root,
+      places: z
+        .array(z.object({ file: z.string().min(1).max(1024), line: z.number().int().positive() }).strict())
+        .min(1)
+        .max(80),
+    })
+    .strict(),
 ]);
+
+/** Search results wait this long for their compile status; what is not known by then is left open. */
+const LINES_BUDGET_MS = 3000;
 
 const key = (value: string) => (process.platform === 'win32' ? value.toLowerCase() : value);
 
-/** The desktop panel owns project access. MCP can use saved settings, never rewrite them. */
+/**
+ * The desktop panel owns project access. MCP can use saved settings, never rewrite them. What the
+ * configured build compiles is open to every managed MCP: it only reads, and it starts no program
+ * but the compiler chosen in the panel.
+ */
 export async function startCmakeRpc(
-  service: Pick<CmakeService, 'inspect' | 'start' | 'read' | 'cancel'>,
+  service: Pick<CmakeService, 'inspect' | 'start' | 'read' | 'cancel' | 'compiledCode'>,
   debug?: Pick<GdbService, 'request'>
 ) {
   const token = randomBytes(32).toString('hex');
@@ -125,6 +155,23 @@ export async function startCmakeRpc(
             await service.cancel(input.jobId);
             result = null;
             break;
+          case 'compileStatus': {
+            const projectPath = await realpath(input.projectPath);
+            result = await compileStatus(await service.compiledCode(projectPath), {
+              projectPath,
+              file: input.file,
+              line: input.line,
+              macro: input.macro,
+            });
+            break;
+          }
+          case 'compiledLines': {
+            const projectPath = await realpath(input.projectPath);
+            const compiled = await service.compiledCode(projectPath);
+            const places = input.places.map(({ file, line }) => ({ file: inFolder(projectPath, file), line }));
+            result = { label: compiled.label, lines: await compiled.lines(places, LINES_BUDGET_MS) };
+            break;
+          }
         }
         response.end(JSON.stringify({ result }));
       } catch (error) {
