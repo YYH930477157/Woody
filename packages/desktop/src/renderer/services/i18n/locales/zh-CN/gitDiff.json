@@ -50,6 +50,7 @@
     "empty": "相对于该基准分支无文件差异"
   },
   "shortcuts": {
+    "navigateFiles": "在变更列表中切换文件、勾选或取消勾选",
     "title": "键盘快捷键",
     "nextPrevChange": "下一处 / 上一处变更（自动跨文件跳转）",
     "toggleSplit": "切换双栏并排 ⇄ 统一差异视图",
@@ -179,7 +180,7 @@
     "discardAll": "回滚全部未暂存变更",
     "stageSelected": "暂存所选 ({{count}})",
     "unstageSelected": "取消暂存所选 ({{count}})",
-    "discardSelected": "回滚所选 ({{count}})",
+    "discardSelected": "回滚所选文件的全部未暂存改动 ({{count}})",
     "selectFile": "选择 {{file}}",
     "selectAllUnstaged": "全选未暂存文件",
     "selectAllStaged": "全选已暂存文件",
@@ -188,11 +189,21 @@
     "discardFile": "回滚变更",
     "discard": "回滚",
     "discardConfirmTitle": "确认回滚本地变更？",
-    "discardConfirmSingle": "确认回滚 {{file}} 中的本地变更？回滚后可按 Ctrl+Z 撤销。",
-    "discardConfirmMany": "确认回滚 {{count}} 个文件中的本地变更？回滚后可按 Ctrl+Z 撤销。",
+    "discardConfirmSingle": "回滚 {{file}} 的全部未暂存改动？这会影响整个文件，未跟踪文件将被移除。",
+    "discardConfirmMany": "回滚 {{count}} 个文件的全部未暂存改动？包括未勾选的行，未跟踪文件将被移除。",
     "nestedRepoSkipped": "已跳过 {{count}} 个嵌套仓库。确实要删除的话，请在资源管理器里删除。",
     "noUnstaged": "暂无未暂存变更",
-    "noStaged": "暂无已暂存变更"
+    "noStaged": "暂无已暂存变更",
+    "noUndo": "本次回滚无法撤销",
+    "irreversible": "无法完整备份这 {{count}} 个文件。继续将永久丢弃未暂存改动，并清空此仓库的撤销记录。",
+    "discardAnyway": "仍要回滚",
+    "filterPath": "筛选文件名或路径…",
+    "onlyChecked": "仅显示已勾选文件",
+    "newChange": "新增",
+    "reviewed": "已审阅",
+    "markReviewed": "标记已审阅",
+    "nextReview": "下一个未审阅文件",
+    "reviewComplete": "没有其他未审阅文件"
   },
   "commitBox": {
     "standardMode": "快捷提交",
@@ -217,7 +228,15 @@
     "operationInProgress": "请先解决冲突并完成或中止当前 Git 操作，再提交所选变更。",
     "partialChecks": "扫描和编译会检查整个文件。请选择完整文件，或关闭这些检查后按行提交。",
     "commitAndPush": "提交并推送",
-    "committed": "提交成功"
+    "committed": "提交成功",
+    "noPushTarget": "没有可用的远程推送目标",
+    "committedOnly": "本地提交成功，未推送到远程",
+    "retryHint": "可单独重试推送，无需再次提交。",
+    "pushed": "已提交并推送至 {{target}}",
+    "preview": "预览提交",
+    "partial": "部分行",
+    "previewStats": "{{count}} 个文件 · 已统计 +{{added}} / −{{removed}}",
+    "unknownStats": "部分文件无法统计行数"
   },
   "stashes": {
     "gitStashes": "Git 储藏",

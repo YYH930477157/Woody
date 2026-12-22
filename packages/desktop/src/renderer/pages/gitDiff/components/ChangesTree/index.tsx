@@ -5,9 +5,12 @@
  */
 
 import React, { useMemo, useRef, useState } from 'react';
-import { Button, Checkbox, Dropdown, Empty, Menu, Modal, Radio, Tooltip } from '@arco-design/web-react';
+import { Button, Checkbox, Dropdown, Empty, Input, Menu, Modal, Radio, Tooltip } from '@arco-design/web-react';
 import {
   Caution,
+  CheckOne,
+  Filter,
+  Search,
   Down,
   FolderClose,
   FolderOpen,
@@ -29,6 +32,7 @@ import {
   type CompactFileNode,
   type CompactFolderNode,
 } from './treeModel';
+import { useDiffPreference } from '../../store/useDiffPreference';
 import styles from './ChangesTree.module.css';
 
 export type CommitTakeStrategy = 'direct' | 'staging';
@@ -48,13 +52,15 @@ export type ChangesTreeProps = {
   selected: WorkingSelection | null;
   /** Paths checked for commit in Direct mode. */
   checkedDirect: ReadonlySet<string>;
+  added?: ReadonlySet<string>;
+  reviewed?: ReadonlyMap<string, string>;
   /** Files that currently have a partial subset of lines/hunks selected (renders indeterminate checkbox). */
   partialDirectPaths?: ReadonlySet<string>;
   checkedUnstaged: ReadonlySet<string>;
   checkedStaged: ReadonlySet<string>;
   busy: boolean;
   onSelect: (selection: WorkingSelection) => void;
-  onChangeCheckedDirect: (next: Set<string>) => void;
+  onChangeCheckedDirect: (next: Set<string>, reset?: readonly string[]) => void;
   onChangeCheckedUnstaged: (next: Set<string>) => void;
   onChangeCheckedStaged: (next: Set<string>) => void;
   onStage: (paths: string[]) => void;
@@ -86,6 +92,8 @@ export const ChangesTree: React.FC<ChangesTreeProps> = ({
   compareResult,
   selected,
   checkedDirect,
+  added,
+  reviewed,
   partialDirectPaths,
   checkedUnstaged,
   checkedStaged,
@@ -100,11 +108,25 @@ export const ChangesTree: React.FC<ChangesTreeProps> = ({
   onInspectFile,
 }) => {
   const { t } = useTranslation();
-  const [viewStyle, setViewStyle] = useState<'tree' | 'flat'>('tree');
+  const [viewStyle, setViewStyle] = useDiffPreference<'tree' | 'flat'>(
+    'tree',
+    'tree',
+    (v) => v === 'tree' || v === 'flat'
+  );
   const [collapsedFolders, setCollapsedFolders] = useState<Record<string, boolean>>({});
   const lastClickedIdxRef = useRef<Record<string, number | null>>({});
 
-  const directEntries = useMemo(() => mergeDirectWorkingChanges(staged, unstaged), [staged, unstaged]);
+  const [query, setQuery] = useState('');
+  const [onlyChecked, setOnlyChecked] = useState(false);
+  const directEntries = useMemo(
+    () =>
+      mergeDirectWorkingChanges(staged, unstaged).filter(
+        (entry) =>
+          (!onlyChecked || checkedDirect.has(entry.path)) &&
+          entry.path.toLowerCase().includes(query.trim().toLowerCase())
+      ),
+    [staged, unstaged, query, onlyChecked, checkedDirect]
+  );
   const unstagedEntries = useMemo(() => toSectionEntries(unstaged, false), [unstaged]);
   const stagedEntries = useMemo(() => toSectionEntries(staged, true), [staged]);
   const compareEntries = useMemo<ChangeEntryItem[]>(() => {
@@ -162,48 +184,27 @@ export const ChangesTree: React.FC<ChangesTreeProps> = ({
     checked: boolean,
     shiftKey: boolean
   ) => {
-    const current = section === 'direct' ? checkedDirect : section === 'unstaged' ? checkedUnstaged : checkedStaged;
-    const setter =
-      section === 'direct'
-        ? onChangeCheckedDirect
-        : section === 'unstaged'
-          ? onChangeCheckedUnstaged
-          : onChangeCheckedStaged;
-    const next = new Set(current);
-    const anchor = lastClickedIdxRef.current[section] ?? null;
-
-    if (shiftKey && anchor !== null && anchor >= 0 && anchor < entries.length) {
-      const start = Math.min(anchor, index);
-      const end = Math.max(anchor, index);
-      for (let i = start; i <= end; i++) {
-        if (checked) next.add(entries[i].path);
-        else next.delete(entries[i].path);
-      }
-    } else {
-      const itemPath = entries[index]?.path;
-      if (itemPath) {
-        if (checked) next.add(itemPath);
-        else next.delete(itemPath);
-      }
-    }
+    const anchor = lastClickedIdxRef.current[section];
+    const first = shiftKey && anchor != null && anchor >= 0 && anchor < entries.length ? anchor : index;
     lastClickedIdxRef.current[section] = index;
-    setter(next);
+    togglePaths(
+      section,
+      entries.slice(Math.min(first, index), Math.max(first, index) + 1).map((item) => item.path),
+      checked
+    );
   };
 
-  const toggleFolderPaths = (section: 'direct' | 'unstaged' | 'staged', paths: readonly string[], checked: boolean) => {
-    const current = section === 'direct' ? checkedDirect : section === 'unstaged' ? checkedUnstaged : checkedStaged;
-    const setter =
-      section === 'direct'
-        ? onChangeCheckedDirect
-        : section === 'unstaged'
-          ? onChangeCheckedUnstaged
-          : onChangeCheckedStaged;
-    const next = new Set(current);
-    for (const p of paths) {
-      if (checked) next.add(p);
-      else next.delete(p);
+  const togglePaths = (section: 'direct' | 'unstaged' | 'staged', paths: readonly string[], checked: boolean) => {
+    const next = new Set(
+      section === 'direct' ? checkedDirect : section === 'unstaged' ? checkedUnstaged : checkedStaged
+    );
+    for (const path of paths) {
+      if (checked) next.add(path);
+      else next.delete(path);
     }
-    setter(next);
+    if (section === 'direct') onChangeCheckedDirect(next, paths);
+    else if (section === 'unstaged') onChangeCheckedUnstaged(next);
+    else onChangeCheckedStaged(next);
   };
 
   const renderEntryRow = (
@@ -228,6 +229,7 @@ export const ChangesTree: React.FC<ChangesTreeProps> = ({
     const isNestedRepo = Boolean(entry.untracked && entry.path.endsWith('/'));
 
     const checkedEntriesInSection = checkedSet ? allEntries.filter((e) => checkedSet.has(e.path)) : [];
+    const discardable = checkedEntriesInSection.filter((e) => e.unstaged && !e.path.endsWith('/'));
     const bulkActive = isChecked && checkedEntriesInSection.length > 1;
 
     const menu = (
@@ -239,7 +241,7 @@ export const ChangesTree: React.FC<ChangesTreeProps> = ({
           else if (key === 'unstage') onUnstage([entry.path]);
           else if (key === 'unstageSelected') onUnstage(checkedEntriesInSection.map((e) => e.path));
           else if (key === 'discard') confirmDiscard([entry.rawFile]);
-          else if (key === 'discardSelected') confirmDiscard(checkedEntriesInSection.map((e) => e.rawFile));
+          else if (key === 'discardSelected') confirmDiscard(discardable.map((e) => e.rawFile));
           else if (key === 'fileLog') onInspectFile(entry.path, 'fileLog');
           else if (key === 'fileBlame') onInspectFile(entry.path, 'fileBlame');
         }}
@@ -256,14 +258,14 @@ export const ChangesTree: React.FC<ChangesTreeProps> = ({
             {t('gitDiff.workingCopy.unstageSelected', { count: checkedEntriesInSection.length })}
           </Menu.Item>
         )}
-        {(section === 'unstaged' || section === 'direct') && !isNestedRepo && (
+        {(section === 'unstaged' || section === 'direct') && !isNestedRepo && entry.unstaged && (
           <Menu.Item key='discard' className='text-danger'>
             {t('gitDiff.workingCopy.discardFile')}
           </Menu.Item>
         )}
-        {(section === 'unstaged' || section === 'direct') && bulkActive && (
+        {(section === 'unstaged' || section === 'direct') && bulkActive && discardable.length > 0 && (
           <Menu.Item key='discardSelected' className='text-danger'>
-            {t('gitDiff.workingCopy.discardSelected', { count: checkedEntriesInSection.length })}
+            {t('gitDiff.workingCopy.discardSelected', { count: discardable.length })}
           </Menu.Item>
         )}
         {!entry.untracked && <Menu.Item key='fileLog'>{t('gitDiff.inspector.fileLog')}</Menu.Item>}
@@ -282,7 +284,23 @@ export const ChangesTree: React.FC<ChangesTreeProps> = ({
           title={entry.oldPath ? `${entry.oldPath} → ${entry.path}` : entry.path}
           onClick={() => onSelect({ section, file: entry.rawFile })}
           onKeyDown={(e) => {
+            if (e.target !== e.currentTarget) return;
             if (e.key === 'Enter') onSelect({ section, file: entry.rawFile });
+            if (e.key === ' ' && !busy && (section === 'direct' || section === 'unstaged' || section === 'staged')) {
+              e.preventDefault();
+              toggleItemChecked(section, allEntries, flatIndex, !isChecked, e.shiftKey);
+            }
+            if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+              e.preventDefault();
+              const rows = Array.from(
+                e.currentTarget
+                  .closest('section')
+                  ?.querySelectorAll<HTMLElement>(`[data-testid="gitdiff-${section}-file"]`) ?? []
+              );
+              const next = rows[rows.indexOf(e.currentTarget) + (e.key === 'ArrowUp' ? -1 : 1)];
+              next?.focus();
+              next?.click();
+            }
           }}
         >
           {(section === 'direct' || section === 'unstaged' || section === 'staged') && (
@@ -307,6 +325,14 @@ export const ChangesTree: React.FC<ChangesTreeProps> = ({
           )}
 
           <span className={classNames(styles.statusBadge, statusColor(entry.status))}>{entry.status}</span>
+          {section === 'direct' && reviewed?.has(entry.path) && (
+            <span className='text-success' title={t('gitDiff.workingCopy.reviewed')}>
+              <CheckOne size='12' />
+            </span>
+          )}
+          {section === 'direct' && added?.has(entry.path) && (
+            <span className='text-11px text-primary'>{t('gitDiff.workingCopy.newChange')}</span>
+          )}
           <span className={styles.fileName}>{entry.basename}</span>
           {showDirHint && entry.dirname ? (
             <span className={styles.dirHint}>{entry.dirname}</span>
@@ -354,7 +380,7 @@ export const ChangesTree: React.FC<ChangesTreeProps> = ({
                 />
               </Tooltip>
             )}
-            {(section === 'unstaged' || section === 'direct') && !isNestedRepo && !entry.staged && (
+            {(section === 'unstaged' || section === 'direct') && !isNestedRepo && entry.unstaged && (
               <Tooltip content={t('gitDiff.workingCopy.discardFile')} mini>
                 <Button
                   size='mini'
@@ -400,9 +426,12 @@ export const ChangesTree: React.FC<ChangesTreeProps> = ({
       }
 
       const folderKey = `${section}:${node.key}`;
-      const collapsed = Boolean(collapsedFolders[folderKey]);
+      const collapsed = Boolean(collapsedFolders[folderKey]) && !(section === 'direct' && (query || onlyChecked));
       const checkedInFolder = checkedSet ? node.descendantPaths.filter((p) => checkedSet.has(p)).length : 0;
-      const allFolderChecked = node.descendantPaths.length > 0 && checkedInFolder === node.descendantPaths.length;
+      const allFolderChecked =
+        node.descendantPaths.length > 0 &&
+        checkedInFolder === node.descendantPaths.length &&
+        !(section === 'direct' && node.descendantPaths.some((path) => partialDirectPaths?.has(path)));
       const someFolderChecked = checkedInFolder > 0 && !allFolderChecked;
 
       return (
@@ -424,7 +453,7 @@ export const ChangesTree: React.FC<ChangesTreeProps> = ({
                   checked={allFolderChecked}
                   indeterminate={someFolderChecked}
                   disabled={busy}
-                  onChange={(checked) => toggleFolderPaths(section, node.descendantPaths, checked)}
+                  onChange={(checked) => togglePaths(section, node.descendantPaths, checked)}
                 />
               </span>
             )}
@@ -459,6 +488,8 @@ export const ChangesTree: React.FC<ChangesTreeProps> = ({
   const checkedStagedFiles = staged.filter((f) => checkedStaged.has(f.path));
   const checkedDirectEntries = directEntries.filter((e) => checkedDirect.has(e.path));
 
+  const discardableDirect = checkedDirectEntries.filter((e) => e.unstaged && !e.path.endsWith('/'));
+  const hasPartial = checkedDirectEntries.some((e) => partialDirectPaths?.has(e.path));
   return (
     <div className={styles.root} data-testid='gitdiff-changes-tree'>
       <div className={styles.toolbar}>
@@ -502,6 +533,34 @@ export const ChangesTree: React.FC<ChangesTreeProps> = ({
         </div>
       </div>
 
+      {!compareResult && commitStrategy === 'direct' && (
+        <div className={styles.toolbar}>
+          <Input
+            size='mini'
+            allowClear
+            prefix={<Search size='12' />}
+            placeholder={t('gitDiff.workingCopy.filterPath')}
+            value={query}
+            onChange={(value) => {
+              setQuery(value);
+              lastClickedIdxRef.current.direct = null;
+            }}
+          />
+          <Tooltip content={t('gitDiff.workingCopy.onlyChecked')} mini>
+            <Button
+              size='mini'
+              type={onlyChecked ? 'primary' : 'text'}
+              icon={<Filter size='12' />}
+              aria-pressed={onlyChecked}
+              aria-label={t('gitDiff.workingCopy.onlyChecked')}
+              onClick={() => {
+                setOnlyChecked(!onlyChecked);
+                lastClickedIdxRef.current.direct = null;
+              }}
+            />
+          </Tooltip>
+        </div>
+      )}
       <div className={styles.sectionList}>
         {conflicted.length > 0 && !compareResult && (
           <section className={classNames(styles.sectionBlock, 'max-h-160px')}>
@@ -531,38 +590,46 @@ export const ChangesTree: React.FC<ChangesTreeProps> = ({
               <span className='flex items-center gap-6px min-w-0'>
                 <Checkbox
                   checked={directEntries.length > 0 && checkedDirectEntries.length === directEntries.length}
-                  indeterminate={checkedDirectEntries.length > 0 && checkedDirectEntries.length < directEntries.length}
+                  indeterminate={
+                    hasPartial ||
+                    (checkedDirectEntries.length > 0 && checkedDirectEntries.length < directEntries.length)
+                  }
                   disabled={busy || directEntries.length === 0}
                   aria-label={t('gitDiff.workingCopy.selectAllChanges')}
                   data-testid='gitdiff-select-all-direct'
                   onChange={(checked) =>
-                    onChangeCheckedDirect(checked ? new Set(directEntries.map((e) => e.path)) : new Set())
+                    togglePaths(
+                      'direct',
+                      directEntries.map((e) => e.path),
+                      checked
+                    )
                   }
                 />
                 <span className='truncate'>
                   {t('gitDiff.workingCopy.changes')} ({checkedDirectEntries.length}/{directEntries.length})
                 </span>
               </span>
-              {checkedDirectEntries.length > 0 && (
-                <Tooltip
-                  content={t('gitDiff.workingCopy.discardSelected', { count: checkedDirectEntries.length })}
-                  mini
-                >
+              {discardableDirect.length > 0 && (
+                <Tooltip content={t('gitDiff.workingCopy.discardSelected', { count: discardableDirect.length })} mini>
                   <Button
                     size='mini'
                     type='text'
                     status='danger'
                     disabled={busy}
                     icon={<Undo size='12' />}
-                    aria-label={t('gitDiff.workingCopy.discardSelected', { count: checkedDirectEntries.length })}
+                    aria-label={t('gitDiff.workingCopy.discardSelected', { count: discardableDirect.length })}
                     data-testid='gitdiff-discard-direct-selected'
-                    onClick={() => confirmDiscard(checkedDirectEntries.filter((e) => !e.staged).map((e) => e.rawFile))}
+                    onClick={() => confirmDiscard(discardableDirect.map((e) => e.rawFile))}
                   />
                 </Tooltip>
               )}
             </div>
             <div className={styles.itemsScroll}>
-              {renderSectionBody(directEntries, 'direct', t('gitDiff.compact.cleanTree'))}
+              {renderSectionBody(
+                directEntries,
+                'direct',
+                query || onlyChecked ? t('gitDiff.inspector.noSearchMatches') : t('gitDiff.compact.cleanTree')
+              )}
             </div>
           </section>
         ) : (

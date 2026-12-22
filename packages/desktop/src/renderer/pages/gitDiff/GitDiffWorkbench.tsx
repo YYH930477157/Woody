@@ -204,6 +204,7 @@ export const GitDiffWorkbench: React.FC<GitDiffWorkbenchProps> = ({
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
+      if (target instanceof Element && target.closest('.arco-modal')) return;
       const inEditableInput = Boolean(
         target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
       );
@@ -369,42 +370,58 @@ export const GitDiffWorkbench: React.FC<GitDiffWorkbenchProps> = ({
   );
 
   const pushAfterCommitIfRequested = useCallback(
-    async (pushAfter: boolean) => {
+    async (pushAfter: boolean, newHead: string) => {
       if (!pushAfter) return;
       const target = defaultTarget(wt, repo.remotes);
-      if (!target || !wt?.branch || !scope) return;
-      const inspected = await gitWorkbench.operate.invoke({ scope, request: { kind: 'inspect' } });
-      const newHead = inspected.data?.head;
-      if (newHead) {
-        await repo.runOperation(
-          {
-            kind: 'push',
-            remote: target.remote,
-            branch: wt.branch,
-            remoteBranch: target.remoteBranch,
-            setUpstream: !target.hasUpstream,
-            expectedHead: newHead,
-            confirmed: true,
-          },
-          { cancellable: true }
-        );
+      if (!target || !wt?.branch || !scope) {
+        Message.warning(t('gitDiff.commitBox.committedOnly'));
+        return;
       }
+      try {
+        if (newHead) {
+          const outcome = await repo.runOperation(
+            {
+              kind: 'push',
+              remote: target.remote,
+              branch: wt.branch,
+              remoteBranch: target.remoteBranch,
+              setUpstream: !target.hasUpstream,
+              expectedHead: newHead,
+              confirmed: true,
+            },
+            { cancellable: true }
+          );
+          if (outcome.state === 'complete') {
+            Message.success(t('gitDiff.commitBox.pushed', { target: `${target.remote}/${target.remoteBranch}` }));
+            return;
+          }
+        }
+      } catch (error) {
+        Message.error(error instanceof Error ? error.message : String(error));
+      }
+      Modal.confirm({
+        title: t('gitDiff.commitBox.committedOnly'),
+        content: t('gitDiff.commitBox.retryHint'),
+        okText: t('conversation.explorer.scm.commit.retryPush'),
+        cancelText: t('common.cancel'),
+        onOk: () => setSyncMode('push'),
+      });
     },
-    [wt, repo.remotes, scope, repo.runOperation]
+    [wt, repo.remotes, scope, repo.runOperation, t]
   );
 
   const handleDirectSelectiveCommit = useCallback(
     async (message: string, files: GitSelectiveCommitFile[], amend: boolean, pushAfter: boolean) => {
-      await repo.selectiveCommitWorkingTree(message, files, amend);
-      await pushAfterCommitIfRequested(pushAfter);
+      const hash = await repo.selectiveCommitWorkingTree(message, files, amend);
+      await pushAfterCommitIfRequested(pushAfter, hash);
     },
     [repo.selectiveCommitWorkingTree, pushAfterCommitIfRequested]
   );
 
   const handleStandardCommit = useCallback(
     async (message: string, amend: boolean, pushAfter: boolean) => {
-      await repo.commitWorkingTree(message, amend);
-      await pushAfterCommitIfRequested(pushAfter);
+      const hash = await repo.commitWorkingTree(message, amend);
+      await pushAfterCommitIfRequested(pushAfter, hash);
     },
     [repo.commitWorkingTree, pushAfterCommitIfRequested]
   );
@@ -552,6 +569,9 @@ export const GitDiffWorkbench: React.FC<GitDiffWorkbenchProps> = ({
         <main className={styles.main}>
           {activeView === 'changes' && (
             <ChangesView
+              key={repository.repo_id}
+              canPush={Boolean(defaultTarget(wt, repo.remotes))}
+              onJumpConsumed={() => setWorkingFocusFile(undefined)}
               scope={scope}
               repoId={repository.repo_id}
               repoPath={repositoryPath}

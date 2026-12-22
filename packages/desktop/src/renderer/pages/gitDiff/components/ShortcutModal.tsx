@@ -15,6 +15,8 @@ export type ShortcutModalProps = {
 
 const SHORTCUT_ITEMS: ReadonlyArray<{ keyLabel: string; descKey: string }> = [
   { keyLabel: 'F7 / Shift+F7', descKey: 'gitDiff.shortcuts.nextPrevChange' },
+  { keyLabel: '↑ / ↓ · Space', descKey: 'gitDiff.shortcuts.navigateFiles' },
+  { keyLabel: 'Alt+N', descKey: 'gitDiff.workingCopy.nextReview' },
   { keyLabel: 'Alt+V', descKey: 'gitDiff.shortcuts.toggleSplit' },
   { keyLabel: 'Ctrl+F', descKey: 'gitDiff.shortcuts.findInDiff' },
   { keyLabel: 'Ctrl+K', descKey: 'gitDiff.shortcuts.focusCommit' },

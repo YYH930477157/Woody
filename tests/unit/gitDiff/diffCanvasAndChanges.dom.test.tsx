@@ -7,6 +7,7 @@
 import '@arco-design/web-react/lib/_util/react-19-adapter';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import React from 'react';
+import { resetReviewSessionsForTest } from '@/renderer/pages/gitDiff/store/useReviewSession';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { GitFileDocument } from '@/common/types/sourceControl/workingTreeTypes';
 import { DiffCanvas } from '@/renderer/pages/gitDiff/components/DiffCanvas';
@@ -152,6 +153,18 @@ describe('DiffCanvas (word diff, folded lines, partial line checkboxes, in-place
     expect(screen.getByText('gitDiff.diff.binary')).toBeInTheDocument();
   });
 
+  it('finds text inside a folded gap and restores folding when search closes', () => {
+    render(<DiffCanvas document={FULL_DOC} />);
+    expect(screen.getByTestId('gitdiff-folded-row')).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: 'f', ctrlKey: true });
+    const input = screen.getByPlaceholderText('gitDiff.diff.findPlaceholder');
+    fireEvent.change(input, { target: { value: 'keep6' } });
+    expect(screen.getByTestId('gitdiff-inline-search')).toHaveTextContent('1/2');
+    expect(screen.queryByTestId('gitdiff-folded-row')).toBeNull();
+    fireEvent.keyDown(input, { key: 'Escape' });
+    expect(screen.getByTestId('gitdiff-folded-row')).toBeInTheDocument();
+  });
+
   it('keeps truncated previews read-only in both direct and staging modes', () => {
     render(
       <DiffCanvas
@@ -217,6 +230,7 @@ describe('ChangesView (direct partial line commit, staging mode, and Woody 5-fie
   });
 
   beforeEach(() => {
+    resetReviewSessionsForTest();
     mocks.workingTreeDocument.mockReset().mockResolvedValue({
       file: 'src/a.ts',
       oldContent: 'const a = 1;\nconst b = 2;\n',

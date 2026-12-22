@@ -50,6 +50,7 @@
     "empty": "No differences relative to base branch"
   },
   "shortcuts": {
+    "navigateFiles": "Move through the changes list and toggle file selection",
     "title": "Keyboard Shortcuts",
     "nextPrevChange": "Next / previous change (carries into next file)",
     "toggleSplit": "Switch Side-by-Side ⇄ Unified diff",
@@ -179,7 +180,7 @@
     "discardAll": "Roll Back All Unstaged Changes",
     "stageSelected": "Stage Selected ({{count}})",
     "unstageSelected": "Unstage Selected ({{count}})",
-    "discardSelected": "Roll Back Selected ({{count}})",
+    "discardSelected": "Roll back all unstaged changes in selected files ({{count}})",
     "selectFile": "Select {{file}}",
     "selectAllUnstaged": "Select all unstaged files",
     "selectAllStaged": "Select all staged files",
@@ -188,11 +189,21 @@
     "discardFile": "Roll Back Changes",
     "discard": "Roll Back",
     "discardConfirmTitle": "Roll back local changes?",
-    "discardConfirmSingle": "Roll back local changes in {{file}}? You can undo with Ctrl+Z.",
-    "discardConfirmMany": "Roll back local changes in {{count}} files? You can undo with Ctrl+Z.",
+    "discardConfirmSingle": "Roll back all unstaged changes to {{file}}? This affects the whole file and removes it if untracked.",
+    "discardConfirmMany": "Roll back all unstaged changes in {{count}} files, including unchecked lines? Untracked files will be removed.",
     "nestedRepoSkipped": "Skipped {{count}} nested repositories. Delete them in File Explorer if you really want to.",
     "noUnstaged": "No unstaged changes",
-    "noStaged": "No staged changes"
+    "noStaged": "No staged changes",
+    "noUndo": "This rollback cannot be undone",
+    "irreversible": "A complete backup of these {{count}} files is unavailable. Continuing will permanently discard unstaged changes and clear undo history for this repository.",
+    "discardAnyway": "Roll back anyway",
+    "filterPath": "Filter by name or path…",
+    "onlyChecked": "Show selected files only",
+    "newChange": "New",
+    "reviewed": "Reviewed",
+    "markReviewed": "Mark reviewed",
+    "nextReview": "Next unreviewed file",
+    "reviewComplete": "No other files left to review"
   },
   "commitBox": {
     "standardMode": "Quick",
@@ -217,7 +228,15 @@
     "operationInProgress": "Resolve conflicts and finish or abort the current Git operation before committing selected changes.",
     "partialChecks": "Scans and builds check whole files. Select whole files or turn off these checks to commit selected lines.",
     "commitAndPush": "Commit & Push",
-    "committed": "Changes committed"
+    "committed": "Changes committed",
+    "noPushTarget": "No remote push target is available",
+    "committedOnly": "Committed locally, but not pushed",
+    "retryHint": "Retry the push without creating another commit.",
+    "pushed": "Committed and pushed to {{target}}",
+    "preview": "Preview commit",
+    "partial": "Partial",
+    "previewStats": "{{count}} files · Counted +{{added}} / −{{removed}}",
+    "unknownStats": "Line counts unavailable for some files"
   },
   "stashes": {
     "gitStashes": "Git Stashes",

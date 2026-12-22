@@ -24,6 +24,7 @@ import {
 } from '@/common/types/sourceControl/staticScanTypes';
 import type { GitWorkbenchScope } from '@/common/types/sourceControl/workbenchTypes';
 import type { GitPartialFile } from '@/common/types/sourceControl/workingTreeTypes';
+import { useReviewSession } from '../store/useReviewSession';
 import type { CommitTakeStrategy } from '../components/ChangesTree';
 
 export type WoodyCommitBoxProps = {
@@ -40,6 +41,8 @@ export type WoodyCommitBoxProps = {
   allChangedPaths: string[];
   conversationId?: string | null;
   busy: boolean;
+  canPush?: boolean;
+  onPreview?: () => Promise<void>;
   initialCommitMode?: 'standard' | 'woody';
   commitModeNonce?: number;
   focusMessageNonce?: number;
@@ -191,6 +194,8 @@ export const WoodyCommitBox: React.FC<WoodyCommitBoxProps> = ({
   allChangedPaths,
   conversationId,
   busy,
+  canPush = true,
+  onPreview,
   initialCommitMode,
   commitModeNonce,
   focusMessageNonce,
@@ -199,14 +204,18 @@ export const WoodyCommitBox: React.FC<WoodyCommitBoxProps> = ({
   onWorkflowCommitted,
 }) => {
   const { t } = useTranslation();
-  const [mode, setMode] = useState<'standard' | 'woody'>(initialCommitMode ?? 'standard');
+  const {
+    session: reviewSession,
+    review: { message, mode },
+  } = useReviewSession(scope);
+  const setMessage = reviewSession.setMessage;
   const textAreaRef = useRef<React.ComponentRef<typeof Input.TextArea> | null>(null);
 
   useEffect(() => {
     if (initialCommitMode) {
-      setMode(initialCommitMode);
+      reviewSession.update({ mode: initialCommitMode });
     }
-  }, [initialCommitMode, commitModeNonce]);
+  }, [initialCommitMode, commitModeNonce, reviewSession]);
 
   useEffect(() => {
     if (focusMessageNonce) {
@@ -214,7 +223,6 @@ export const WoodyCommitBox: React.FC<WoodyCommitBoxProps> = ({
     }
   }, [focusMessageNonce]);
 
-  const [message, setMessage] = useState('');
   const [amend, setAmend] = useState(false);
   const [submittingStandard, setSubmittingStandard] = useState(false);
   const [draftingQuick, setDraftingQuick] = useState(false);
@@ -363,6 +371,7 @@ export const WoodyCommitBox: React.FC<WoodyCommitBoxProps> = ({
     if (!message.trim()) return;
     setSubmittingStandard(true);
     try {
+      if (!(await reviewSession.flush())) return;
       if (commitStrategy === 'direct') {
         await onDirectCommit(message.trim(), amend, pushAfter);
       } else {
@@ -370,7 +379,7 @@ export const WoodyCommitBox: React.FC<WoodyCommitBoxProps> = ({
       }
       setMessage('');
       setAmend(false);
-      Message.success(t('gitDiff.commitBox.committed'));
+      if (!pushAfter) Message.success(t('gitDiff.commitBox.committed'));
     } catch (error) {
       Message.error(error instanceof Error ? error.message : String(error));
     } finally {
@@ -440,6 +449,7 @@ export const WoodyCommitBox: React.FC<WoodyCommitBoxProps> = ({
 
   const handlePrepareWorkflow = async () => {
     if (!repoPath || !checks || workflowBlocked) return;
+    if (!(await reviewSession.flush())) return;
     setPrepared({ key: selectionKey, files: partial ? partialFiles : [] });
     const requestId = crypto.randomUUID();
     activeReqRef.current = requestId;
@@ -488,6 +498,7 @@ export const WoodyCommitBox: React.FC<WoodyCommitBoxProps> = ({
 
   const handleCommitWorkflow = async (push: boolean) => {
     if (!wfSessionId || !canConfirm || workflowBlocked) return;
+    if (!(await reviewSession.flush())) return;
     setWfState('commit');
     try {
       const resolvedFields = resolveWoodyFieldsFromText(message, targetPaths);
@@ -538,11 +549,16 @@ export const WoodyCommitBox: React.FC<WoodyCommitBoxProps> = ({
 
   return (
     <div
-      className='shrink-0 flex flex-col gap-8px p-10px border-t border-solid border-[var(--border-base)] bg-2'
+      className='shrink-0 max-h-55% overflow-y-auto flex flex-col gap-8px p-10px border-t border-solid border-[var(--border-base)] bg-2'
       data-testid='gitdiff-commit-box'
     >
       <div className='flex items-center justify-between gap-6px flex-wrap'>
-        <Radio.Group type='button' size='mini' value={mode} onChange={(val) => setMode(val as 'standard' | 'woody')}>
+        <Radio.Group
+          type='button'
+          size='mini'
+          value={mode}
+          onChange={(val) => reviewSession.update({ mode: val as 'standard' | 'woody' })}
+        >
           <Radio value='standard'>{t('gitDiff.commitBox.standardMode')}</Radio>
           <Radio value='woody'>
             <span className='inline-flex items-center gap-3px'>
@@ -553,6 +569,17 @@ export const WoodyCommitBox: React.FC<WoodyCommitBoxProps> = ({
         </Radio.Group>
 
         <div className='flex items-center gap-6px shrink-0'>
+          {onPreview && (mode === 'standard' || commitStrategy === 'direct' || stagedPaths.length > 0) && (
+            <Button
+              size='mini'
+              type='text'
+              disabled={busy || activeCommitFileCount === 0}
+              data-testid='gitdiff-preview-commit'
+              onClick={() => void onPreview()}
+            >
+              {t('gitDiff.commitBox.preview')}
+            </Button>
+          )}
           {mode === 'standard' && conversationId && repoPath && (
             <Tooltip content={t('gitDiff.commitBox.aiDraft')} mini>
               <Button
@@ -674,6 +701,7 @@ export const WoodyCommitBox: React.FC<WoodyCommitBoxProps> = ({
               e.altKey &&
               e.key.toLowerCase() === 'k' &&
               canStandardCommit &&
+              canPush &&
               branch
             ) {
               e.preventDefault();
@@ -712,7 +740,8 @@ export const WoodyCommitBox: React.FC<WoodyCommitBoxProps> = ({
             <Button
               size='mini'
               type='outline'
-              disabled={!canStandardCommit || !branch}
+              disabled={!canStandardCommit || !branch || !canPush}
+              title={!canPush ? t('gitDiff.commitBox.noPushTarget') : undefined}
               data-testid='gitdiff-btn-commit-push'
               onClick={() => void handleStandardSubmit(true)}
             >
@@ -771,7 +800,8 @@ export const WoodyCommitBox: React.FC<WoodyCommitBoxProps> = ({
                 <Button
                   size='mini'
                   type='primary'
-                  disabled={!hasMessageText || wfBusy || workflowBlocked}
+                  disabled={!hasMessageText || wfBusy || workflowBlocked || !canPush}
+                  title={!canPush ? t('gitDiff.commitBox.noPushTarget') : undefined}
                   onClick={() => void handleCommitWorkflow(true)}
                 >
                   {t('conversation.explorer.scm.commit.commitAndPush')}

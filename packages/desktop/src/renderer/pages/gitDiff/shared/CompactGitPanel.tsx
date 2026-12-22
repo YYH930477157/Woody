@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Alert,
   Button,
@@ -39,6 +39,7 @@ import { initScmRuntime } from '@renderer/pages/conversation/SourceControl/scmTr
 import { setScmSelectedRepo, useScmUi } from '@renderer/pages/conversation/SourceControl/scmUiStore';
 import { PanelNotice } from '@renderer/pages/conversation/SourceControl/ScmNotices';
 import { mergeDirectWorkingChanges } from '../components/ChangesTree/treeModel';
+import { useReviewSession } from '../store/useReviewSession';
 import { requestGitDiffNavigation, useGitDiffRepo } from '../store';
 import { defaultRemoteName, defaultTarget } from './remoteTarget';
 
@@ -62,11 +63,7 @@ export const CompactGitPanel: React.FC<CompactGitPanelProps> = ({ projectId, rep
   const ui = useScmUi();
   const { openPreview, isMaximized, toggleMaximized } = usePreviewContext();
 
-  const [commitMessage, setCommitMessage] = useState('');
   const [committing, setCommitting] = useState(false);
-  const [checkedPaths, setCheckedPaths] = useState<Set<string>>(() => new Set());
-  const untickedRef = useRef<Set<string>>(new Set());
-
   useEffect(() => {
     initScmRuntime();
     void openScmProject(projectId);
@@ -98,22 +95,8 @@ export const CompactGitPanel: React.FC<CompactGitPanelProps> = ({ projectId, rep
   const conflicted = wt?.conflicted ?? EMPTY_WORKING_FILES;
   const directEntries = useMemo(() => mergeDirectWorkingChanges(staged, unstaged), [staged, unstaged]);
 
-  useEffect(() => {
-    const active = new Set(directEntries.map((e) => e.path));
-    for (const p of untickedRef.current) {
-      if (!active.has(p)) untickedRef.current.delete(p);
-    }
-    setCheckedPaths((prev) => {
-      const next = new Set<string>();
-      for (const p of active) {
-        if (prev.has(p) || !untickedRef.current.has(p)) next.add(p);
-      }
-      if (next.size === prev.size && [...next].every((p) => prev.has(p))) {
-        return prev;
-      }
-      return next;
-    });
-  }, [directEntries]);
+  const { session, review } = useReviewSession(scope, directEntries, wt);
+  const { checked: checkedPaths, message: commitMessage, partials } = review;
 
   const openMaximizedWorkbench = (
     initialView: 'commits' | 'changes' | 'stashes' = 'changes',
@@ -213,16 +196,17 @@ export const CompactGitPanel: React.FC<CompactGitPanelProps> = ({ projectId, rep
     if (!commitMessage.trim() || selectedEntries.length === 0 || wt?.operation || conflicted.length) return;
     setCommitting(true);
     try {
+      if (!(await session.flush())) return;
       await repo.selectiveCommitWorkingTree(
         commitMessage.trim(),
         selectedEntries.map((entry) => ({
           path: entry.path,
           ...(entry.oldPath ? { oldPath: entry.oldPath } : {}),
-          ...(entry.status === 'D' ? { deleted: true } : {}),
+          ...(partials.get(entry.path) ?? (entry.status === 'D' ? { deleted: true } : {})),
         })),
         false
       );
-      setCommitMessage('');
+      session.complete(selectedEntries.map((entry) => entry.path));
       Message.success(t('gitDiff.commitBox.committed'));
     } catch (error) {
       Message.error(error instanceof Error ? error.message : String(error));
@@ -399,7 +383,7 @@ export const CompactGitPanel: React.FC<CompactGitPanelProps> = ({ projectId, rep
               value={commitMessage}
               disabled={repo.busy || committing}
               placeholder={t('gitDiff.commitBox.messagePlaceholder')}
-              onChange={setCommitMessage}
+              onChange={session.setMessage}
               onKeyDown={(e) => {
                 if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
                   e.preventDefault();
@@ -455,16 +439,13 @@ export const CompactGitPanel: React.FC<CompactGitPanelProps> = ({ projectId, rep
               <span className='flex items-center gap-6px'>
                 <Checkbox
                   checked={directEntries.length > 0 && selectedEntries.length === directEntries.length}
-                  indeterminate={selectedEntries.length > 0 && selectedEntries.length < directEntries.length}
+                  indeterminate={
+                    partials.size > 0 || (selectedEntries.length > 0 && selectedEntries.length < directEntries.length)
+                  }
                   disabled={repo.busy || directEntries.length === 0}
                   onChange={(checked) => {
-                    if (checked) {
-                      untickedRef.current.clear();
-                      setCheckedPaths(new Set(directEntries.map((e) => e.path)));
-                    } else {
-                      for (const e of directEntries) untickedRef.current.add(e.path);
-                      setCheckedPaths(new Set());
-                    }
+                    const paths = directEntries.map((entry) => entry.path);
+                    session.select(new Set(checked ? paths : []), paths);
                   }}
                 />
                 <span>
@@ -494,18 +475,12 @@ export const CompactGitPanel: React.FC<CompactGitPanelProps> = ({ projectId, rep
                       <Checkbox
                         checked={checked}
                         disabled={repo.busy}
+                        indeterminate={partials.has(entry.path)}
                         onChange={(nextChecked) => {
-                          setCheckedPaths((prev) => {
-                            const next = new Set(prev);
-                            if (nextChecked) {
-                              untickedRef.current.delete(entry.path);
-                              next.add(entry.path);
-                            } else {
-                              untickedRef.current.add(entry.path);
-                              next.delete(entry.path);
-                            }
-                            return next;
-                          });
+                          const next = new Set(checkedPaths);
+                          if (nextChecked) next.add(entry.path);
+                          else next.delete(entry.path);
+                          session.select(next, [entry.path]);
                         }}
                       />
                     </span>
@@ -518,6 +493,9 @@ export const CompactGitPanel: React.FC<CompactGitPanelProps> = ({ projectId, rep
                     >
                       {entry.status}
                     </Tag>
+                    {review.added.has(entry.path) && (
+                      <span className='text-11px text-primary'>{t('gitDiff.workingCopy.newChange')}</span>
+                    )}
                     <span className='flex-1 min-w-0 truncate text-t-primary' title={entry.path}>
                       {entry.path}
                     </span>

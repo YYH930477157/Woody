@@ -7,6 +7,7 @@
 import '@arco-design/web-react/lib/_util/react-19-adapter';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import React from 'react';
+import { resetReviewSessionsForTest } from '@/renderer/pages/gitDiff/store/useReviewSession';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   CompactGitPanel,
@@ -26,6 +27,7 @@ const api = vi.hoisted(() => ({
   workingTreeDocument: vi.fn(),
   workingTreeDiff: vi.fn(),
   workingTreeSelectiveCommit: vi.fn(),
+  write: vi.fn(),
   workingTreeUndo: vi.fn(),
   workingTreeCompareBranch: vi.fn(),
   externalDiffCodeStatus: vi.fn(),
@@ -146,7 +148,7 @@ vi.mock('@/common/adapter/ipcBridge', () => ({
     workingTreeCommit: { invoke: vi.fn(async () => ({ hash: HEAD_SHA, output: '' })) },
     workingTreeSelectiveCommit: { invoke: (...args: unknown[]) => api.workingTreeSelectiveCommit(...args) },
     workingTreeUndo: { invoke: (...args: unknown[]) => api.workingTreeUndo(...args) },
-    workingTreeWriteFile: { invoke: vi.fn(async () => ({ sha256: 'e'.repeat(64) })) },
+    workingTreeWriteFile: { invoke: (...args: unknown[]) => api.write(...args) },
     workingTreeCompareBranch: { invoke: (...args: unknown[]) => api.workingTreeCompareBranch(...args) },
     externalDiffCodeStatus: { invoke: (...args: unknown[]) => api.externalDiffCodeStatus(...args) },
     externalDiffCodeOpen: { invoke: (...args: unknown[]) => api.externalDiffCodeOpen(...args) },
@@ -161,8 +163,13 @@ vi.mock('@/common/adapter/ipcBridge', () => ({
   },
 }));
 
+const workbench = () => <GitDiffWorkbench projectId='proj-1' repoPaths={{ 'pe-1': 'e:/repo' }} />;
+const byId = (name: string) => screen.getByTestId(`gitdiff-${name}`);
+const writeMessage = () => fireEvent.change(byId('commit-message'), { target: { value: 'fix: selected changes' } });
+
 describe('GitDiffWorkbench & CompactGitPanel integration', () => {
   beforeEach(() => {
+    resetReviewSessionsForTest();
     resetGitDiffNavStoreForTest();
     scmMock.statusSeq = 1;
     api.runtime.mockResolvedValue({ available: true, capabilities: { updateRefs: true, memoryHistoryEdit: true } });
@@ -273,6 +280,160 @@ describe('GitDiffWorkbench & CompactGitPanel integration', () => {
   afterEach(() => {
     cleanup();
     vi.clearAllMocks();
+  });
+
+  const prepareFiles = async () => {
+    const status = await api.workingTreeStatus();
+    const doc = await api.workingTreeDocument();
+    const files = [status.unstaged[0], { ...status.unstaged[0], path: 'src/other.ts' }];
+    api.workingTreeStatus.mockResolvedValue({ ...status, unstaged: files });
+    api.workingTreeDocument.mockImplementation(async ({ request }) => ({
+      ...doc,
+      file: request.file,
+      oldContent: 'old\nmiddle\nend\n',
+      newContent: 'new\nmiddle\nchanged\n',
+    }));
+    return { files, status };
+  };
+
+  it('retains partial selections after visiting history and sends only selected lines through the sidebar', async () => {
+    await prepareFiles();
+    render(workbench());
+    await screen.findByTestId('gitdiff-hunk-checkbox-1');
+    fireEvent.click(byId('direct-checkbox-0'));
+    expect(byId('hunk-checkbox-0').querySelector('input')).not.toBeChecked();
+    fireEvent.click(byId('hunk-checkbox-1'));
+    fireEvent.click(byId('direct-checkbox-1'));
+    writeMessage();
+    fireEvent.click(byId('nav-commits'));
+    await screen.findByTestId('gitdiff-commit-row-aaaaaaa');
+    fireEvent.click(byId('nav-changes'));
+    await screen.findByTestId('gitdiff-hunk-checkbox-1');
+    expect(byId('commit-message')).toHaveValue('fix: selected changes');
+    expect(byId('hunk-checkbox-0').querySelector('input')).not.toBeChecked();
+    expect(byId('hunk-checkbox-1').querySelector('input')).toBeChecked();
+    fireEvent.click(byId('preview-commit'));
+    expect(await screen.findByText('gitDiff.commitBox.partial')).toBeInTheDocument();
+    cleanup();
+    render(<CompactGitPanel projectId='proj-1' repoPaths={{ 'pe-1': 'e:/repo' }} />);
+    await screen.findByText('src/index.ts');
+    fireEvent.click(screen.getByRole('button', { name: /gitDiff\.commitBox\.commit/ }));
+    await waitFor(() =>
+      expect(api.workingTreeSelectiveCommit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          request: expect.objectContaining({
+            message: 'fix: selected changes',
+            files: [
+              { path: 'src/index.ts', expectedSha256: '1'.repeat(64), resolvedContent: 'old\nmiddle\nchanged\n' },
+            ],
+          }),
+        })
+      )
+    );
+  });
+
+  it('keeps focus after an explorer jump and leaves new changes out of a filtered selection', async () => {
+    const { status, files } = await prepareFiles();
+    const { rerender } = render(workbench());
+    await screen.findByTestId('gitdiff-hunk-checkbox-0');
+    act(() => {
+      requestGitDiffNavigation({
+        projectId: 'proj-1',
+        repoId: 'repo-1',
+        peId: 'pe-1',
+        kind: 'fileDiff',
+        filePath: 'src/index.ts',
+      });
+    });
+    fireEvent.click(await screen.findByText('gitDiff.workingCopy.markReviewed', { exact: false }));
+    fireEvent.keyDown(byId('working-copy-view'), { key: 'n', altKey: true });
+    await waitFor(() => expect(byId('canvas')).toHaveTextContent('src/other.ts'));
+    const filter = screen.getByPlaceholderText('gitDiff.workingCopy.filterPath');
+    fireEvent.change(filter, { target: { value: 'index' } });
+    expect(screen.getAllByTestId('gitdiff-direct-file')).toHaveLength(1);
+    fireEvent.click(byId('select-all-direct'));
+    fireEvent.change(filter, { target: { value: '' } });
+    api.workingTreeStatus.mockResolvedValue({ ...status, unstaged: [...files, { ...files[0], path: 'src/third.ts' }] });
+    scmMock.statusSeq++;
+    rerender(workbench());
+    await screen.findByTestId('gitdiff-direct-checkbox-2');
+    expect(byId('canvas')).toHaveTextContent('src/other.ts');
+    expect(screen.getByText('gitDiff.workingCopy.newChange')).toBeInTheDocument();
+    writeMessage();
+    fireEvent.click(byId('btn-commit'));
+    await waitFor(() =>
+      expect(api.workingTreeSelectiveCommit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          request: expect.objectContaining({ files: [{ path: 'src/other.ts' }] }),
+        })
+      )
+    );
+  });
+
+  it('disables commit and push without a remote while allowing local commits', async () => {
+    api.operate.mockResolvedValue({ state: 'complete', data: { remotes: [], stashes: [], worktrees: [] } });
+    render(workbench());
+    await screen.findByTestId('gitdiff-hunk-checkbox-0');
+    writeMessage();
+    expect(byId('btn-commit-push')).toBeDisabled();
+    expect(byId('btn-commit')).toBeEnabled();
+  });
+
+  it('offers a push-only retry after a successful local commit and rejected push', async () => {
+    api.operate.mockImplementation(async ({ request }) => {
+      if (request.kind === 'push') return { state: 'error', output: 'remote rejected' };
+      return { state: 'complete', data: { head: HEAD_SHA, remotes: [{ name: 'origin' }], stashes: [], worktrees: [] } };
+    });
+    render(workbench());
+    await screen.findByTestId('gitdiff-hunk-checkbox-0');
+    writeMessage();
+    fireEvent.click(byId('btn-commit-push'));
+    expect(await screen.findByText('gitDiff.commitBox.committedOnly')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('conversation.explorer.scm.commit.retryPush'));
+    expect(await screen.findByRole('button', { name: 'gitDiff.syncDialog.pushTitle' })).toBeInTheDocument();
+    expect(api.workingTreeSelectiveCommit).toHaveBeenCalledTimes(1);
+  });
+
+  it('waits for the editor and stops a commit if saving fails', async () => {
+    let rejectSave: (error: Error) => void;
+    api.write.mockReturnValueOnce(
+      new Promise((_resolve, reject) => {
+        rejectSave = reject;
+      })
+    );
+    render(workbench());
+    fireEvent.click(await screen.findByTestId('gitdiff-toggle-edit'));
+    writeMessage();
+    fireEvent.change(byId('editor-textarea'), { target: { value: 'latest' } });
+    fireEvent.click(byId('btn-commit'));
+    expect(api.write).toHaveBeenCalled();
+    expect(api.workingTreeSelectiveCommit).not.toHaveBeenCalled();
+    await act(async () => {
+      rejectSave(new Error('save refused'));
+    });
+    expect(byId('commit-message')).toHaveValue('fix: selected changes');
+    expect(api.workingTreeSelectiveCommit).not.toHaveBeenCalled();
+    api.write.mockResolvedValueOnce({ sha256: 'e'.repeat(64) });
+    fireEvent.click(byId('btn-commit'));
+    await waitFor(() => expect(api.workingTreeSelectiveCommit).toHaveBeenCalledTimes(1));
+  });
+
+  it('keeps the sidebar draft on expansion and crosses to the last change with Shift+F7', async () => {
+    await prepareFiles();
+    render(<CompactGitPanel projectId='proj-1' repoPaths={{ 'pe-1': 'e:/repo' }} />);
+    const files = await screen.findAllByTestId('gitdiff-compact-changed-file');
+    fireEvent.click(files[1].querySelector('input')!);
+    fireEvent.change(screen.getByPlaceholderText('gitDiff.commitBox.messagePlaceholder'), {
+      target: { value: 'fix: from sidebar' },
+    });
+    fireEvent.click(byId('expand-full'));
+    render(workbench());
+    await screen.findByTestId('gitdiff-hunk-checkbox-1');
+    expect(byId('commit-message')).toHaveValue('fix: from sidebar');
+    expect(byId('direct-checkbox-1').querySelector('input')).not.toBeChecked();
+    fireEvent.keyDown(window, { key: 'F7', shiftKey: true });
+    await waitFor(() => expect(byId('canvas')).toHaveTextContent('src/other.ts'));
+    await waitFor(() => expect(byId('change-counter')).toHaveTextContent('2/2'));
   });
 
   it('opens directly in Changes view, triggers Undo & external DiffCode, navigates views, and consumes Blame jumps', async () => {

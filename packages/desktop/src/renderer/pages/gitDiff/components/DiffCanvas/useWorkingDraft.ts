@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Message } from '@arco-design/web-react';
 
 type Save = (text: string) => Promise<void>;
@@ -16,11 +16,16 @@ type Draft = {
 };
 
 /** Keep each dirty draft attached to the file and disk revision where editing started. */
-export function useWorkingDraft(path: string, content: string, save?: Save) {
+export function useWorkingDraft(
+  path: string,
+  content: string,
+  save?: Save,
+  track?: (flush: () => Promise<boolean>, dirty: boolean) => void
+) {
   const [draftText, setDraftText] = useState(content);
   const [editDirty, setEditDirty] = useState(false);
   const [savingEdit, setSavingEdit] = useState(false);
-  const current = useRef<Draft | null>(null);
+  const current = useMemo<{ current: Draft | null }>(() => ({ current: null }), [path]);
   const timer = useRef<number | undefined>(undefined);
 
   const flush = useCallback((): Promise<boolean> => {
@@ -42,6 +47,7 @@ export function useWorkingDraft(path: string, content: string, save?: Save) {
           current.current = null;
           setEditDirty(false);
         }
+        track?.(flush, false);
         return true;
       } catch (error) {
         Message.error(error instanceof Error ? error.message : String(error));
@@ -53,7 +59,7 @@ export function useWorkingDraft(path: string, content: string, save?: Save) {
     };
     draft.pending = write();
     return draft.pending;
-  }, []);
+  }, [track, current]);
 
   useEffect(() => {
     if (!current.current) setDraftText(content);
@@ -64,7 +70,6 @@ export function useWorkingDraft(path: string, content: string, save?: Save) {
     setSavingEdit(false);
     return () => {
       void flush();
-      current.current = null;
     };
   }, [path, flush]);
 
@@ -74,6 +79,7 @@ export function useWorkingDraft(path: string, content: string, save?: Save) {
     draft.text = text;
     draft.version++;
     current.current = draft;
+    track?.(flush, true);
     setDraftText(text);
     setEditDirty(true);
     window.clearTimeout(timer.current);

@@ -41,7 +41,7 @@ type UndoEntry =
     };
 
 const MAX_UNDO_ENTRIES_PER_REPO = 20;
-const MAX_SNAPSHOT_BYTES = 16 * 1024 * 1024;
+export const MAX_SNAPSHOT_BYTES = 16 * 1024 * 1024;
 
 function normalizeRepoKey(root: string): string {
   const normalized = path.resolve(root).replaceAll('\\', '/');

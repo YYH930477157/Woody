@@ -47,10 +47,10 @@ export type GitDiffRepoController = GitDiffRepoSnapshot & {
   cancelActiveOperation: () => Promise<void>;
   stageFiles: (paths: string[]) => Promise<void>;
   unstageFiles: (paths: string[]) => Promise<void>;
-  discardFiles: (paths: string[], untrackedPaths?: string[]) => Promise<void>;
+  discardFiles: (paths: string[], untrackedPaths?: string[], allowWithoutUndo?: boolean) => Promise<void>;
   applyHunk: (file: string, patch: string, mode: 'stage' | 'unstage' | 'discard') => Promise<void>;
-  commitWorkingTree: (message: string, amend?: boolean) => Promise<void>;
-  selectiveCommitWorkingTree: (message: string, files: GitSelectiveCommitFile[], amend?: boolean) => Promise<void>;
+  commitWorkingTree: (message: string, amend?: boolean) => Promise<string>;
+  selectiveCommitWorkingTree: (message: string, files: GitSelectiveCommitFile[], amend?: boolean) => Promise<string>;
   undoLastAction: () => Promise<{ undone: boolean; label?: string }>;
   writeWorkingFile: (request: GitWriteWorkingFileRequest) => Promise<GitWriteWorkingFileResult>;
   openExternalDiffCode: (openDownloadIfMissing?: boolean) => Promise<{ opened: boolean; downloadUrl?: string }>;
@@ -86,6 +86,7 @@ export function useGitDiffRepo(
   const [lastOutcome, setLastOutcome] = useState<GitOperationOutcome | null>(null);
 
   const scopeKey = scope ? `${scope.projectId}:${scope.peId}:${scope.relativePath}` : '';
+  const loadedScope = useRef(scopeKey);
   const activeOpIdRef = useRef<string | null>(null);
   const seqRef = useRef(0);
   const mountedRef = useRef(true);
@@ -133,6 +134,7 @@ export function useGitDiffRepo(
         gitWorkbench.operate.invoke({ scope, request: { kind: 'worktree.list' } }),
       ]);
       if (!mountedRef.current || seq !== seqRef.current) return;
+      loadedScope.current = scopeKey;
       setState((prev) => ({
         ...prev,
         workingTree,
@@ -225,6 +227,8 @@ export function useGitDiffRepo(
         return res;
       } catch (error) {
         const message = toErrorMessage(error);
+        if (message.endsWith('gitDiff.workingCopy.noUndo'))
+          throw new Error('gitDiff.workingCopy.noUndo', { cause: error });
         const known = [
           'gitDiff.toolbar.undoChanged',
           'gitDiff.commitBox.selectionChanged',
@@ -258,10 +262,10 @@ export function useGitDiffRepo(
   );
 
   const discardFiles = useCallback(
-    async (paths: string[], untrackedPaths?: string[]) => {
+    async (paths: string[], untrackedPaths?: string[], allowWithoutUndo?: boolean) => {
       if (!scope || (paths.length === 0 && (untrackedPaths?.length ?? 0) === 0)) return;
       await runWorkingTreeMutation(() =>
-        gitWorkbench.workingTreeDiscard.invoke({ scope, request: { paths, untrackedPaths } })
+        gitWorkbench.workingTreeDiscard.invoke({ scope, request: { paths, untrackedPaths, allowWithoutUndo } })
       );
     },
     [scopeKey, runWorkingTreeMutation]
@@ -279,8 +283,8 @@ export function useGitDiffRepo(
 
   const commitWorkingTree = useCallback(
     async (message: string, amend = false) => {
-      if (!scope) return;
-      await runWorkingTreeMutation(async () => {
+      if (!scope) throw new Error(t('gitDiff.commitBox.selectionChanged'));
+      return runWorkingTreeMutation(async () => {
         const result = await gitWorkbench.workingTreeCommit.invoke({
           scope,
           request: {
@@ -292,15 +296,16 @@ export function useGitDiffRepo(
         if (mountedRef.current) {
           setLastOutcome({ state: 'complete', output: result.output });
         }
+        return result.hash;
       });
     },
-    [scopeKey, state.workingTree?.head, runWorkingTreeMutation]
+    [scopeKey, state.workingTree?.head, runWorkingTreeMutation, t]
   );
 
   const selectiveCommitWorkingTree = useCallback(
     async (message: string, files: GitSelectiveCommitFile[], amend = false) => {
       if (!scope || (!amend && files.length === 0)) throw new Error(t('gitDiff.commitBox.selectionChanged'));
-      await runWorkingTreeMutation(async () => {
+      return runWorkingTreeMutation(async () => {
         const result = await gitWorkbench.workingTreeSelectiveCommit.invoke({
           scope,
           request: {
@@ -314,6 +319,7 @@ export function useGitDiffRepo(
         if (mountedRef.current) {
           setLastOutcome({ state: 'complete', output: result.output });
         }
+        return result.hash;
       });
     },
     [scopeKey, state.workingTree?.head, runWorkingTreeMutation, t]
@@ -345,7 +351,7 @@ export function useGitDiffRepo(
   const clearOutcome = useCallback(() => setLastOutcome(null), []);
 
   return {
-    ...state,
+    ...(loadedScope.current === scopeKey ? state : EMPTY_SNAPSHOT),
     busy,
     progress,
     lastOutcome,

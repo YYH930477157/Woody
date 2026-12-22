@@ -152,6 +152,7 @@ export type GitWorkingPathsRequest = {
 export type GitWorkingDiscardRequest = {
   paths: string[];
   untrackedPaths?: string[];
+  allowWithoutUndo?: boolean;
 };
 
 export type GitHunkApplyMode = 'stage' | 'unstage' | 'discard';

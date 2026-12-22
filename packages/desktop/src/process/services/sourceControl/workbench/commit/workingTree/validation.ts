@@ -36,6 +36,7 @@ export const workingDiscardRequestSchema = z
   .object({
     paths: z.array(nonEmptyRelativePath).max(2000),
     untrackedPaths: z.array(nonEmptyRelativePath).max(2000).optional(),
+    allowWithoutUndo: z.boolean().optional(),
   })
   .strict()
   .refine(

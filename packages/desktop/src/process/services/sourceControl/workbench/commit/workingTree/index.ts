@@ -41,6 +41,7 @@ import {
   createWorkingTreeUndoStack,
   fileFingerprint,
   type FileUndoSnapshot,
+  MAX_SNAPSHOT_BYTES,
   type WorkingTreeUndoStack,
 } from './undoStack';
 import {
@@ -289,15 +290,16 @@ export function createGitWorkingTreeService(
         }
 
         const snapshots: BeforeDiscard[] = [];
-        for (const relPath of input.paths) {
+        let bytes = 0;
+        for (const relPath of [...input.paths, ...untrackedTargets.map((item) => item.rel)]) {
           // eslint-disable-next-line no-await-in-loop
           const snap = await captureUndoSnapshot(root, relPath);
-          if (snap) snapshots.push(snap);
-        }
-        for (const item of untrackedTargets) {
-          // eslint-disable-next-line no-await-in-loop
-          const snap = await captureUndoSnapshot(root, item.rel);
-          if (snap) snapshots.push(snap);
+          bytes += snap?.bytes?.byteLength ?? 0;
+          if (!snap || bytes > MAX_SNAPSHOT_BYTES) {
+            if (!input.allowWithoutUndo) throw new OperationBlocked('gitDiff.workingCopy.noUndo', 'invalidInput');
+            break;
+          }
+          snapshots.push(snap);
         }
 
         if (input.paths.length > 0) {
@@ -313,6 +315,8 @@ export function createGitWorkingTreeService(
         if (snapshots.length === total) {
           const removed = new Set(untrackedTargets.map(({ rel }) => rel.replaceAll('\\', '/')));
           await recordDiscard(root, 'discard', label, snapshots, removed);
+        } else {
+          undoStack.clear(root);
         }
       });
     },

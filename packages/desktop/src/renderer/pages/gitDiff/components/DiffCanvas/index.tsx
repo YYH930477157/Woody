@@ -45,6 +45,7 @@ import {
   type SupportedSyntaxLang,
   type SyntaxTokenKind,
 } from './syntaxHighlight';
+import { useDiffPreference } from '../../store/useDiffPreference';
 import styles from './DiffCanvas.module.css';
 
 export type HunkActionMode = 'stage' | 'unstage' | 'discard';
@@ -75,6 +76,10 @@ export type DiffCanvasProps = {
   onSaveWorkingContent?: (nextContent: string) => Promise<void>;
   /** Step to previous/next changed file when F7 / Shift+F7 crosses the end/start of chunks. */
   onStepAdjacentFile?: (direction: -1 | 1) => void;
+  startAtEnd?: boolean;
+  shortcutsDisabled?: boolean;
+  showAllWhitespace?: boolean;
+  onTrackSave?: (flush: () => Promise<boolean>, dirty: boolean) => void;
   busy?: boolean;
   headerExtra?: React.ReactNode;
   /** Controlled search query (used by FileInspectorView); when omitted, internal Ctrl+F bar is available. */
@@ -203,6 +208,10 @@ export const DiffCanvas: React.FC<DiffCanvasProps> = ({
   onRollbackChunkContent,
   onSaveWorkingContent,
   onStepAdjacentFile,
+  startAtEnd,
+  shortcutsDisabled,
+  showAllWhitespace,
+  onTrackSave,
   busy = false,
   headerExtra,
   searchQuery: controlledSearchQuery,
@@ -212,11 +221,16 @@ export const DiffCanvas: React.FC<DiffCanvasProps> = ({
   onApplyHunk,
 }) => {
   const { t } = useTranslation();
-  const [layout, setLayout] = useState<'split' | 'unified'>(defaultLayout);
-  const [collapseUnchanged, setCollapseUnchanged] = useState(true);
-  const [ignoreWhitespace, setIgnoreWhitespace] = useState(false);
+  const [layout, setLayout] = useDiffPreference<'split' | 'unified'>(
+    'layout',
+    defaultLayout,
+    (v) => v === 'split' || v === 'unified'
+  );
+  const [collapseUnchanged, setCollapseUnchanged] = useDiffPreference<boolean>('fold', true);
+  const [hideWhitespace, setIgnoreWhitespace] = useDiffPreference<boolean>('whitespace', false);
+  const ignoreWhitespace = !showAllWhitespace && hideWhitespace;
   const [expandedGaps, setExpandedGaps] = useState<Set<number>>(() => new Set());
-  const [splitRatio, setSplitRatio] = useState(0.5);
+  const [splitRatio, setSplitRatio] = useDiffPreference<number>('splitRatio', 0.5, (v) => v >= 0.2 && v <= 0.8);
   const [draggingSplit, setDraggingSplit] = useState(false);
   const [activeChunkIdx, setActiveChunkIdx] = useState(0);
 
@@ -240,7 +254,8 @@ export const DiffCanvas: React.FC<DiffCanvasProps> = ({
   const { draftText, changeDraft, editDirty, savingEdit, flush } = useWorkingDraft(
     effectivePath,
     fileDoc?.newContent ?? '',
-    onSaveWorkingContent
+    onSaveWorkingContent,
+    onTrackSave
   );
   const syntaxLang = useMemo(() => detectSyntaxLanguage(effectivePath), [effectivePath]);
 
@@ -274,25 +289,26 @@ export const DiffCanvas: React.FC<DiffCanvasProps> = ({
 
   const showChunkHeaders = Boolean(partialCommitEnabled || canActOnHunk || canRollbackChunks || !internalComputedDiff);
 
+  const effectiveQuery = isSearchControlled ? controlledSearchQuery : internalSearchOpen ? internalQuery : '';
+  const fold = collapseUnchanged && !effectiveQuery;
   const { rows, chunkRowIndices } = useMemo(
     () =>
       buildVisibleDiffRows({
         doc: internalComputedDiff,
         patch,
         layout,
-        collapseUnchanged,
+        collapseUnchanged: fold,
         contextLines: 3,
         expandedGaps,
         showChunkHeaders,
         canRollbackChunks,
       }),
-    [internalComputedDiff, patch, layout, collapseUnchanged, expandedGaps, showChunkHeaders, canRollbackChunks]
+    [internalComputedDiff, patch, layout, fold, expandedGaps, showChunkHeaders, canRollbackChunks]
   );
 
   const overviewMarkers = useMemo(() => buildOverviewMarkers(internalComputedDiff), [internalComputedDiff]);
   const totalChunks = chunkRowIndices.length;
 
-  const effectiveQuery = isSearchControlled ? controlledSearchQuery : internalSearchOpen ? internalQuery : '';
   const effectiveCase = isSearchControlled ? Boolean(controlledCaseSensitive) : internalCase;
   const effectiveMatchIdx = isSearchControlled ? (controlledActiveMatchIdx ?? 0) : internalMatchIdx;
 
@@ -340,8 +356,17 @@ export const DiffCanvas: React.FC<DiffCanvasProps> = ({
 
   useEffect(() => {
     if (!effectiveQuery || searchIndex.total === 0) return;
+    if (rows.length > VIRTUALIZE_THRESHOLD && virtuosoRef.current) {
+      for (const [key, hit] of searchIndex.byRow) {
+        if (clampedMatchIdx >= hit.offset && clampedMatchIdx < hit.offset + hit.matches.length) {
+          virtuosoRef.current.scrollToIndex({ index: Number(key.split(':')[0]), align: 'center' });
+          break;
+        }
+      }
+      return;
+    }
     activeMatchElRef.current?.scrollIntoView?.({ block: 'center', inline: 'nearest', behavior: 'smooth' });
-  }, [effectiveQuery, searchIndex.total, clampedMatchIdx, layout]);
+  }, [effectiveQuery, searchIndex, clampedMatchIdx, layout, rows.length]);
 
   const scrollToChunk = useCallback(
     (chunkIdx: number) => {
@@ -356,6 +381,13 @@ export const DiffCanvas: React.FC<DiffCanvasProps> = ({
     },
     [chunkRowIndices, rows.length]
   );
+
+  const initialJump = useRef(startAtEnd);
+  useEffect(() => {
+    if (!initialJump.current || loading || !totalChunks) return;
+    initialJump.current = false;
+    scrollToChunk(totalChunks - 1);
+  }, [loading, totalChunks, scrollToChunk]);
 
   const stepChange = useCallback(
     (direction: -1 | 1) => {
@@ -380,6 +412,8 @@ export const DiffCanvas: React.FC<DiffCanvasProps> = ({
   // Keyboard shortcuts: F7 / Shift+F7 (next/prev change), Alt+V (split/unified), Ctrl+F (find), Ctrl+S (save edit)
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || shortcutsDisabled) return;
+      if (editing && event.key.toLowerCase() !== 's') return;
       if (event.key === 'F7') {
         event.preventDefault();
         stepChange(event.shiftKey ? -1 : 1);
@@ -396,7 +430,7 @@ export const DiffCanvas: React.FC<DiffCanvasProps> = ({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [stepChange, isSearchControlled, editing, editDirty, flush]);
+  }, [stepChange, isSearchControlled, editing, editDirty, flush, shortcutsDisabled]);
 
   // Draggable split ratio handler
   useEffect(() => {
@@ -741,18 +775,20 @@ export const DiffCanvas: React.FC<DiffCanvasProps> = ({
                   }}
                 />
               </Tooltip>
-              <Tooltip content={t('gitDiff.diff.ignoreWhitespace')} mini>
-                <Button
-                  size='mini'
-                  type={ignoreWhitespace ? 'primary' : 'text'}
-                  className='!px-6px font-mono text-11px'
-                  aria-label={t('gitDiff.diff.ignoreWhitespace')}
-                  data-testid='gitdiff-toggle-whitespace'
-                  onClick={() => setIgnoreWhitespace((prev) => !prev)}
-                >
-                  ␣
-                </Button>
-              </Tooltip>
+              {!showAllWhitespace && (
+                <Tooltip content={t('gitDiff.diff.ignoreWhitespace')} mini>
+                  <Button
+                    size='mini'
+                    type={ignoreWhitespace ? 'primary' : 'text'}
+                    className='!px-6px font-mono text-11px'
+                    aria-label={t('gitDiff.diff.ignoreWhitespace')}
+                    data-testid='gitdiff-toggle-whitespace'
+                    onClick={() => setIgnoreWhitespace((prev) => !prev)}
+                  >
+                    ␣
+                  </Button>
+                </Tooltip>
+              )}
             </>
           )}
 

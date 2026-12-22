@@ -5,7 +5,7 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Button, Message } from '@arco-design/web-react';
+import { Button, Message, Modal } from '@arco-design/web-react';
 import { History, User } from '@renderer/components/icons';
 import classNames from 'classnames';
 import { useTranslation } from 'react-i18next';
@@ -15,18 +15,20 @@ import type {
   GitBranchCompareResult,
   GitFileDocument,
   GitSelectiveCommitFile,
-  GitPartialFile,
   GitWorkingFile,
   GitWorkingTreeStatus,
   GitWriteWorkingFileRequest,
   GitWriteWorkingFileResult,
 } from '@/common/types/sourceControl/workingTreeTypes';
 import { ConflictEditor } from '@renderer/pages/conversation/SourceControl/Workbench/Merge/ConflictEditor';
-import { ChangesTree, type CommitTakeStrategy, type WorkingSelection } from '../../components/ChangesTree';
-import { mergeDirectWorkingChanges } from '../../components/ChangesTree/treeModel';
+import { ChangesTree, type WorkingSelection } from '../../components/ChangesTree';
+import { mergeDirectWorkingChanges, toSectionEntries } from '../../components/ChangesTree/treeModel';
+import { CommitPreview } from './CommitPreview';
 import { DiffCanvas, type HunkActionMode } from '../../components/DiffCanvas';
 import { computeFullFileDiff, resolvePartialCommitContent } from '../../components/DiffCanvas/diffModel';
+import { useReviewSession } from '../../store/useReviewSession';
 import { WoodyCommitBox } from '../../shared/WoodyCommitBox';
+import { useDiffPreference } from '../../store/useDiffPreference';
 import styles from './ChangesView.module.css';
 
 const EMPTY_WORKING_FILES: GitWorkingFile[] = [];
@@ -40,13 +42,15 @@ export type ChangesViewProps = {
   compareBaseRef: string | null;
   revision: number;
   busy: boolean;
+  canPush?: boolean;
+  onJumpConsumed?: () => void;
   initialFilePath?: string;
   initialCommitMode?: 'standard' | 'woody';
   commitModeNonce?: number;
   focusCommitNonce?: number;
   onStage: (paths: string[]) => Promise<void>;
   onUnstage: (paths: string[]) => Promise<void>;
-  onDiscard: (paths: string[], untrackedPaths?: string[]) => Promise<void>;
+  onDiscard: (paths: string[], untrackedPaths?: string[], allowWithoutUndo?: boolean) => Promise<void>;
   onApplyHunk: (file: string, patch: string, mode: HunkActionMode) => Promise<void>;
   onDirectSelectiveCommit: (
     message: string,
@@ -77,6 +81,8 @@ export const ChangesView: React.FC<ChangesViewProps> = ({
   compareBaseRef,
   revision,
   busy,
+  canPush,
+  onJumpConsumed,
   initialFilePath,
   initialCommitMode,
   commitModeNonce,
@@ -92,16 +98,10 @@ export const ChangesView: React.FC<ChangesViewProps> = ({
   onInspectFile,
 }) => {
   const { t } = useTranslation();
-  const [commitStrategy, setCommitStrategy] = useState<CommitTakeStrategy>('direct');
-  const [leftWidth, setLeftWidth] = useState(310);
+  const [leftWidth, setLeftWidth] = useDiffPreference<number>('width', 310, (v) => v >= 220 && v <= 520);
   const [resizingLeft, setResizingLeft] = useState(false);
 
   const [selected, setSelected] = useState<WorkingSelection | null>(null);
-  const [checkedDirect, setCheckedDirect] = useState<Set<string>>(() => new Set());
-  const manuallyUntickedRef = useRef<Set<string>>(new Set());
-  const [excludedLinesByFile, setExcludedLinesByFile] = useState<Record<string, Set<string>>>({});
-  const [partials, setPartials] = useState<Record<string, GitPartialFile>>({});
-
   const [checkedUnstaged, setCheckedUnstaged] = useState<Set<string>>(() => new Set());
   const [checkedStaged, setCheckedStaged] = useState<Set<string>>(() => new Set());
 
@@ -110,6 +110,7 @@ export const ChangesView: React.FC<ChangesViewProps> = ({
   const [loadingDiff, setLoadingDiff] = useState(false);
   const [diffError, setDiffError] = useState<string>();
   const [mergeBusy, setMergeBusy] = useState(false);
+  const [preview, setPreview] = useState(false);
 
   const [compareResult, setCompareResult] = useState<GitBranchCompareResult | null>(null);
 
@@ -119,11 +120,15 @@ export const ChangesView: React.FC<ChangesViewProps> = ({
   const staged = workingTree?.staged ?? EMPTY_WORKING_FILES;
   const directEntries = useMemo(() => mergeDirectWorkingChanges(staged, unstaged), [staged, unstaged]);
 
+  const { session, review } = useReviewSession(scope, directEntries, workingTree);
+  const { strategy: commitStrategy, checked: checkedDirect, partials, excluded: excludedLinesByFile } = review;
+  const handleUpdateCheckedDirect = session.select;
+  const [startAtEnd, setStartAtEnd] = useState(false);
+  const requestedPath = useRef<string | undefined>(undefined);
+  const rememberedPath = useRef(review.focused);
   useEffect(() => {
-    manuallyUntickedRef.current.clear();
-    setPartials({});
-    setExcludedLinesByFile({});
-  }, [scopeKey]);
+    if (selected && selected.section !== 'compare') session.update({ focused: selected.file.path });
+  }, [session, selected?.file.path, selected?.section]);
 
   // Draggable left column resizer
   useEffect(() => {
@@ -162,68 +167,6 @@ export const ChangesView: React.FC<ChangesViewProps> = ({
       cancelled = true;
     };
   }, [scopeKey, compareBaseRef, revision]);
-
-  // Auto-tick newly changed files in Direct mode unless the user explicitly unticked them.
-  useEffect(() => {
-    const activePaths = new Set(directEntries.map((e) => e.path));
-    for (const p of manuallyUntickedRef.current) {
-      if (!activePaths.has(p)) {
-        manuallyUntickedRef.current.delete(p);
-      }
-    }
-    setCheckedDirect((prev) => {
-      const next = new Set<string>();
-      for (const p of activePaths) {
-        if (prev.has(p) || !manuallyUntickedRef.current.has(p)) {
-          next.add(p);
-        }
-      }
-      if (next.size === prev.size && [...next].every((p) => prev.has(p))) {
-        return prev;
-      }
-      return next;
-    });
-    setPartials((prev) => Object.fromEntries(Object.entries(prev).filter(([path]) => activePaths.has(path))));
-    setExcludedLinesByFile((prev) => {
-      const keys = Object.keys(prev);
-      if (keys.every((k) => activePaths.has(k))) return prev;
-      const next: Record<string, Set<string>> = {};
-      for (const k of keys) {
-        if (activePaths.has(k)) next[k] = prev[k];
-      }
-      return next;
-    });
-  }, [directEntries]);
-
-  const handleUpdateCheckedDirect = useCallback(
-    (next: Set<string>) => {
-      for (const entry of directEntries) {
-        if (next.has(entry.path)) {
-          manuallyUntickedRef.current.delete(entry.path);
-        } else {
-          manuallyUntickedRef.current.add(entry.path);
-        }
-      }
-      // Clear partial line exclusions only for files whose checkbox membership changed
-      // (unchecked completely, or freshly checked after being unchecked).
-      setExcludedLinesByFile((prev) => {
-        let mutated = false;
-        const copy = { ...prev };
-        for (const p of Object.keys(copy)) {
-          if (!next.has(p) || !checkedDirect.has(p)) {
-            delete copy[p];
-            mutated = true;
-          }
-        }
-        return mutated ? copy : prev;
-      });
-      setPartials((prev) =>
-        Object.fromEntries(Object.entries(prev).filter(([path]) => next.has(path) && checkedDirect.has(path)))
-      );
-      setCheckedDirect(next);
-    },
-    [directEntries, checkedDirect]
-  );
 
   // Prune staging-mode checkboxes when underlying lists change.
   useEffect(() => {
@@ -283,25 +226,31 @@ export const ChangesView: React.FC<ChangesViewProps> = ({
       return;
     }
 
-    if (initialFilePath) {
-      const inConflicted = conflicted.find((f) => f.path === initialFilePath);
+    if (!workingTree) return;
+    const jump =
+      initialFilePath && initialFilePath !== requestedPath.current ? initialFilePath : rememberedPath.current;
+    requestedPath.current = initialFilePath;
+    if (initialFilePath) onJumpConsumed?.();
+    rememberedPath.current = undefined;
+    if (jump) {
+      const inConflicted = conflicted.find((f) => f.path === jump);
       if (inConflicted) {
         setSelected({ section: 'conflicted', file: inConflicted });
         return;
       }
       if (commitStrategy === 'direct') {
-        const inDirect = directEntries.find((e) => e.path === initialFilePath);
+        const inDirect = directEntries.find((e) => e.path === jump);
         if (inDirect) {
           setSelected({ section: 'direct', file: inDirect.rawFile });
           return;
         }
       } else {
-        const inUnstaged = unstaged.find((f) => f.path === initialFilePath);
+        const inUnstaged = unstaged.find((f) => f.path === jump);
         if (inUnstaged) {
           setSelected({ section: 'unstaged', file: inUnstaged });
           return;
         }
-        const inStaged = staged.find((f) => f.path === initialFilePath);
+        const inStaged = staged.find((f) => f.path === jump);
         if (inStaged) {
           setSelected({ section: 'staged', file: inStaged });
           return;
@@ -421,12 +370,13 @@ export const ChangesView: React.FC<ChangesViewProps> = ({
     return computeFullFileDiff(fileDoc.oldContent, fileDoc.newContent);
   }, [fileDoc]);
 
-  const partialDirectPaths = useMemo(() => new Set(Object.keys(partials)), [partials]);
-  const selectionHead = useRef(workingTree?.head);
+  const partialDirectPaths = useMemo(() => new Set(partials.keys()), [partials]);
+  const selectionHead = useRef(review.head ?? workingTree?.head);
   useEffect(() => {
-    const headChanged = selectionHead.current !== workingTree?.head;
+    if (!workingTree) return;
+    const headChanged = selectionHead.current !== undefined && selectionHead.current !== workingTree.head;
     selectionHead.current = workingTree?.head;
-    const stale = Object.values(partials).filter(
+    const stale = [...partials.values()].filter(
       (item) =>
         headChanged ||
         (selected?.section === 'direct' &&
@@ -443,31 +393,42 @@ export const ChangesView: React.FC<ChangesViewProps> = ({
     (lineKeys: string[], include: boolean) => {
       if (!fileDoc || fileDoc.truncated || !activeComputedDiff || selected?.section !== 'direct') return;
       const path = fileDoc.file;
-      const excluded = new Set(excludedLinesByFile[path] ?? []);
+      const excluded = new Set(
+        checkedDirect.has(path)
+          ? excludedLinesByFile.get(path)?.keys
+          : activeComputedDiff.chunks.flatMap((chunk) => chunk.lineKeys)
+      );
       for (const key of lineKeys) {
         if (include) excluded.delete(key);
         else excluded.add(key);
       }
       const resolved = resolvePartialCommitContent(activeComputedDiff, excluded);
       const checked = new Set(checkedDirect);
-      if (resolved.noneIncluded) {
-        checked.delete(path);
-        manuallyUntickedRef.current.add(path);
+      const nextPartials = new Map(partials);
+      const nextExcluded = new Map(excludedLinesByFile);
+      const added = new Set(review.added);
+      added.delete(path);
+      if (resolved.noneIncluded) checked.delete(path);
+      else checked.add(path);
+      if (resolved.noneIncluded || resolved.allIncluded) {
+        nextPartials.delete(path);
+        nextExcluded.delete(path);
       } else {
-        checked.add(path);
-        manuallyUntickedRef.current.delete(path);
+        nextPartials.set(path, {
+          path,
+          expectedSha256: fileDoc.newSha256 ?? null,
+          resolvedContent: resolved.resolvedContent,
+        });
+        let { additions, deletions } = activeComputedDiff;
+        for (const key of excluded) {
+          if (key.startsWith('add:')) additions--;
+          else deletions--;
+        }
+        nextExcluded.set(path, { keys: excluded, additions, deletions });
       }
-      setCheckedDirect(checked);
-      setExcludedLinesByFile((prev) => ({ ...prev, [path]: excluded }));
-      setPartials((prev) => {
-        const next = { ...prev };
-        if (resolved.noneIncluded || resolved.allIncluded) delete next[path];
-        else
-          next[path] = { path, expectedSha256: fileDoc.newSha256 ?? null, resolvedContent: resolved.resolvedContent };
-        return next;
-      });
+      session.update({ manual: true, checked, added, partials: nextPartials, excluded: nextExcluded });
     },
-    [selected, activeComputedDiff, fileDoc, checkedDirect, excludedLinesByFile]
+    [selected, activeComputedDiff, fileDoc, checkedDirect, excludedLinesByFile, partials, session, review.added]
   );
 
   const handleDirectCommit = useCallback(
@@ -476,7 +437,7 @@ export const ChangesView: React.FC<ChangesViewProps> = ({
       if (selectedEntries.length === 0 && !amend) return;
 
       const files: GitSelectiveCommitFile[] = selectedEntries.map((entry) => {
-        const partial = partials[entry.path];
+        const partial = partials.get(entry.path);
         if (partial) return entry.oldPath ? Object.assign({ oldPath: entry.oldPath }, partial) : partial;
         if (entry.status === 'D') {
           return Object.assign({ path: entry.path }, entry.oldPath ? { oldPath: entry.oldPath } : {}, {
@@ -487,10 +448,9 @@ export const ChangesView: React.FC<ChangesViewProps> = ({
       });
 
       await onDirectSelectiveCommit(message, files, amend, pushAfter);
-      setExcludedLinesByFile({});
-      setPartials({});
+      session.complete(files.map((file) => file.path));
     },
-    [directEntries, checkedDirect, partials, onDirectSelectiveCommit]
+    [directEntries, checkedDirect, partials, onDirectSelectiveCommit, session]
   );
 
   // Each editing session retains its original file and advances its hash only after a successful write.
@@ -544,6 +504,7 @@ export const ChangesView: React.FC<ChangesViewProps> = ({
       );
       if (curIdx < 0) return;
       const nextIdx = (curIdx + direction + list.length) % list.length;
+      setStartAtEnd(direction < 0);
       setSelected(list[nextIdx]);
     },
     [selected, compareResult, commitStrategy, directEntries, unstaged, staged]
@@ -584,7 +545,20 @@ export const ChangesView: React.FC<ChangesViewProps> = ({
       for (const f of discardable) next.delete(f.path);
       return next;
     });
-    void onDiscard(tracked, untrackedPaths);
+    void onDiscard(tracked, untrackedPaths).catch((error: unknown) => {
+      if (!(error instanceof Error) || error.message !== 'gitDiff.workingCopy.noUndo') {
+        Message.error(error instanceof Error ? error.message : String(error));
+        return;
+      }
+      Modal.confirm({
+        title: t('gitDiff.workingCopy.noUndo'),
+        content: t('gitDiff.workingCopy.irreversible', { count: discardable.length }),
+        okText: t('gitDiff.workingCopy.discardAnyway'),
+        okButtonProps: { status: 'danger' },
+        cancelText: t('common.cancel'),
+        onOk: () => onDiscard(tracked, untrackedPaths, true),
+      });
+    });
   };
 
   const stagedPaths = useMemo(() => staged.map((f) => f.path), [staged]);
@@ -598,16 +572,48 @@ export const ChangesView: React.FC<ChangesViewProps> = ({
   );
   const allChangedPaths = useMemo(() => directEntries.map((e) => e.path), [directEntries]);
 
-  const activeExcludedLines = selected ? excludedLinesByFile[selected.file.path] : undefined;
+  const reviewPath = selected?.section === 'direct' && selected.file.path === fileDoc?.file ? fileDoc.file : undefined;
+  const fingerprint = fileDoc?.newSha256 ?? (fileDoc?.newExists === false ? 'deleted' : undefined);
+  useEffect(() => {
+    if (!reviewPath || !review.reviewed.has(reviewPath) || review.reviewed.get(reviewPath) === fingerprint) return;
+    const reviewed = new Map(review.reviewed);
+    reviewed.delete(reviewPath);
+    session.update({ reviewed });
+  }, [session, review.reviewed, reviewPath, fingerprint]);
+  const nextUnreviewed = () => {
+    const index = directEntries.findIndex((e) => e.path === reviewPath);
+    const entry = [...directEntries.slice(index + 1), ...directEntries.slice(0, index)].find(
+      (e) => !review.reviewed.has(e.path)
+    );
+    if (entry) {
+      setStartAtEnd(false);
+      setSelected({ section: 'direct', file: entry.rawFile });
+    } else Message.info(t('gitDiff.workingCopy.reviewComplete'));
+  };
+  const activeExcludedLines = useMemo(() => {
+    if (selected?.section !== 'direct') return undefined;
+    if (checkedDirect.has(selected.file.path)) return excludedLinesByFile.get(selected.file.path)?.keys;
+    return new Set(activeComputedDiff?.chunks.flatMap((chunk) => chunk.lineKeys));
+  }, [selected, checkedDirect, excludedLinesByFile, activeComputedDiff]);
   const isDirectEditableSelection = selected?.section === 'direct' && !!fileDoc && !fileDoc.truncated;
-  const partialFiles = directSelectedPaths.flatMap((path) => (partials[path] ? [partials[path]] : []));
+  const partialFiles = [...partials.values()].filter((item) => checkedDirect.has(item.path));
 
   return (
-    <div className={styles.root} data-testid='gitdiff-working-copy-view'>
+    <div
+      className={styles.root}
+      data-testid='gitdiff-working-copy-view'
+      onKeyDown={(event) => {
+        if (preview || !reviewPath || !event.altKey || event.key.toLowerCase() !== 'n') return;
+        event.preventDefault();
+        nextUnreviewed();
+      }}
+    >
       <div className={styles.leftColumn} style={{ width: `${leftWidth}px` }}>
         <ChangesTree
           commitStrategy={commitStrategy}
-          onChangeCommitStrategy={setCommitStrategy}
+          onChangeCommitStrategy={(strategy) => session.update({ strategy })}
+          added={review.added}
+          reviewed={review.reviewed}
           conflicted={conflicted}
           unstaged={unstaged}
           staged={staged}
@@ -618,7 +624,10 @@ export const ChangesView: React.FC<ChangesViewProps> = ({
           checkedUnstaged={checkedUnstaged}
           checkedStaged={checkedStaged}
           busy={busy || mergeBusy}
-          onSelect={setSelected}
+          onSelect={(item) => {
+            setStartAtEnd(false);
+            setSelected(item);
+          }}
           onChangeCheckedDirect={handleUpdateCheckedDirect}
           onChangeCheckedUnstaged={setCheckedUnstaged}
           onChangeCheckedStaged={setCheckedStaged}
@@ -628,6 +637,21 @@ export const ChangesView: React.FC<ChangesViewProps> = ({
           onInspectFile={onInspectFile}
         />
 
+        {preview && (
+          <CommitPreview
+            scope={scope}
+            revision={revision}
+            close={() => setPreview(false)}
+            staged={commitStrategy === 'staging'}
+            entries={
+              commitStrategy === 'staging'
+                ? toSectionEntries(staged, true)
+                : directEntries.filter((e) => checkedDirect.has(e.path))
+            }
+            partials={partials}
+            excluded={excludedLinesByFile}
+          />
+        )}
         {!compareResult && (
           <WoodyCommitBox
             scope={scope}
@@ -643,14 +667,17 @@ export const ChangesView: React.FC<ChangesViewProps> = ({
             allChangedPaths={allChangedPaths}
             conversationId={conversationId}
             busy={busy || mergeBusy}
+            canPush={canPush}
+            onPreview={async () => {
+              if (await session.flush()) setPreview(true);
+            }}
             initialCommitMode={initialCommitMode}
             commitModeNonce={commitModeNonce}
             focusMessageNonce={focusCommitNonce}
             onDirectCommit={handleDirectCommit}
             onStandardCommit={onStandardCommit}
             onWorkflowCommitted={async () => {
-              setPartials({});
-              setExcludedLinesByFile({});
+              session.complete(directSelectedPaths);
               await onRefresh();
             }}
           />
@@ -669,6 +696,29 @@ export const ChangesView: React.FC<ChangesViewProps> = ({
       />
 
       <div className={styles.rightColumn}>
+        {reviewPath && (
+          <div className='flex items-center justify-between px-10px py-4px bg-2 gap-6px'>
+            <Button
+              size='mini'
+              type={review.reviewed.has(reviewPath) ? 'primary' : 'outline'}
+              disabled={!fingerprint || loadingDiff || fileDoc?.truncated}
+              aria-pressed={review.reviewed.has(reviewPath)}
+              onClick={() => {
+                if (!fingerprint) return;
+                const reviewed = new Map(review.reviewed);
+                if (reviewed.has(reviewPath)) reviewed.delete(reviewPath);
+                else reviewed.set(reviewPath, fingerprint);
+                session.update({ reviewed });
+              }}
+            >
+              {t(review.reviewed.has(reviewPath) ? 'gitDiff.workingCopy.reviewed' : 'gitDiff.workingCopy.markReviewed')}{' '}
+              ({review.reviewed.size}/{directEntries.length})
+            </Button>
+            <Button size='mini' type='text' onClick={nextUnreviewed}>
+              {t('gitDiff.workingCopy.nextReview')}
+            </Button>
+          </div>
+        )}
         {selected?.section === 'conflicted' ? (
           <div className='flex-1 min-h-0 overflow-auto p-12px' data-testid='gitdiff-conflict-editor-wrap'>
             <ConflictEditor
@@ -682,6 +732,7 @@ export const ChangesView: React.FC<ChangesViewProps> = ({
           </div>
         ) : (
           <DiffCanvas
+            shortcutsDisabled={preview}
             key={`${scopeKey}:${selected?.section}:${selected?.file.path}`}
             filePath={selected?.file.path}
             document={selected?.file.path === fileDoc?.file ? fileDoc : null}
@@ -712,6 +763,8 @@ export const ChangesView: React.FC<ChangesViewProps> = ({
                 : undefined
             }
             onSaveWorkingContent={fileDoc?.editable ? handleSaveInPlace : undefined}
+            onTrackSave={session.trackSave}
+            startAtEnd={startAtEnd}
             onStepAdjacentFile={handleStepAdjacentFile}
             headerExtra={
               selected && !selected.file.untracked ? (

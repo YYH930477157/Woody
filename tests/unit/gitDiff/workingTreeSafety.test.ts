@@ -85,6 +85,22 @@ describe('Git Diff working tree with a real index', () => {
     expect([read(), read('b.txt')]).toEqual(['base\n', 'recreated\n']);
   });
 
+  it('requires explicit confirmation before discarding a batch that cannot be undone', async () => {
+    write('second\n', 'b.txt');
+    git('add', 'b.txt');
+    git('commit', '-qm', 'second');
+    write('draft\n');
+    const large = 'x'.repeat(4 * 1024 * 1024 + 1);
+    write(large, 'b.txt');
+    const request = { paths: ['a.txt', 'b.txt'] };
+    await expect(service.discard(scope, request)).rejects.toThrow('noUndo');
+    expect(read()).toBe('draft\n');
+    expect(read('b.txt') === large).toBe(true);
+    await service.discard(scope, { ...request, allowWithoutUndo: true });
+    expect([read(), read('b.txt')]).toEqual(['base\n', 'second\n']);
+    expect((await service.undo(scope)).undone).toBe(false);
+  });
+
   it('rejects a stale line selection when an agent edits the file without moving HEAD', async () => {
     write('first\nsecond\n');
     const expectedSha256 = createHash('sha256').update(read()).digest('hex');
