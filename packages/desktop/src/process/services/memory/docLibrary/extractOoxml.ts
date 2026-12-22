@@ -5,11 +5,11 @@
  */
 
 /**
- * Reads Word (.docx) and Excel (.xlsx) files into blocks, in this process: no other program
- * opens the file, which matters on computers whose encryption only lets listed programs read.
+ * Reads Word (.docx) files into blocks, in this process: no other program opens the file, which
+ * matters on computers whose encryption only lets listed programs read. Excel files (`excel/`)
+ * use the same package and XML helpers.
  * Word keeps its heading levels (styles and outline levels) and the numbers Word would show in
  * front of numbered headings and list items; tables keep their rows, merged cells filled in.
- * Excel gives one chapter per sheet with its rows as a table.
  */
 
 import fs from 'fs';
@@ -21,12 +21,8 @@ import type { Block, Extracted } from './blocks';
 export const FILE_MAX_BYTES = 200 * 1024 * 1024;
 const PART_MAX_BYTES = 120 * 1024 * 1024;
 const TOTAL_PARTS_MAX_BYTES = 200 * 1024 * 1024;
-const SHEET_ROWS_MAX = 50_000;
-const SHEET_COLUMNS_MAX = 60;
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
-const S_NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
-const R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const MC_NS = 'http://schemas.openxmlformats.org/markup-compatibility/2006';
 
 /** The parts of a zip package whose names match, as text. */
@@ -93,10 +89,10 @@ export async function readZipParts(file: string, wanted: RegExp): Promise<Map<st
   });
 }
 
-const parseXml = (xml: string): Document =>
+export const parseXml = (xml: string): Document =>
   new DOMParser({ errorHandler: (): undefined => undefined }).parseFromString(xml, 'text/xml') as unknown as Document;
 
-const children = (node: Element | null | undefined, ns: string, local?: string): Element[] => {
+export const children = (node: Element | null | undefined, ns: string, local?: string): Element[] => {
   if (!node) return [];
   const out: Element[] = [];
   for (let child = node.firstChild; child; child = child.nextSibling) {
@@ -106,7 +102,7 @@ const children = (node: Element | null | undefined, ns: string, local?: string):
   }
   return out;
 };
-const first = (node: Element | null | undefined, ns: string, local: string): Element | null =>
+export const first = (node: Element | null | undefined, ns: string, local: string): Element | null =>
   children(node, ns, local)[0] ?? null;
 const attrOf = (node: Element | null | undefined, ns: string, local: string): string | null => {
   if (!node) return null;
@@ -381,95 +377,4 @@ export async function extractDocx(file: string): Promise<Extracted> {
   const document = parts.get('word/document.xml');
   if (!document) throw new Error('unreadable');
   return { blocks: docxBlocks(document, parts.get('word/styles.xml'), parts.get('word/numbering.xml')) };
-}
-
-// ---------------------------------------------------------------------------------------------
-// Excel
-
-const sAttr = (node: Element | null | undefined, local: string) => node?.getAttribute(local) || null;
-
-/** Column index of a cell reference: A1 → 0, AB7 → 27. */
-export function columnIndex(ref: string): number {
-  const letters = /^[A-Z]+/i.exec(ref)?.[0].toUpperCase() ?? '';
-  let index = 0;
-  for (const letter of letters) index = index * 26 + (letter.charCodeAt(0) - 64);
-  return index - 1;
-}
-
-const textOfSheetString = (node: Element | null): string => {
-  if (!node) return '';
-  const direct = first(node, S_NS, 't');
-  if (direct) return direct.textContent ?? '';
-  return children(node, S_NS, 'r')
-    .map((run) => first(run, S_NS, 't')?.textContent ?? '')
-    .join('');
-};
-
-/** One sheet's rows; empty rows dropped, trailing empty cells trimmed. */
-export function sheetRows(sheetXml: string, shared: string[]): string[][] {
-  const data = first(parseXml(sheetXml).documentElement, S_NS, 'sheetData');
-  const rows: string[][] = [];
-  for (const row of children(data, S_NS, 'row')) {
-    if (rows.length >= SHEET_ROWS_MAX) break;
-    const cells: string[] = [];
-    let next = 0;
-    for (const cell of children(row, S_NS, 'c')) {
-      const ref = sAttr(cell, 'r');
-      const column = ref ? columnIndex(ref) : next;
-      next = column + 1;
-      if (column < 0 || column >= SHEET_COLUMNS_MAX) continue;
-      const type = sAttr(cell, 't');
-      const value = first(cell, S_NS, 'v')?.textContent ?? '';
-      let text: string;
-      if (type === 's') text = shared[Number(value)] ?? '';
-      else if (type === 'inlineStr') text = textOfSheetString(first(cell, S_NS, 'is'));
-      else if (type === 'b') text = value === '1' ? 'TRUE' : value === '0' ? 'FALSE' : value;
-      else text = value;
-      while (cells.length < column) cells.push('');
-      cells[column] = text.trim();
-    }
-    while (cells.length > 0 && !cells.at(-1)) cells.pop();
-    if (cells.length > 0) rows.push(cells);
-  }
-  return rows;
-}
-
-export async function extractXlsx(file: string): Promise<Extracted> {
-  const parts = await readZipParts(
-    file,
-    /^xl\/(workbook\.xml|sharedStrings\.xml|_rels\/workbook\.xml\.rels|worksheets\/[^/]+\.xml)$/
-  );
-  const workbook = parts.get('xl/workbook.xml');
-  if (!workbook) throw new Error('unreadable');
-  const shared = children(parseXml(parts.get('xl/sharedStrings.xml') ?? '<sst/>').documentElement, S_NS, 'si').map(
-    textOfSheetString
-  );
-  const targets = new Map<string, string>();
-  const rels = parts.get('xl/_rels/workbook.xml.rels');
-  if (rels) {
-    const root = parseXml(rels).documentElement;
-    for (let node = root.firstChild; node; node = node.nextSibling) {
-      if (node.nodeType !== 1) continue;
-      const rel = node as Element;
-      const id = rel.getAttribute('Id');
-      const target = rel.getAttribute('Target');
-      if (id && target)
-        targets.set(id, path.posix.normalize(target.startsWith('/') ? target.slice(1) : `xl/${target}`));
-    }
-  }
-  const sheets = first(parseXml(workbook).documentElement, S_NS, 'sheets');
-  const blocks: Block[] = [];
-  for (const sheet of children(sheets, S_NS, 'sheet')) {
-    if (sAttr(sheet, 'state') === 'veryHidden') continue;
-    const name = sAttr(sheet, 'name') ?? 'Sheet';
-    const id = attrOf(sheet, R_NS, 'id') ?? sheet.getAttribute('r:id');
-    const target = id ? targets.get(id) : undefined;
-    const xml = target ? parts.get(target) : undefined;
-    if (!xml) continue;
-    const rows = sheetRows(xml, shared);
-    if (rows.length === 0) continue;
-    blocks.push({ kind: 'heading', level: 1, text: name });
-    blocks.push({ kind: 'table', rows });
-  }
-  return { blocks };
 }

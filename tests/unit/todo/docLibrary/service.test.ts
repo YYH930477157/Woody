@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Block, Extracted } from '@process/services/memory/docLibrary/blocks';
 import { normalize, type EmbeddingEndpoint, type embedTexts } from '@process/services/memory/docLibrary/embedder';
 import { createDocLibraryService, type DocLibraryDeps } from '@process/services/memory/docLibrary/service';
-import { readLibrary } from '@process/services/memory/docLibrary/store';
+import { libraryRoot, readLibrary, textPath, writeLibrary } from '@process/services/memory/docLibrary/store';
 
 /** Made-up documents are text files with a Word name: "# " lines are chapters, the rest paragraphs. */
 async function fakeExtract(file: string): Promise<Extracted> {
@@ -187,6 +187,23 @@ describe('keeping documents current', () => {
     await library.idle(workspace);
     const [doc] = (await library.state(workspace)).docs;
     expect(doc).toMatchObject({ status: 'ready', chunks: 4, embedded: 4 });
+  });
+
+  it('reads a workbook again that an older reader stored, although the file did not change', async () => {
+    const library = service();
+    const file = await writeDoc('需求列表.xlsx', SPEC);
+    const { added } = await library.add(workspace, [file], 'agent');
+    await library.idle(workspace);
+    const root = libraryRoot(workspace);
+    const stored = await readLibrary(root);
+    delete stored.docs[0].reader;
+    await writeLibrary(root, stored);
+    await fs.promises.writeFile(textPath(root, added[0].id), 'text with a key');
+    clock += 60_000;
+    await library.state(workspace);
+    await library.idle(workspace);
+    expect(await fs.promises.readFile(textPath(root, added[0].id), 'utf8')).toContain('日冻结');
+    expect((await library.add(workspace, [file], 'agent')).unchanged).toHaveLength(1);
   });
 
   it('flags a document whose source is gone and keeps it searchable', async () => {

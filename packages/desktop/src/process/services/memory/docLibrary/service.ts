@@ -25,7 +25,8 @@ import {
 } from '@/common/types/todo/docLibrary';
 import { chunkBlocks, passageText, sectionCount, toMarkdown, type Chunk, type Extracted } from './blocks';
 import { embedTexts, EmbeddingError, type EmbeddingEndpoint } from './embedder';
-import { extractDocx, extractXlsx } from './extractOoxml';
+import { extractXlsx } from './excel';
+import { extractDocx } from './extractOoxml';
 import { extractPdf } from './extractPdf';
 import { buildIndex, exactTerms, fuse, keywordRank, vectorRank, type Passage, type PassageIndex } from './search';
 import {
@@ -54,6 +55,11 @@ const EMBED_RETRY_MS = 5 * 60_000;
 /** Query-time embedding degrades promptly to keyword search when the model hangs. */
 const SEARCH_EMBED_TIMEOUT_MS = 10_000;
 const CACHED_LIBRARIES = 3;
+/**
+ * How each kind is read. Raise a kind's number when its reader gives a different text: documents
+ * read by an older one are read again. xlsx 2: merged cells, one table per header, keys masked.
+ */
+const READER_VERSIONS: Record<DocLibraryKind, number> = { docx: 1, xlsx: 2, pdf: 1 };
 const SKIPPED_FOLDERS = new Set(['node_modules', '.git', '.woody', '.svn', '__pycache__']);
 
 export type DocLibraryDeps = {
@@ -86,6 +92,8 @@ export function kindOf(file: string): DocLibraryKind | null {
   const ext = path.extname(file).slice(1).toLowerCase();
   return (DOC_LIBRARY_KINDS as readonly string[]).includes(ext) ? (ext as DocLibraryKind) : null;
 }
+
+const readByOlder = (doc: DocRecord): boolean => (doc.reader ?? 1) < READER_VERSIONS[doc.kind];
 
 const ERROR_KEYS = new Set(['tooLarge', 'unreadable', 'encrypted', 'noText', 'unsupported', 'missing']);
 const errorKey = (error: unknown): string => {
@@ -221,6 +229,7 @@ export function createDocLibraryService(deps: DocLibraryDeps) {
       !force &&
       existing.size === stat.size &&
       existing.mtime === mtime &&
+      !readByOlder(existing) &&
       existing.status !== 'failed' &&
       existing.status !== 'stale' &&
       existing.status !== 'missing'
@@ -240,6 +249,7 @@ export function createDocLibraryService(deps: DocLibraryDeps) {
         source,
         title,
         kind,
+        reader: READER_VERSIONS[kind],
         size: stat.size,
         mtime,
         added_at: existing?.added_at ?? at,
@@ -258,12 +268,21 @@ export function createDocLibraryService(deps: DocLibraryDeps) {
       const key = errorKey(error);
       log(`could not read ${source}: ${key}`, error);
       const failed: DocRecord = existing
-        ? { ...existing, size: stat.size, mtime, updated_at: at, status: 'failed', error: key }
+        ? {
+            ...existing,
+            reader: READER_VERSIONS[kind],
+            size: stat.size,
+            mtime,
+            updated_at: at,
+            status: 'failed',
+            error: key,
+          }
         : {
             id,
             source,
             title,
             kind,
+            reader: READER_VERSIONS[kind],
             size: stat.size,
             mtime,
             added_at: at,
@@ -301,7 +320,12 @@ export function createDocLibraryService(deps: DocLibraryDeps) {
             doc.status = 'missing';
             dirty = true;
           }
-        } else if (stat.size !== doc.size || Math.floor(stat.mtimeMs) !== doc.mtime || doc.status === 'missing') {
+        } else if (
+          stat.size !== doc.size ||
+          Math.floor(stat.mtimeMs) !== doc.mtime ||
+          doc.status === 'missing' ||
+          readByOlder(doc)
+        ) {
           doc.status = 'stale';
           changed.push(doc);
           dirty = true;

@@ -59,11 +59,22 @@ const columnName = (index: number): string => {
   return name;
 };
 
+export type XlsxCell = string | number | null | { text: string; style: 'bold' | 'shaded' | 'struck' };
+export type XlsxSheet = {
+  name: string;
+  rows: XlsxCell[][];
+  state?: string;
+  /** Merged areas such as `A2:A4`; what the covered cells hold stays in the file, as Excel keeps it. */
+  merges?: string[];
+};
+
+const STYLES = ['plain', 'bold', 'shaded', 'struck'];
+
 /**
  * An .xlsx workbook. Text cells go to the shared strings, numbers stay inline; a sheet may be
  * hidden with `state`.
  */
-export function makeXlsx(sheets: { name: string; rows: (string | number | null)[][]; state?: string }[]): Buffer {
+export function makeXlsx(sheets: XlsxSheet[]): Buffer {
   const shared: string[] = [];
   const sharedIndex = (text: string) => {
     const at = shared.indexOf(text);
@@ -78,9 +89,11 @@ export function makeXlsx(sheets: { name: string; rows: (string | number | null)[
     const rows = sheet.rows
       .map((row, r) => {
         const cells = row
-          .map((value, c) => {
+          .map((cell, c) => {
+            const styled = typeof cell === 'object' && cell !== null;
+            const value = styled ? cell.text : cell;
             if (value === null || value === '') return '';
-            const ref = `${columnName(c)}${r + 1}`;
+            const ref = `${columnName(c)}${r + 1}${styled ? `" s="${STYLES.indexOf(cell.style)}` : ''}`;
             return typeof value === 'number'
               ? `<c r="${ref}"><v>${value}</v></c>`
               : `<c r="${ref}" t="s"><v>${sharedIndex(value)}</v></c>`;
@@ -90,7 +103,11 @@ export function makeXlsx(sheets: { name: string; rows: (string | number | null)[
       })
       .join('');
     files[`xl/worksheets/sheet${index + 1}.xml`] =
-      `<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="${S}"><sheetData>${rows}</sheetData></worksheet>`;
+      `<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="${S}"><sheetData>${rows}</sheetData>${
+        sheet.merges
+          ? `<mergeCells>${sheet.merges.map((ref) => `<mergeCell ref="${ref}"/>`).join('')}</mergeCells>`
+          : ''
+      }</worksheet>`;
   });
   files['xl/workbook.xml'] =
     `<?xml version="1.0" encoding="UTF-8"?><workbook xmlns="${S}" xmlns:r="${R}"><sheets>${sheets
@@ -106,6 +123,10 @@ export function makeXlsx(sheets: { name: string; rows: (string | number | null)[
           `<Relationship Id="rId${index + 1}" Type="${R}/worksheet" Target="worksheets/sheet${index + 1}.xml"/>`
       )
       .join('')}</Relationships>`;
+  files['xl/styles.xml'] =
+    `<?xml version="1.0" encoding="UTF-8"?><styleSheet xmlns="${S}"><fonts><font/><font><b/></font><font><strike/></font></fonts>` +
+    '<fills><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="solid"/></fill></fills>' +
+    '<cellXfs><xf fontId="0" fillId="0"/><xf fontId="1" fillId="0"/><xf fontId="0" fillId="1"/><xf fontId="2" fillId="0"/></cellXfs></styleSheet>';
   files['xl/sharedStrings.xml'] =
     `<?xml version="1.0" encoding="UTF-8"?><sst xmlns="${S}">${shared.map((text) => `<si><t>${escapeXml(text)}</t></si>`).join('')}</sst>`;
   return storedZip(files);

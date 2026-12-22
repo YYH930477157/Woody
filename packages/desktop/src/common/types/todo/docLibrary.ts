@@ -28,6 +28,8 @@ export type DocRecord = {
   source: string;
   title: string;
   kind: DocLibraryKind;
+  /** Version of the reader that produced the stored text; 1 when absent. */
+  reader?: number;
   size: number;
   mtime: number;
   added_at: number;

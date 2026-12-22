@@ -21,13 +21,8 @@ import {
 } from 'docx';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Block } from '@process/services/memory/docLibrary/blocks';
-import {
-  columnIndex,
-  docxBlocks,
-  extractDocx,
-  extractXlsx,
-  formatCounter,
-} from '@process/services/memory/docLibrary/extractOoxml';
+import { columnIndex, extractXlsx } from '@process/services/memory/docLibrary/excel';
+import { docxBlocks, extractDocx, formatCounter } from '@process/services/memory/docLibrary/extractOoxml';
 import {
   extractPdf,
   headingLevelOf,
