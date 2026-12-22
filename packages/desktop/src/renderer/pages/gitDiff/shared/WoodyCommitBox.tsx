@@ -23,6 +23,7 @@ import {
   type StaticScanDiagnostic,
 } from '@/common/types/sourceControl/staticScanTypes';
 import type { GitWorkbenchScope } from '@/common/types/sourceControl/workbenchTypes';
+import type { GitPartialFile } from '@/common/types/sourceControl/workingTreeTypes';
 import type { CommitTakeStrategy } from '../components/ChangesTree';
 
 export type WoodyCommitBoxProps = {
@@ -32,6 +33,8 @@ export type WoodyCommitBoxProps = {
   head: string | null;
   commitStrategy: CommitTakeStrategy;
   directSelectedPaths: string[];
+  partialFiles?: GitPartialFile[];
+  operationBlocked?: boolean;
   stagedPaths: string[];
   checkedUnstagedPaths?: string[];
   allChangedPaths: string[];
@@ -181,6 +184,8 @@ export const WoodyCommitBox: React.FC<WoodyCommitBoxProps> = ({
   head,
   commitStrategy,
   directSelectedPaths,
+  partialFiles = [],
+  operationBlocked = false,
   stagedPaths,
   checkedUnstagedPaths = [],
   allChangedPaths,
@@ -229,9 +234,7 @@ export const WoodyCommitBox: React.FC<WoodyCommitBoxProps> = ({
   const scopeKey = `${scope.projectId}:${scope.peId}:${scope.relativePath}`;
   const targetPaths =
     commitStrategy === 'direct'
-      ? directSelectedPaths.length > 0
-        ? directSelectedPaths
-        : allChangedPaths
+      ? directSelectedPaths
       : stagedPaths.length > 0
         ? stagedPaths
         : checkedUnstagedPaths.length > 0
@@ -240,9 +243,7 @@ export const WoodyCommitBox: React.FC<WoodyCommitBoxProps> = ({
 
   const targetScopeLabel =
     commitStrategy === 'direct'
-      ? directSelectedPaths.length > 0
-        ? t('gitDiff.commitBox.targetChecked', { count: directSelectedPaths.length })
-        : t('gitDiff.commitBox.targetAllChanged', { count: allChangedPaths.length })
+      ? t('gitDiff.commitBox.targetChecked', { count: directSelectedPaths.length })
       : stagedPaths.length > 0
         ? t('gitDiff.commitBox.targetStaged', { count: stagedPaths.length })
         : checkedUnstagedPaths.length > 0
@@ -338,9 +339,25 @@ export const WoodyCommitBox: React.FC<WoodyCommitBoxProps> = ({
   }, [scopeKey]);
 
   const wfBusy = isWorkflowBusy(wfState);
+  const partial = commitStrategy === 'direct' && partialFiles.length > 0;
+  const needsWholeFiles = partial && Boolean(checks?.scanners.length || checks?.compile);
+  const workflowBlocked = busy || operationBlocked || needsWholeFiles || !targetPaths.length;
+  const selectionKey = JSON.stringify([commitStrategy, targetPaths, amend, head, branch, checks]);
+  const [prepared, setPrepared] = useState<{ key: string; files: GitPartialFile[] }>();
+  const sameSelection =
+    prepared?.key === selectionKey &&
+    (!partial
+      ? !prepared.files.length
+      : partialFiles.length === prepared.files.length && partialFiles.every((file, i) => prepared.files[i] === file));
+  const canConfirm = wfState === 'confirmation' && sameSelection;
   const hasMessageText = Boolean(message.trim());
   const activeCommitFileCount = commitStrategy === 'direct' ? directSelectedPaths.length : stagedPaths.length;
-  const canStandardCommit = hasMessageText && (activeCommitFileCount > 0 || amend) && !busy && !submittingStandard;
+  const canStandardCommit =
+    hasMessageText &&
+    (activeCommitFileCount > 0 || (amend && !!head)) &&
+    !(commitStrategy === 'direct' && operationBlocked) &&
+    !busy &&
+    !submittingStandard;
 
   const handleStandardSubmit = async (pushAfter: boolean) => {
     if (!message.trim()) return;
@@ -422,7 +439,8 @@ export const WoodyCommitBox: React.FC<WoodyCommitBoxProps> = ({
   };
 
   const handlePrepareWorkflow = async () => {
-    if (!repoPath || !checks || targetPaths.length === 0) return;
+    if (!repoPath || !checks || workflowBlocked) return;
+    setPrepared({ key: selectionKey, files: partial ? partialFiles : [] });
     const requestId = crypto.randomUUID();
     activeReqRef.current = requestId;
     setWfState('collecting');
@@ -447,6 +465,7 @@ export const WoodyCommitBox: React.FC<WoodyCommitBoxProps> = ({
       }
       const resolvedFields = resolveWoodyFieldsFromText(message, targetPaths);
       const session = await ipcBridge.sourceControl.workflowPrepare.invoke({
+        ...(partial ? { partialFiles } : {}),
         ...(amend && head ? { mode: { kind: 'amend' as const, expectedHead: head } } : {}),
         repoPath,
         branch: branch ?? '',
@@ -468,7 +487,7 @@ export const WoodyCommitBox: React.FC<WoodyCommitBoxProps> = ({
   };
 
   const handleCommitWorkflow = async (push: boolean) => {
-    if (!wfSessionId) return;
+    if (!wfSessionId || !canConfirm || workflowBlocked) return;
     setWfState('commit');
     try {
       const resolvedFields = resolveWoodyFieldsFromText(message, targetPaths);
@@ -633,6 +652,10 @@ export const WoodyCommitBox: React.FC<WoodyCommitBoxProps> = ({
         </div>
       )}
 
+      {operationBlocked && (commitStrategy === 'direct' || mode === 'woody') && (
+        <Alert type='warning' content={t('gitDiff.commitBox.operationInProgress')} />
+      )}
+      {mode === 'woody' && needsWholeFiles && <Alert type='warning' content={t('gitDiff.commitBox.partialChecks')} />}
       <Input.TextArea
         ref={textAreaRef}
         rows={mode === 'woody' ? 5 : 4}
@@ -656,9 +679,9 @@ export const WoodyCommitBox: React.FC<WoodyCommitBoxProps> = ({
               e.preventDefault();
               void handleStandardSubmit(true);
             }
-          } else if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !wfBusy && targetPaths.length > 0) {
+          } else if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !wfBusy && !workflowBlocked) {
             e.preventDefault();
-            if (wfState === 'confirmation' && hasMessageText) {
+            if (canConfirm && hasMessageText) {
               void handleCommitWorkflow(false);
             } else if (checks && (draftReady || hasMessageText)) {
               void handlePrepareWorkflow();
@@ -736,11 +759,11 @@ export const WoodyCommitBox: React.FC<WoodyCommitBoxProps> = ({
               <Button size='mini' type='primary' onClick={() => void handleRetryPush()}>
                 {t('conversation.explorer.scm.commit.retryPush')}
               </Button>
-            ) : wfState === 'confirmation' ? (
+            ) : canConfirm ? (
               <>
                 <Button
                   size='mini'
-                  disabled={!hasMessageText || wfBusy}
+                  disabled={!hasMessageText || wfBusy || workflowBlocked}
                   onClick={() => void handleCommitWorkflow(false)}
                 >
                   {t('conversation.explorer.scm.commit.commitOnly')}
@@ -748,7 +771,7 @@ export const WoodyCommitBox: React.FC<WoodyCommitBoxProps> = ({
                 <Button
                   size='mini'
                   type='primary'
-                  disabled={!hasMessageText || wfBusy}
+                  disabled={!hasMessageText || wfBusy || workflowBlocked}
                   onClick={() => void handleCommitWorkflow(true)}
                 >
                   {t('conversation.explorer.scm.commit.commitAndPush')}
@@ -758,7 +781,7 @@ export const WoodyCommitBox: React.FC<WoodyCommitBoxProps> = ({
               <Button
                 size='mini'
                 type='primary'
-                disabled={wfBusy || !checks || targetPaths.length === 0 || (!draftReady && !hasMessageText)}
+                disabled={wfBusy || !checks || workflowBlocked || (!draftReady && !hasMessageText)}
                 onClick={() => void handlePrepareWorkflow()}
               >
                 {t(

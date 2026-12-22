@@ -4,6 +4,8 @@ import type {
   StaticScanResult,
   CommitCheckOptions,
 } from '@/common/types/sourceControl/staticScanTypes';
+import type { GitPartialFile } from '@/common/types/sourceControl/workingTreeTypes';
+import { partialFilesSchema } from './workbench/commit/workingTree/validation';
 import type {
   CommitMessageFields,
   GitCommitMode,
@@ -41,7 +43,7 @@ export type CommitWorkflowCompile = (request: {
 }) => Promise<GitWorkflowCompileResult>;
 
 export type CommitWorkflowGit = {
-  getCommitSnapshot: (repoPath: string, paths: string[]) => Promise<GitCommitSnapshot>;
+  getCommitSnapshot: (repoPath: string, paths: string[], partialFiles?: GitPartialFile[]) => Promise<GitCommitSnapshot>;
   createCommit: (
     repoPath: string,
     paths: string[],
@@ -53,6 +55,7 @@ export type CommitWorkflowGit = {
 };
 
 export type CommitWorkflowInput = {
+  partialFiles?: GitPartialFile[];
   mode?: GitCommitMode;
   checks?: CommitCheckOptions;
   repoPath: string;
@@ -174,6 +177,11 @@ export const createCommitWorkflowService = (
     };
     const fail = (error: unknown): CommitWorkflowSession => {
       session.reason = error instanceof Error ? error.message : String(error);
+      if (session.reason === 'gitDiff.commitBox.selectionChanged') {
+        session.reasonCode = 'snapshotChanged';
+        update('blocked');
+        return session;
+      }
       if (error instanceof WorkflowBlockedError) session.reasonCode = error.reasonCode;
       update(error instanceof WorkflowBlockedError ? 'blocked' : 'failed');
       return session;
@@ -187,6 +195,20 @@ export const createCommitWorkflowService = (
     const scannerConfigs = input.checks
       ? input.checks.scanners.flatMap((tool) => input.scannerConfigs.filter((config) => config.tool === tool))
       : input.scannerConfigs;
+    const partial = partialFilesSchema.safeParse(input.partialFiles ?? []);
+    if (
+      !partial.success ||
+      partial.data.some((file) => !session.selectedPaths.includes(file.path)) ||
+      (partial.data.length && (scannerConfigs.length || input.checks?.compile || (input.compile && !input.checks)))
+    ) {
+      session.reasonCode = 'snapshotChanged';
+      update('blocked');
+      return session;
+    }
+    const captureSnapshot = () =>
+      partial.data.length
+        ? git.getCommitSnapshot(session.repoPath, session.selectedPaths, partial.data)
+        : git.getCommitSnapshot(session.repoPath, session.selectedPaths);
     if (
       input.checks?.scanners.some(
         (tool) => !scannerConfigs.some((config) => config.tool === tool && config.executablePath.trim())
@@ -210,7 +232,7 @@ export const createCommitWorkflowService = (
     let scannedSnapshot: GitCommitSnapshot | undefined;
     if (scannerConfigs.length === 0) {
       try {
-        scannedSnapshot = await git.getCommitSnapshot(session.repoPath, session.selectedPaths);
+        scannedSnapshot = await captureSnapshot();
         if (!matchesTarget(scannedSnapshot)) {
           session.reasonCode = 'snapshotChanged';
           update('blocked');
@@ -224,7 +246,7 @@ export const createCommitWorkflowService = (
       if (scannerConfigs.length === 0) break;
       update(attempt === 0 ? 'scan' : 'rescan');
       try {
-        scannedSnapshot = await git.getCommitSnapshot(session.repoPath, session.selectedPaths);
+        scannedSnapshot = await captureSnapshot();
         if (!matchesTarget(scannedSnapshot)) {
           session.reasonCode = 'snapshotChanged';
           update('blocked');
@@ -303,7 +325,7 @@ export const createCommitWorkflowService = (
       }
     }
     try {
-      const builtSnapshot = await git.getCommitSnapshot(session.repoPath, session.selectedPaths);
+      const builtSnapshot = await captureSnapshot();
       if (!scannedSnapshot || !isSameCommitSnapshot(scannedSnapshot, builtSnapshot)) {
         session.reasonCode = 'snapshotChanged';
         update('blocked');
@@ -325,7 +347,7 @@ export const createCommitWorkflowService = (
       }
     }
     try {
-      const currentSnapshot = await git.getCommitSnapshot(session.repoPath, session.selectedPaths);
+      const currentSnapshot = await captureSnapshot();
       if (!scannedSnapshot || !isSameCommitSnapshot(scannedSnapshot, currentSnapshot)) {
         session.reasonCode = 'snapshotChanged';
         update('blocked');
@@ -333,9 +355,7 @@ export const createCommitWorkflowService = (
       }
       sessions.set(session.id, { session, input, snapshot: scannedSnapshot });
     } catch (error) {
-      session.reason = error instanceof Error ? error.message : String(error);
-      update('failed');
-      return session;
+      return fail(error);
     }
     update('confirmation');
     return session;

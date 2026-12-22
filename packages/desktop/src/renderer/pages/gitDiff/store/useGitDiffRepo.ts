@@ -5,6 +5,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { gitWorkbench } from '@/common/adapter/ipcBridge';
 import type {
   GitOperationOutcome,
@@ -78,6 +79,7 @@ export function useGitDiffRepo(
   repoId: string | undefined,
   externalTrigger?: unknown
 ): GitDiffRepoController {
+  const { t } = useTranslation();
   const [state, setState] = useState<GitDiffRepoSnapshot>(EMPTY_SNAPSHOT);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<GitOperationProgress | null>(null);
@@ -222,15 +224,21 @@ export function useGitDiffRepo(
         await syncScmAndRefresh();
         return res;
       } catch (error) {
-        if (mountedRef.current) {
-          setLastOutcome({ state: 'error', output: toErrorMessage(error) });
-        }
-        throw error;
+        const message = toErrorMessage(error);
+        const known = [
+          'gitDiff.toolbar.undoChanged',
+          'gitDiff.commitBox.selectionChanged',
+          'gitDiff.commitBox.operationInProgress',
+        ] as const;
+        const key = known.find((candidate) => message.endsWith(candidate));
+        const output = key ? t(key) : message;
+        if (mountedRef.current) setLastOutcome({ state: 'error', output });
+        throw key ? new Error(output) : error;
       } finally {
         if (mountedRef.current) setBusy(false);
       }
     },
-    [scopeKey, syncScmAndRefresh]
+    [scopeKey, syncScmAndRefresh, t]
   );
 
   const stageFiles = useCallback(
@@ -291,7 +299,7 @@ export function useGitDiffRepo(
 
   const selectiveCommitWorkingTree = useCallback(
     async (message: string, files: GitSelectiveCommitFile[], amend = false) => {
-      if (!scope || files.length === 0) return;
+      if (!scope || (!amend && files.length === 0)) throw new Error(t('gitDiff.commitBox.selectionChanged'));
       await runWorkingTreeMutation(async () => {
         const result = await gitWorkbench.workingTreeSelectiveCommit.invoke({
           scope,
@@ -302,12 +310,13 @@ export function useGitDiffRepo(
             files,
           },
         });
+        if (!result.hash) throw new Error(t('gitDiff.commitBox.selectionChanged'));
         if (mountedRef.current) {
           setLastOutcome({ state: 'complete', output: result.output });
         }
       });
     },
-    [scopeKey, state.workingTree?.head, runWorkingTreeMutation]
+    [scopeKey, state.workingTree?.head, runWorkingTreeMutation, t]
   );
 
   const undoLastAction = useCallback(async () => {

@@ -28,11 +28,21 @@ import { createWorkbenchRootResolver, type GitWorkbenchOptions } from '../../ser
 import { repositoryCoordinator } from '../../coordinator';
 import { inspectOperation, OperationBlocked, safeOutput } from '../../operations/engine';
 import { scopeSchema } from '../../validation';
-import { compareWorkingTreeWithBranch, readWorkingFileDocument, writeWorkingTreeFile } from './documents';
+import {
+  assertSafeWorktreeTarget,
+  compareWorkingTreeWithBranch,
+  readWorkingFileDocument,
+  writeWorkingTreeFile,
+} from './documents';
 import { detectExternalDiffCode, launchExternalDiffCode } from './externalDiffCode';
 import { buildUntrackedFilePatch, parseNumstatZ, parsePorcelainV2Status } from './parsers';
 import { commitSelectiveWorkingTree } from './selectiveCommit';
-import { createWorkingTreeUndoStack, type FileUndoSnapshot, type WorkingTreeUndoStack } from './undoStack';
+import {
+  createWorkingTreeUndoStack,
+  fileFingerprint,
+  type FileUndoSnapshot,
+  type WorkingTreeUndoStack,
+} from './undoStack';
 import {
   branchCompareRequestSchema,
   fileDocumentRequestSchema,
@@ -62,7 +72,9 @@ function assertInsideRoot(root: string, relativeFile: string): string {
   return target;
 }
 
-async function captureUndoSnapshot(root: string, relativeFile: string): Promise<FileUndoSnapshot | null> {
+type BeforeDiscard = Omit<FileUndoSnapshot, 'expectedSha256'>;
+
+async function captureUndoSnapshot(root: string, relativeFile: string): Promise<BeforeDiscard | null> {
   const target = assertInsideRoot(root, relativeFile);
   try {
     const info = await lstat(target);
@@ -109,6 +121,29 @@ export function createGitWorkingTreeService(
   const run = options.run ?? repositoryCoordinator.run;
   const trash = options.trash ?? ((target: string) => rm(target, { force: true }));
   const undoStack = options.undoStack ?? createWorkingTreeUndoStack();
+
+  const recordDiscard = async (
+    root: string,
+    kind: 'discard' | 'discardHunk',
+    label: string,
+    snapshots: BeforeDiscard[],
+    removed: ReadonlySet<string> = new Set()
+  ) => {
+    const files: FileUndoSnapshot[] = [];
+    for (const snap of snapshots) {
+      if (removed.has(snap.relativePath)) {
+        // A file recreated while other paths were going to the trash is already a later edit.
+        files.push({ ...snap, expectedSha256: null });
+        continue;
+      }
+      // eslint-disable-next-line no-await-in-loop
+      const target = await assertSafeWorktreeTarget(root, snap.relativePath);
+      // eslint-disable-next-line no-await-in-loop
+      const expectedSha256 = await fileFingerprint(target);
+      files.push({ ...snap, expectedSha256 });
+    }
+    undoStack.recordSnapshots(root, kind, label, files);
+  };
 
   const hasHead = async (root: string): Promise<string | null> => {
     const res = await git(root, ['rev-parse', '--verify', 'HEAD'], true);
@@ -194,7 +229,15 @@ export function createGitWorkingTreeService(
       scopeSchema.parse(scope);
       const input = writeWorkingFileRequestSchema.parse(request);
       const root = await rootFor(scope);
-      return await run(root, () => writeWorkingTreeFile(root, input));
+      return await run(root, async () => {
+        if (!input.discardHunk) return writeWorkingTreeFile(root, input);
+        await assertSafeWorktreeTarget(root, input.file);
+        const snap = await captureUndoSnapshot(root, input.file);
+        if (!snap?.existed) throw new OperationBlocked('gitDiff.toolbar.undoChanged', 'refChanged');
+        const result = await writeWorkingTreeFile(root, input);
+        undoStack.recordSnapshots(root, 'discardHunk', input.file, [{ ...snap, expectedSha256: result.sha256 }]);
+        return result;
+      });
     },
 
     async stage(scope: GitWorkbenchScope, request: GitWorkingPathsRequest): Promise<void> {
@@ -245,7 +288,7 @@ export function createGitWorkingTreeService(
           untrackedTargets.push({ rel: relPath, target });
         }
 
-        const snapshots: FileUndoSnapshot[] = [];
+        const snapshots: BeforeDiscard[] = [];
         for (const relPath of input.paths) {
           // eslint-disable-next-line no-await-in-loop
           const snap = await captureUndoSnapshot(root, relPath);
@@ -267,7 +310,10 @@ export function createGitWorkingTreeService(
 
         const total = input.paths.length + untrackedTargets.length;
         const label = total === 1 ? (input.paths[0] ?? untrackedTargets[0]?.rel ?? 'file') : `${total} files`;
-        undoStack.recordSnapshots(root, 'discard', label, snapshots);
+        if (snapshots.length === total) {
+          const removed = new Set(untrackedTargets.map(({ rel }) => rel.replaceAll('\\', '/')));
+          await recordDiscard(root, 'discard', label, snapshots, removed);
+        }
       });
     },
 
@@ -289,7 +335,7 @@ export function createGitWorkingTreeService(
           input: Buffer.from(input.patch, 'utf8'),
         });
         if (preDiscardSnap) {
-          undoStack.recordSnapshots(root, 'discardHunk', input.file, [preDiscardSnap]);
+          await recordDiscard(root, 'discardHunk', input.file, [preDiscardSnap]);
         }
       });
     },

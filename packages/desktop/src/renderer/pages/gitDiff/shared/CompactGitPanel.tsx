@@ -210,7 +210,7 @@ export const CompactGitPanel: React.FC<CompactGitPanelProps> = ({ projectId, rep
   const selectedEntries = directEntries.filter((e) => checkedPaths.has(e.path));
 
   const handleQuickCommit = async () => {
-    if (!commitMessage.trim() || selectedEntries.length === 0) return;
+    if (!commitMessage.trim() || selectedEntries.length === 0 || wt?.operation || conflicted.length) return;
     setCommitting(true);
     try {
       await repo.selectiveCommitWorkingTree(
@@ -362,7 +362,11 @@ export const CompactGitPanel: React.FC<CompactGitPanelProps> = ({ projectId, rep
                   disabled={repo.busy}
                   icon={<Undo size='13' />}
                   aria-label={t('gitDiff.toolbar.undo')}
-                  onClick={() => void repo.undoLastAction()}
+                  onClick={() =>
+                    void repo
+                      .undoLastAction()
+                      .catch((error: unknown) => Message.error(error instanceof Error ? error.message : String(error)))
+                  }
                 />
               </Tooltip>
             )}
@@ -431,7 +435,13 @@ export const CompactGitPanel: React.FC<CompactGitPanelProps> = ({ projectId, rep
                 size='mini'
                 type='primary'
                 loading={committing}
-                disabled={repo.busy || !commitMessage.trim() || selectedEntries.length === 0}
+                disabled={
+                  repo.busy ||
+                  !!wt?.operation ||
+                  conflicted.length > 0 ||
+                  !commitMessage.trim() ||
+                  selectedEntries.length === 0
+                }
                 onClick={() => void handleQuickCommit()}
               >
                 {t('gitDiff.commitBox.commit')} ({selectedEntries.length})

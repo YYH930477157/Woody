@@ -12,7 +12,9 @@ import type {
 import { createTemporaryGitIndex } from './gitIndexWorkspace';
 import { isSameCommitSnapshot } from './gitWorkflowModel';
 import { publishCheckedCommit } from './workbench/commit';
-import { createGitExecutor } from './workbench/executor';
+import { createGitExecutor, type GitExecutor } from './workbench/executor';
+import { stagePartialFile } from './workbench/commit/workingTree/selectiveCommit';
+import type { GitPartialFile } from '@/common/types/sourceControl/workingTreeTypes';
 import {
   inspectCommitRepository,
   type GitRunnerOptions,
@@ -28,6 +30,7 @@ export const createGitCommandRunner = (executable = 'git'): GitCommandRunner => 
     try {
       const result = await execute(options.cwd, args, true, {
         env: options.env,
+        ...(options.input ? { input: options.input } : {}),
         maxBuffer: 8 * 1024 * 1024,
         timeoutMs: options.timeoutMs ?? DEFAULT_GIT_RUNNER_TIMEOUT_MS,
       });
@@ -79,7 +82,7 @@ export type GitCommandService = {
   getBranches: (repoPath: string) => Promise<GitBranchSnapshot>;
   checkoutBranch: (repoPath: string, branch: string) => Promise<GitOperationResult>;
   /** Capture selected files without changing the user's index. */
-  getCommitSnapshot: (repoPath: string, paths: string[]) => Promise<GitCommitSnapshot>;
+  getCommitSnapshot: (repoPath: string, paths: string[], partialFiles?: GitPartialFile[]) => Promise<GitCommitSnapshot>;
   createCommit: (
     repoPath: string,
     paths: string[],
@@ -120,13 +123,26 @@ export const createGitCommandService = (runner: GitCommandRunner = defaultRunner
   const stageSelection = async (
     repoPath: string,
     paths: string[],
-    env: NodeJS.ProcessEnv
+    env: NodeJS.ProcessEnv,
+    partialFiles?: GitPartialFile[]
   ): Promise<GitCommitSnapshot> => {
     const head = await readHead(repoPath);
     await requireSuccess(['read-tree', ...(head.head ? [head.head] : ['--empty'])], { cwd: repoPath, env });
-    await requireSuccess(['add', '--', ...paths], { cwd: repoPath, env });
+    const whole = paths.filter((path) => !partialFiles?.some((file) => file.path === path));
+    if (whole.length) await requireSuccess(['add', '--', ...whole], { cwd: repoPath, env });
+    if (partialFiles?.length) {
+      const git: GitExecutor = async (cwd, args, allowFailure, options) => {
+        const result = await runner(args, { cwd, ...options });
+        if (!allowFailure && result.exitCode !== 0) throw new Error(result.stderr);
+        return { ...result, code: result.exitCode };
+      };
+      for (const file of partialFiles) {
+        // eslint-disable-next-line no-await-in-loop
+        await stagePartialFile(repoPath, git, env, file, !!head.head);
+      }
+    }
     const tree = await requireSuccess(['write-tree'], { cwd: repoPath, env });
-    return { ...head, tree };
+    return { ...head, tree, ...(partialFiles?.length ? { partialFiles } : {}) };
   };
 
   /** Prefer remote.pushDefault, then origin, then the only configured remote. */
@@ -188,11 +204,11 @@ export const createGitCommandService = (runner: GitCommandRunner = defaultRunner
         : { ok: false, kind: 'command-failed', stdout: result.stdout, stderr: result.stderr };
     },
 
-    async getCommitSnapshot(repoPath, paths) {
+    async getCommitSnapshot(repoPath, paths, partialFiles) {
       if (paths.length === 0) throw new Error('No files selected');
       const index = await createTemporaryGitIndex(repoPath);
       try {
-        return await stageSelection(repoPath, paths, index.env);
+        return await stageSelection(repoPath, paths, index.env, partialFiles);
       } finally {
         await index.cleanup();
       }
@@ -216,7 +232,7 @@ export const createGitCommandService = (runner: GitCommandRunner = defaultRunner
       const index = await createTemporaryGitIndex(repoPath);
       try {
         // Commit the same staged tree that was scanned, even if working files change afterwards.
-        const actualSnapshot = await stageSelection(repoPath, paths, index.env);
+        const actualSnapshot = await stageSelection(repoPath, paths, index.env, expectedSnapshot?.partialFiles);
         const currentHead = await readHead(repoPath);
         if (
           !isSameCommitSnapshot(actualSnapshot, { ...actualSnapshot, ...currentHead }) ||
@@ -244,6 +260,9 @@ export const createGitCommandService = (runner: GitCommandRunner = defaultRunner
           mode
         );
       } catch (error) {
+        if (error instanceof Error && error.message === 'gitDiff.commitBox.selectionChanged') {
+          return { ok: false, kind: 'snapshot-changed', stdout: '', stderr: error.message };
+        }
         return {
           ok: false,
           kind: 'command-failed',

@@ -50,6 +50,7 @@ export type GitCommitSnapshot = {
   head: string | null;
   branch: string;
   tree: string;
+  partialFiles?: import('./workingTreeTypes').GitPartialFile[];
 };
 
 export type GitWorkflowReasonCode =
@@ -114,6 +115,7 @@ export type GitWorkflowSession = {
 };
 
 export type GitWorkflowPrepareRequest = {
+  partialFiles?: import('./workingTreeTypes').GitPartialFile[];
   mode?: GitCommitMode;
   checks?: import('./staticScanTypes').CommitCheckOptions;
   conversationId?: string;

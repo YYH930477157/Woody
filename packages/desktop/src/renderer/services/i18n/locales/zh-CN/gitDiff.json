@@ -15,6 +15,7 @@
     "newTag": "新建标签",
     "search": "搜索提交记录",
     "undo": "撤销",
+    "undoChanged": "回滚后文件又有修改，已停止撤销以保留新内容。",
     "undoTip": "撤销 {{label}} (Ctrl+Z)",
     "undoneToast": "已撤销：{{label}}",
     "openExternalDiffCode": "DiffCode",
@@ -212,6 +213,9 @@
     "draftModelMissing": "未关联活跃对话，请先打开一个对话再生成提交说明",
     "commit": "提交",
     "amendCommit": "修改上次提交",
+    "selectionChanged": "所选变更已过期，请刷新差异并重新选择要提交的行。",
+    "operationInProgress": "请先解决冲突并完成或中止当前 Git 操作，再提交所选变更。",
+    "partialChecks": "扫描和编译会检查整个文件。请选择完整文件，或关闭这些检查后按行提交。",
     "commitAndPush": "提交并推送",
     "committed": "提交成功"
   },

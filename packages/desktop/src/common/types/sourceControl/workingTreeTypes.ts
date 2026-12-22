@@ -97,6 +97,7 @@ export type GitWriteWorkingFileRequest = {
   content: string;
   expectedSha256?: string;
   lineEnding?: GitLineEnding;
+  discardHunk?: boolean;
 };
 
 export type GitWriteWorkingFileResult = {
@@ -109,7 +110,10 @@ export type GitSelectiveCommitFile = {
   deleted?: boolean;
   /** Resolved file text when committing a partial hunk or line selection without mutating disk. */
   resolvedContent?: string;
+  expectedSha256?: string | null;
 };
+
+export type GitPartialFile = Required<Pick<GitSelectiveCommitFile, 'path' | 'resolvedContent' | 'expectedSha256'>>;
 
 export type GitSelectiveCommitRequest = {
   message: string;

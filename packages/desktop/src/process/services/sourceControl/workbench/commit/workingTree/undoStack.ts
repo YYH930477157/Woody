@@ -4,17 +4,22 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { createHash } from 'node:crypto';
+import { createReadStream } from 'node:fs';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { GitUndoSummary } from '@/common/types/sourceControl/workingTreeTypes';
 import { forUserOperation, type GitExecutor } from '../../executor';
 import { OperationBlocked } from '../../operations/engine';
+import { assertSafeWorktreeTarget } from './documents';
 
 export type FileUndoSnapshot = {
   relativePath: string;
   existed: boolean;
   bytes?: Buffer;
   mode?: number;
+  /** null denotes an absent file after discard. */
+  expectedSha256: string | null;
 };
 
 type UndoEntry =
@@ -43,13 +48,16 @@ function normalizeRepoKey(root: string): string {
   return process.platform === 'win32' ? normalized.toLowerCase() : normalized;
 }
 
-function assertInsideRoot(root: string, relativeFile: string): string {
-  const target = path.resolve(root, relativeFile);
-  const rel = path.relative(root, target);
-  if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) {
-    throw new OperationBlocked('Path escapes repository root', 'invalidInput');
+/** Fingerprint the result of a discard so Undo cannot silently replace later work. */
+export async function fileFingerprint(target: string): Promise<string | null> {
+  try {
+    const hash = createHash('sha256');
+    for await (const chunk of createReadStream(target)) hash.update(chunk);
+    return hash.digest('hex');
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    throw error;
   }
-  return target;
 }
 
 function toSummary(entry: UndoEntry): GitUndoSummary {
@@ -137,8 +145,19 @@ export function createWorkingTreeUndoStack() {
         return { undone: true, label: top.label };
       }
 
+      // Check the entire batch before restoring even the first file.
+      const targets: string[] = [];
       for (const snap of top.files) {
-        const target = assertInsideRoot(root, snap.relativePath);
+        // eslint-disable-next-line no-await-in-loop
+        const target = await assertSafeWorktreeTarget(root, snap.relativePath);
+        // eslint-disable-next-line no-await-in-loop
+        if ((await fileFingerprint(target)) !== snap.expectedSha256) {
+          throw new OperationBlocked('gitDiff.toolbar.undoChanged', 'refChanged');
+        }
+        targets.push(target);
+      }
+      for (const [index, snap] of top.files.entries()) {
+        const target = targets[index];
         if (snap.existed && snap.bytes !== undefined) {
           // eslint-disable-next-line no-await-in-loop
           await mkdir(path.dirname(target), { recursive: true });

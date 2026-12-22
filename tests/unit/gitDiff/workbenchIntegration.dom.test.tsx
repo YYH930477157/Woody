@@ -351,6 +351,22 @@ describe('GitDiffWorkbench & CompactGitPanel integration', () => {
     );
   });
 
+  it('invokes a message-only amend when every file is unchecked', async () => {
+    render(<GitDiffWorkbench projectId='proj-1' repoPaths={{ 'pe-1': 'e:/repo' }} />);
+    fireEvent.change(await screen.findByTestId('gitdiff-commit-message'), { target: { value: 'new subject' } });
+    await waitFor(() => expect(screen.getByTestId('gitdiff-btn-commit')).toBeEnabled());
+    fireEvent.click(screen.getByTestId('gitdiff-direct-checkbox-0'));
+    expect(screen.getByTestId('gitdiff-btn-commit')).toBeDisabled();
+    fireEvent.click(screen.getByText('gitDiff.commitBox.amend'));
+    fireEvent.click(screen.getByTestId('gitdiff-btn-commit'));
+    await waitFor(() =>
+      expect(api.workingTreeSelectiveCommit).toHaveBeenCalledWith({
+        scope: expect.any(Object),
+        request: { message: 'new subject', amend: true, expectedHead: HEAD_SHA, files: [] },
+      })
+    );
+  });
+
   it('supports direct tick-to-commit and maximized Preview expansion in CompactGitPanel', async () => {
     render(<CompactGitPanel projectId='proj-1' repoPaths={{ 'pe-1': 'e:/repo' }} conversationId='conv-1' />);
 

@@ -292,7 +292,7 @@ export async function readWorkingFileDocument(
     ...(oldSide.imageDataUrl ? { oldImageDataUrl: oldSide.imageDataUrl } : {}),
     ...(newSide.imageDataUrl ? { newImageDataUrl: newSide.imageDataUrl } : {}),
     truncated: oldSide.truncated || newSide.truncated,
-    editable,
+    editable: editable && !oldSide.truncated && !binary,
     lineEnding,
     ...(newSide.sha256 ? { newSha256: newSide.sha256 } : {}),
   };

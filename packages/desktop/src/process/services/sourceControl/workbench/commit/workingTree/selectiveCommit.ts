@@ -4,12 +4,12 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { readFile, stat } from 'node:fs/promises';
+import { stat } from 'node:fs/promises';
 import { createTemporaryGitIndex } from '../../../gitIndexWorkspace';
 import type { GitSelectiveCommitRequest, GitWorkingCommitResult } from '@/common/types/sourceControl/workingTreeTypes';
 import { forUserOperation, type GitExecutor } from '../../executor';
-import { OperationBlocked, safeOutput } from '../../operations/engine';
-import { assertSafeWorktreeTarget } from './documents';
+import { inspectOperation, OperationBlocked, safeOutput } from '../../operations/engine';
+import { assertSafeWorktreeTarget, readWorkingFileDocument } from './documents';
 import type { WorkingTreeUndoStack } from './undoStack';
 
 function isNotFoundError(error: unknown): boolean {
@@ -41,22 +41,38 @@ async function detectIndexFileMode(
   return '100644';
 }
 
-async function preserveWorktreeLineEndings(root: string, relativeFile: string, content: string): Promise<string> {
-  try {
-    const absolute = await assertSafeWorktreeTarget(root, relativeFile);
-    const buf = await readFile(absolute);
-    if (!buf.includes(0)) {
-      const raw = buf.toString('utf8');
-      const crlfCount = raw.match(/\r\n/g)?.length ?? 0;
-      const lfCount = raw.match(/(?<!\r)\n/g)?.length ?? 0;
-      if (crlfCount > 0 && crlfCount >= lfCount) {
-        return content.replaceAll('\r\n', '\n').replaceAll('\n', '\r\n');
-      }
-    }
-  } catch (error) {
-    if (!isNotFoundError(error)) throw error;
+/** Stage the reviewed text in a private index only while both sides are still complete. */
+export async function stagePartialFile(
+  root: string,
+  git: GitExecutor,
+  env: NodeJS.ProcessEnv,
+  item: { path: string; oldPath?: string; resolvedContent: string; expectedSha256?: string | null },
+  hasHead: boolean
+): Promise<void> {
+  const doc = await readWorkingFileDocument(root, git, {
+    source: 'worktree',
+    againstHead: true,
+    file: item.path,
+    oldPath: item.oldPath,
+  });
+  if (
+    doc.truncated ||
+    doc.binary ||
+    (item.expectedSha256 !== undefined && (doc.newSha256 ?? null) !== item.expectedSha256)
+  ) {
+    throw new OperationBlocked('gitDiff.commitBox.selectionChanged', 'refChanged');
   }
-  return content;
+  const mode = await detectIndexFileMode(root, git, item.path, hasHead);
+  const text = item.resolvedContent.replaceAll('\r\n', '\n');
+  const encoded = doc.lineEnding === 'crlf' ? text.replaceAll('\n', '\r\n') : text;
+  const run = forUserOperation(git);
+  const hashed = await run(root, ['hash-object', '-w', '--stdin', '--path', item.path], false, {
+    env,
+    input: Buffer.from(encoded, 'utf8'),
+  });
+  await run(root, ['update-index', '--add', '--cacheinfo', `${mode},${hashed.stdout.trim()},${item.path}`], false, {
+    env,
+  });
 }
 
 /**
@@ -77,6 +93,13 @@ export async function commitSelectiveWorkingTree(
   }
   if (request.amend && !currentHead) {
     throw new OperationBlocked('Cannot amend without an existing commit', 'invalidInput');
+  }
+  const [operation, unmerged] = await Promise.all([
+    inspectOperation(root, git),
+    git(root, ['ls-files', '--unmerged', '-z']),
+  ]);
+  if (operation || unmerged.stdout) {
+    throw new OperationBlocked('gitDiff.commitBox.operationInProgress', 'operationInProgress');
   }
 
   const tempIndex = await createTemporaryGitIndex(root);
@@ -110,26 +133,12 @@ export async function commitSelectiveWorkingTree(
 
       if (item.resolvedContent !== undefined) {
         // eslint-disable-next-line no-await-in-loop
-        const mode = await detectIndexFileMode(root, git, normalizedPath, Boolean(currentHead));
-        // eslint-disable-next-line no-await-in-loop
-        const encoded = await preserveWorktreeLineEndings(root, normalizedPath, item.resolvedContent);
-        // eslint-disable-next-line no-await-in-loop
-        const hashed = await forUserOperation(git)(
+        await stagePartialFile(
           root,
-          ['hash-object', '-w', '--stdin', '--path', normalizedPath],
-          false,
-          {
-            env: tempIndex.env,
-            input: Buffer.from(encoded, 'utf8'),
-          }
-        );
-        const blobSha = hashed.stdout.trim();
-        // eslint-disable-next-line no-await-in-loop
-        await forUserOperation(git)(
-          root,
-          ['update-index', '--add', '--cacheinfo', `${mode},${blobSha},${normalizedPath}`],
-          false,
-          { env: tempIndex.env }
+          git,
+          tempIndex.env,
+          { ...item, path: normalizedPath, resolvedContent: item.resolvedContent },
+          Boolean(currentHead)
         );
         continue;
       }

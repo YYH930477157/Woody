@@ -15,6 +15,7 @@
     "newTag": "Tag",
     "search": "Search commits",
     "undo": "Undo",
+    "undoChanged": "A file changed after the discard. Undo stopped to preserve your new edits.",
     "undoTip": "Undo {{label}} (Ctrl+Z)",
     "undoneToast": "Undone: {{label}}",
     "openExternalDiffCode": "DiffCode",
@@ -212,6 +213,9 @@
     "draftModelMissing": "Open a conversation first to generate commit message drafts",
     "commit": "Commit",
     "amendCommit": "Amend Commit",
+    "selectionChanged": "The selected changes are out of date. Refresh the diff and select the lines again.",
+    "operationInProgress": "Resolve conflicts and finish or abort the current Git operation before committing selected changes.",
+    "partialChecks": "Scans and builds check whole files. Select whole files or turn off these checks to commit selected lines.",
     "commitAndPush": "Commit & Push",
     "committed": "Changes committed"
   },

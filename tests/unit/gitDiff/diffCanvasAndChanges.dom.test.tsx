@@ -5,7 +5,7 @@
  */
 
 import '@arco-design/web-react/lib/_util/react-19-adapter';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { GitFileDocument } from '@/common/types/sourceControl/workingTreeTypes';
@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   workingTreeDiff: vi.fn(),
   workingTreeCompareBranch: vi.fn(),
   workflowDraft: vi.fn(),
+  workflowPrepare: vi.fn(),
   getProjectConfig: vi.fn(),
   getConversation: vi.fn(),
 }));
@@ -33,12 +34,12 @@ vi.mock('@/common', () => ({
   ipcBridge: {
     staticScan: {
       getProjectConfig: { invoke: (...args: unknown[]) => mocks.getProjectConfig(...args) },
-      saveCommitChecks: { invoke: vi.fn() },
-      getMachineConfig: { invoke: vi.fn() },
+      saveCommitChecks: { invoke: async () => ({}) },
+      getMachineConfig: { invoke: async () => ({ tools: {} }) },
     },
     sourceControl: {
       workflowDraft: { invoke: (...args: unknown[]) => mocks.workflowDraft(...args) },
-      workflowPrepare: { invoke: vi.fn() },
+      workflowPrepare: { invoke: (...args: unknown[]) => mocks.workflowPrepare(...args) },
       workflowCommit: { invoke: vi.fn() },
       workflowRetryPush: { invoke: vi.fn() },
       workflowProgress: { on: () => () => {} },
@@ -150,6 +151,56 @@ describe('DiffCanvas (word diff, folded lines, partial line checkboxes, in-place
     rerender(<DiffCanvas filePath='archive.bin' binary />);
     expect(screen.getByText('gitDiff.diff.binary')).toBeInTheDocument();
   });
+
+  it('keeps truncated previews read-only in both direct and staging modes', () => {
+    render(
+      <DiffCanvas
+        document={{ ...FULL_DOC, truncated: true }}
+        partialCommitEnabled
+        hunkMode='unstaged'
+        onSaveWorkingContent={vi.fn()}
+        onApplyHunk={vi.fn()}
+        onToggleLineKeys={vi.fn()}
+        onRollbackChunkContent={vi.fn()}
+      />
+    );
+    expect(screen.getByText('gitDiff.diff.truncated')).toBeInTheDocument();
+    expect(
+      screen.queryAllByTestId(/gitdiff-(toggle-edit|hunk-checkbox|row-checkbox|stage-hunk|discard-hunk)/)
+    ).toHaveLength(0);
+  });
+
+  it('serializes newer input behind an in-flight save without replacing the draft', async () => {
+    let release: () => void;
+    const first = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const save = vi.fn(async (_text: string) => {}).mockReturnValueOnce(first);
+    render(<DiffCanvas document={FULL_DOC} onSaveWorkingContent={save} />);
+    fireEvent.click(screen.getByTestId('gitdiff-toggle-edit'));
+    const editor = screen.getByTestId('gitdiff-editor-textarea');
+    fireEvent.change(editor, { target: { value: 'first' } });
+    fireEvent.click(screen.getByTestId('gitdiff-save-edit'));
+    fireEvent.change(editor, { target: { value: 'latest' } });
+    fireEvent.keyDown(editor, { key: 's', ctrlKey: true });
+    expect(save).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      release();
+    });
+    expect(save.mock.calls).toEqual([['first'], ['latest']]);
+    expect(editor).toHaveValue('latest');
+  });
+
+  it('flushes pending edits to the original file on navigation', async () => {
+    const save = vi.fn(async () => {});
+    const other = vi.fn(async () => {});
+    const { rerender } = render(<DiffCanvas document={FULL_DOC} onSaveWorkingContent={save} />);
+    fireEvent.click(screen.getByTestId('gitdiff-toggle-edit'));
+    fireEvent.change(screen.getByTestId('gitdiff-editor-textarea'), { target: { value: 'draft' } });
+    rerender(<DiffCanvas document={{ ...FULL_DOC, file: 'other.ts' }} onSaveWorkingContent={other} />);
+    await waitFor(() => expect(save).toHaveBeenCalledWith('draft'));
+    expect(other).not.toHaveBeenCalled();
+  });
 });
 
 describe('ChangesView (direct partial line commit, staging mode, and Woody 5-field AI draft)', () => {
@@ -204,6 +255,7 @@ describe('ChangesView (direct partial line commit, staging mode, and Woody 5-fie
         tests: '1. unit test',
       },
     });
+    mocks.workflowPrepare.mockReset().mockResolvedValue({ id: 'review', state: 'confirmation', diagnostics: [] });
   });
 
   afterEach(() => {
@@ -262,6 +314,7 @@ describe('ChangesView (direct partial line commit, staging mode, and Woody 5-fie
         [
           {
             path: 'src/a.ts',
+            expectedSha256: '1'.repeat(64),
             resolvedContent: 'const a = 10;\nconst b = 2;\n',
           },
         ],
@@ -313,5 +366,19 @@ describe('ChangesView (direct partial line commit, staging mode, and Woody 5-fie
       expect(textarea.value).toContain('【修改原因】: fix bug');
       expect(textarea.value).toContain('1. fix a\n2. fix b');
     });
+    fireEvent.click(await screen.findByTestId('gitdiff-row-checkbox-del:1_add:1'));
+    fireEvent.click(screen.getByText('conversation.explorer.scm.commit.continueCommit'));
+    await waitFor(() =>
+      expect(mocks.workflowPrepare).toHaveBeenCalledWith(
+        expect.objectContaining({
+          partialFiles: [
+            { path: 'src/a.ts', expectedSha256: '1'.repeat(64), resolvedContent: 'const a = 10;\nconst b = 2;\n' },
+          ],
+        })
+      )
+    );
+    expect(await screen.findByText('conversation.explorer.scm.commit.commitOnly')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('gitdiff-row-checkbox-del:1_add:1'));
+    expect(screen.queryByText('conversation.explorer.scm.commit.commitOnly')).not.toBeInTheDocument();
   });
 });

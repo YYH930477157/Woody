@@ -5,7 +5,7 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Button, Checkbox, Empty, Input, Message, Radio, Spin, Tag, Tooltip } from '@arco-design/web-react';
+import { Alert, Button, Checkbox, Empty, Input, Radio, Spin, Tag, Tooltip } from '@arco-design/web-react';
 import {
   ArrowDown,
   ArrowUp,
@@ -25,6 +25,7 @@ import classNames from 'classnames';
 import { useTranslation } from 'react-i18next';
 import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
 import type { GitFileDocument } from '@/common/types/sourceControl/workingTreeTypes';
+import { useWorkingDraft } from './useWorkingDraft';
 import { parseUnifiedDiff } from '@/common/git/hunkPatch';
 import { findTextMatches, renderHighlightedText, type TextMatchRange } from '../../shared/textSearch';
 import {
@@ -196,7 +197,7 @@ export const DiffCanvas: React.FC<DiffCanvasProps> = ({
   error,
   defaultLayout = 'split',
   hunkMode = 'readonly',
-  partialCommitEnabled = false,
+  partialCommitEnabled: allowPartialCommit = false,
   excludedLineKeys = EMPTY_SET,
   onToggleLineKeys,
   onRollbackChunkContent,
@@ -228,11 +229,6 @@ export const DiffCanvas: React.FC<DiffCanvasProps> = ({
 
   // In-place editor state
   const [editing, setEditing] = useState(false);
-  const [draftText, setDraftText] = useState('');
-  const [savingEdit, setSavingEdit] = useState(false);
-  const [editDirty, setEditDirty] = useState(false);
-  const autosaveTimerRef = useRef<number | null>(null);
-
   const canvasWrapRef = useRef<HTMLDivElement | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const virtuosoRef = useRef<VirtuosoHandle | null>(null);
@@ -241,20 +237,18 @@ export const DiffCanvas: React.FC<DiffCanvasProps> = ({
 
   const parsedPatch = useMemo(() => (fileDoc ? null : parseUnifiedDiff(patch ?? '')), [fileDoc, patch]);
   const effectivePath = fileDoc?.file || filePath || parsedPatch?.newPath || parsedPatch?.oldPath || '';
+  const { draftText, changeDraft, editDirty, savingEdit, flush } = useWorkingDraft(
+    effectivePath,
+    fileDoc?.newContent ?? '',
+    onSaveWorkingContent
+  );
   const syntaxLang = useMemo(() => detectSyntaxLanguage(effectivePath), [effectivePath]);
 
   useEffect(() => {
     setExpandedGaps(new Set());
     setActiveChunkIdx(0);
     setEditing(false);
-    setEditDirty(false);
   }, [effectivePath]);
-
-  useEffect(() => {
-    if (fileDoc && !editDirty) {
-      setDraftText(fileDoc.newContent);
-    }
-  }, [fileDoc?.newContent, fileDoc?.newSha256, editDirty]);
 
   const internalComputedDiff = useMemo(() => {
     if (!fileDoc || fileDoc.binary || fileDoc.isImage) return null;
@@ -265,15 +259,18 @@ export const DiffCanvas: React.FC<DiffCanvasProps> = ({
   const isBinary = Boolean(binary || fileDoc?.binary || parsedPatch?.isBinary);
   const isImage = Boolean(fileDoc?.isImage);
   const isTruncated = Boolean(truncated || fileDoc?.truncated);
-  const canEditable = Boolean(fileDoc?.editable && onSaveWorkingContent && !isBinary);
+  const partialCommitEnabled = allowPartialCommit && !isTruncated;
+  const canEditable = !isTruncated && Boolean(fileDoc?.editable && onSaveWorkingContent && !isBinary);
   const canActOnHunk =
+    !isTruncated &&
     hunkMode !== 'readonly' &&
     Boolean(onApplyHunk) &&
     !(parsedPatch && (parsedPatch.isNew || parsedPatch.isDeleted)) &&
     !(fileDoc && (!fileDoc.oldExists || !fileDoc.newExists) && !onRollbackChunkContent);
   const canRollbackChunks =
-    (hunkMode === 'unstaged' && (Boolean(onRollbackChunkContent) || Boolean(onApplyHunk))) ||
-    (partialCommitEnabled && Boolean(onRollbackChunkContent));
+    !isTruncated &&
+    ((hunkMode === 'unstaged' && (Boolean(onRollbackChunkContent) || Boolean(onApplyHunk))) ||
+      (partialCommitEnabled && Boolean(onRollbackChunkContent)));
 
   const showChunkHeaders = Boolean(partialCommitEnabled || canActOnHunk || canRollbackChunks || !internalComputedDiff);
 
@@ -380,38 +377,6 @@ export const DiffCanvas: React.FC<DiffCanvasProps> = ({
     [totalChunks, activeChunkIdx, onStepAdjacentFile, scrollToChunk]
   );
 
-  const commitInPlaceEdit = useCallback(
-    async (textToSave: string) => {
-      if (!onSaveWorkingContent || !fileDoc) return;
-      setSavingEdit(true);
-      try {
-        await onSaveWorkingContent(textToSave);
-        setEditDirty(false);
-      } catch (err) {
-        Message.error(err instanceof Error ? err.message : String(err));
-      } finally {
-        setSavingEdit(false);
-      }
-    },
-    [onSaveWorkingContent, fileDoc]
-  );
-
-  // 1-second idle autosave during in-place editing (matches DiffCode's lossless autosave).
-  useEffect(() => {
-    if (!editing || !editDirty) return;
-    if (autosaveTimerRef.current) {
-      window.clearTimeout(autosaveTimerRef.current);
-    }
-    autosaveTimerRef.current = window.setTimeout(() => {
-      void commitInPlaceEdit(draftText);
-    }, 1000);
-    return () => {
-      if (autosaveTimerRef.current) {
-        window.clearTimeout(autosaveTimerRef.current);
-      }
-    };
-  }, [editing, editDirty, draftText, commitInPlaceEdit]);
-
   // Keyboard shortcuts: F7 / Shift+F7 (next/prev change), Alt+V (split/unified), Ctrl+F (find), Ctrl+S (save edit)
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -426,12 +391,12 @@ export const DiffCanvas: React.FC<DiffCanvasProps> = ({
         setInternalSearchOpen(true);
       } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's' && editing && editDirty) {
         event.preventDefault();
-        void commitInPlaceEdit(draftText);
+        void flush();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [stepChange, isSearchControlled, editing, editDirty, draftText, commitInPlaceEdit]);
+  }, [stepChange, isSearchControlled, editing, editDirty, flush]);
 
   // Draggable split ratio handler
   useEffect(() => {
@@ -812,7 +777,10 @@ export const DiffCanvas: React.FC<DiffCanvasProps> = ({
               data-testid='gitdiff-toggle-edit'
               onClick={() => {
                 if (editing && editDirty) {
-                  void commitInPlaceEdit(draftText);
+                  void flush().then((saved) => {
+                    if (saved) setEditing(false);
+                  });
+                  return;
                 }
                 setEditing((prev) => !prev);
               }}
@@ -899,7 +867,7 @@ export const DiffCanvas: React.FC<DiffCanvasProps> = ({
         <div className='p-12px'>
           <Alert type='error' content={error} />
         </div>
-      ) : loading ? (
+      ) : loading && !editing ? (
         <div className={styles.stateBox}>
           <Spin />
         </div>
@@ -918,7 +886,7 @@ export const DiffCanvas: React.FC<DiffCanvasProps> = ({
               disabled={!editDirty}
               icon={<Save size='12' />}
               data-testid='gitdiff-save-edit'
-              onClick={() => void commitInPlaceEdit(draftText)}
+              onClick={() => void flush()}
             >
               {t('common.save')}
             </Button>
@@ -927,10 +895,7 @@ export const DiffCanvas: React.FC<DiffCanvasProps> = ({
             className={styles.editorTextarea}
             value={draftText}
             data-testid='gitdiff-editor-textarea'
-            onChange={(val) => {
-              setDraftText(val);
-              setEditDirty(true);
-            }}
+            onChange={changeDraft}
           />
         </div>
       ) : isImage && fileDoc ? (

@@ -7,6 +7,7 @@
 import { z } from 'zod';
 import type {
   GitFileDocumentRequest,
+  GitPartialFile,
   GitSelectiveCommitRequest,
   GitWriteWorkingFileRequest,
 } from '@/common/types/sourceControl/workingTreeTypes';
@@ -102,8 +103,26 @@ export const writeWorkingFileRequestSchema: z.ZodType<GitWriteWorkingFileRequest
       .regex(/^[a-f0-9]{64}$/i, 'Invalid SHA-256')
       .optional(),
     lineEnding: z.enum(['lf', 'crlf']).optional(),
+    discardHunk: z.boolean().optional(),
   })
-  .strict() as z.ZodType<GitWriteWorkingFileRequest>;
+  .strict()
+  .refine((value) => !value.discardHunk || !!value.expectedSha256) as z.ZodType<GitWriteWorkingFileRequest>;
+
+const partialFileSchema = z
+  .object({
+    path: nonEmptyRelativePath,
+    expectedSha256: z
+      .string()
+      .regex(/^[a-f0-9]{64}$/i)
+      .nullable(),
+    resolvedContent: z
+      .string()
+      .max(8 * 1024 * 1024)
+      .refine((value) => !value.includes('\0')),
+  })
+  .strict();
+
+export const partialFilesSchema = partialFileSchema.array().max(2000) as z.ZodType<GitPartialFile[]>;
 
 export const selectiveCommitRequestSchema: z.ZodType<GitSelectiveCommitRequest> = z
   .object({
@@ -116,23 +135,18 @@ export const selectiveCommitRequestSchema: z.ZodType<GitSelectiveCommitRequest> 
     expectedHead: hashSchema.nullable().optional(),
     files: z
       .array(
-        z
-          .object({
-            path: nonEmptyRelativePath,
+        partialFileSchema
+          .partial({ resolvedContent: true, expectedSha256: true })
+          .extend({
             oldPath: nonEmptyRelativePath.optional(),
             deleted: z.boolean().optional(),
-            resolvedContent: z
-              .string()
-              .max(8 * 1024 * 1024)
-              .refine((value) => !value.includes('\0'), 'Resolved content must not contain NUL bytes')
-              .optional(),
           })
           .strict()
       )
-      .min(1)
       .max(2000),
   })
-  .strict() as z.ZodType<GitSelectiveCommitRequest>;
+  .strict()
+  .refine((value) => value.files.length > 0 || value.amend === true) as z.ZodType<GitSelectiveCommitRequest>;
 
 export const branchCompareRequestSchema = z
   .object({

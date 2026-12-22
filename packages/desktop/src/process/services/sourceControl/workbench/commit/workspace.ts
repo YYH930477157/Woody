@@ -2,7 +2,7 @@ import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import type { GitCommitSnapshot } from '@/common/types/sourceControl/gitWorkflowTypes';
 
-export type GitRunnerOptions = { cwd: string; env?: NodeJS.ProcessEnv; timeoutMs?: number };
+export type GitRunnerOptions = { cwd: string; env?: NodeJS.ProcessEnv; timeoutMs?: number; input?: Buffer };
 export type GitCommandOutput = { stdout: string; stderr: string; exitCode: number };
 export type GitCommandRunner = (args: string[], options: GitRunnerOptions) => Promise<GitCommandOutput>;
 export type CommitRepository = { gitDir: string; commonDir: string; indexPath: string; index: Buffer | null };
