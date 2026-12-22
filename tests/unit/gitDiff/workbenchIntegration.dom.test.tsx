@@ -356,9 +356,9 @@ describe('GitDiffWorkbench & CompactGitPanel integration', () => {
     api.workingTreeStatus.mockResolvedValue({ ...status, unstaged: [...files, { ...files[0], path: 'src/third.ts' }] });
     scmMock.statusSeq++;
     rerender(workbench());
-    await screen.findByTestId('gitdiff-direct-checkbox-2');
+    await screen.findByText('gitDiff.workingCopy.newChange');
     expect(byId('canvas')).toHaveTextContent('src/other.ts');
-    expect(screen.getByText('gitDiff.workingCopy.newChange')).toBeInTheDocument();
+    expect(byId('direct-checkbox-2').querySelector('input')).not.toBeChecked();
     writeMessage();
     fireEvent.click(byId('btn-commit'));
     await waitFor(() =>
