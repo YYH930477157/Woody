@@ -206,7 +206,7 @@ describe('SearchPanel', () => {
       const row = screen.getByText('Button.tsx').closest('[role="button"]') as Element;
       fireEvent.contextMenu(row);
 
-      const blameItem = screen.getByText('sourceGit.explorerMenu.fileBlame');
+      const blameItem = screen.getByText('gitDiff.explorerMenu.fileBlame');
       fireEvent.click(blameItem);
 
       expect(onGitInspect).toHaveBeenCalledWith('fileBlame', 'pe1', 'src/Button.tsx');

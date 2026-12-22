@@ -105,8 +105,8 @@ vi.mock('@/renderer/pages/conversation/explorer/ExplorerPanel', () => ({
 
 // Stub the Changes-tab panel: this suite only exercises the container's toolbar and
 // Files tab, and mounting CompactGitPanel would drag in the SCM runtime chain.
-vi.mock('@renderer/pages/sourceGit', async () => {
-  const actual = await vi.importActual<typeof import('@renderer/pages/sourceGit')>('@renderer/pages/sourceGit');
+vi.mock('@renderer/pages/gitDiff', async () => {
+  const actual = await vi.importActual<typeof import('@renderer/pages/gitDiff')>('@renderer/pages/gitDiff');
   return {
     ...actual,
     CompactGitPanel: () => <div data-testid='scm-panel-stub' />,

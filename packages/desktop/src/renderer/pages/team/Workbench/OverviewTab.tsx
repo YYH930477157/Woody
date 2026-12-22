@@ -16,7 +16,7 @@ import type { TeammateStatus } from '@/common/types/team/teamTypes';
 import type { ITodoItem } from '@/common/types/todo/todoTypes';
 import { isElectronDesktop } from '@/renderer/utils/platform';
 import { useScm } from '@renderer/pages/conversation/SourceControl/scmStore';
-import { requestSourceGitNavigation } from '@renderer/pages/sourceGit';
+import { requestGitDiffNavigation } from '@renderer/pages/gitDiff';
 import { dueInfo, formatDue } from '@renderer/pages/todo/todoModel';
 import type { HandoffProgress } from '@renderer/pages/todo/workbench/handoffProgress';
 import HandoffProgressTag from '@renderer/pages/todo/workbench/HandoffProgressTag';
@@ -214,15 +214,15 @@ function RepoActivityCard({
   return (
     <Card
       testId='workbench-card-repo'
-      title={<span className='text-14px font-600 text-t-primary'>{t('sourceGit.overview.cardTitle')}</span>}
+      title={<span className='text-14px font-600 text-t-primary'>{t('gitDiff.overview.cardTitle')}</span>}
       extra={
-        <Button size='mini' type='text' data-testid='workbench-open-sourcegit' onClick={onOpenChanges}>
-          {t('sourceGit.overview.openSourceGit')}
+        <Button size='mini' type='text' data-testid='workbench-open-gitdiff' onClick={onOpenChanges}>
+          {t('gitDiff.overview.openGitDiff')}
         </Button>
       }
       footer={
         status
-          ? t('sourceGit.overview.footerSummary', {
+          ? t('gitDiff.overview.footerSummary', {
               dirty: dirtyCount,
               ahead: status.ahead,
               behind: status.behind,
@@ -233,7 +233,7 @@ function RepoActivityCard({
       {loading && !status ? (
         <Spin className='block mx-auto my-12px' size={16} />
       ) : !repo || !status ? (
-        <Empty description={t('sourceGit.overview.noRepo')} />
+        <Empty description={t('gitDiff.overview.noRepo')} />
       ) : (
         <div className='flex flex-col gap-8px px-4px'>
           <div className='flex items-center flex-wrap gap-6px'>
@@ -243,11 +243,11 @@ function RepoActivityCard({
             </Tag>
             {dirtyCount > 0 ? (
               <Tag size='small' color={status.conflicted.length > 0 ? 'red' : 'orange'}>
-                {t('sourceGit.overview.dirtyCount', { count: dirtyCount })}
+                {t('gitDiff.overview.dirtyCount', { count: dirtyCount })}
               </Tag>
             ) : (
               <Tag size='small' color='green'>
-                {t('sourceGit.overview.clean')}
+                {t('gitDiff.overview.clean')}
               </Tag>
             )}
             {(status.ahead > 0 || status.behind > 0) && (
@@ -267,7 +267,7 @@ function RepoActivityCard({
                 className='flex items-center gap-8px px-6px py-5px rd-6px hover:bg-fill-1 cursor-pointer text-12px'
                 onClick={() => {
                   if (projectId) {
-                    requestSourceGitNavigation({
+                    requestGitDiffNavigation({
                       projectId,
                       repoId: repo.repo_id,
                       kind: 'openView',

@@ -846,7 +846,7 @@ export const PreviewProvider: React.FC<{ children: React.ReactNode }> = ({ child
         if (type === 'code') return `${meta?.language || 'Code'}`;
         if (type === 'image') return 'Image'; // 图片预览默认标题 / Default title for image preview
         if (type === 'browser') return BROWSER_TAB_FALLBACK_TITLE; // 浏览器 tab 标题稍后跟随页面标题 / Browser tab title follows the page title once loaded
-        if (type === 'source-git') return 'SourceGit';
+        if (type === 'source-git') return 'Git Diff';
         if (type === 'architecture') return 'Architecture';
         return 'Preview';
       })();

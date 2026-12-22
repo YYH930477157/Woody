@@ -180,3 +180,83 @@ export function buildUntrackedFilePatch(filePath: string, content: string): stri
   if (!endsWithNewline) body.push('\\ No newline at end of file');
   return `${[...header, ...body].join('\n')}\n`;
 }
+
+export type ParsedNumstat = {
+  additions?: number;
+  deletions?: number;
+  binary: boolean;
+};
+
+/**
+ * Parse `git diff --numstat -z` stdout into a path-keyed map of added/deleted line counts.
+ * Handles both ordinary entries (`add\tdel\tpath\0`) and rename entries (`add\tdel\t\0old\0new\0`).
+ */
+export function parseNumstatZ(output: string): Map<string, ParsedNumstat> {
+  const map = new Map<string, ParsedNumstat>();
+  if (!output) return map;
+
+  const tokens = output.split('\0');
+  for (let i = 0; i < tokens.length; i++) {
+    const token = tokens[i];
+    if (!token) continue;
+    const firstTab = token.indexOf('\t');
+    if (firstTab < 0) continue;
+    const secondTab = token.indexOf('\t', firstTab + 1);
+    if (secondTab < 0) continue;
+
+    const addRaw = token.slice(0, firstTab);
+    const delRaw = token.slice(firstTab + 1, secondTab);
+    let filePath = token.slice(secondTab + 1);
+
+    if (filePath === '') {
+      // Rename/copy entry: next two NUL-terminated tokens are oldPath and newPath.
+      const _oldPath = tokens[++i] ?? '';
+      filePath = tokens[++i] ?? '';
+    }
+    if (!filePath) continue;
+
+    const binary = addRaw === '-' || delRaw === '-';
+    map.set(filePath, {
+      binary,
+      ...(binary ? {} : { additions: Number(addRaw) || 0, deletions: Number(delRaw) || 0 }),
+    });
+  }
+
+  return map;
+}
+
+export type ParsedNameStatusEntry = {
+  path: string;
+  oldPath?: string;
+  status: GitWorkingFileStatus;
+};
+
+/**
+ * Parse `git diff --name-status -z -M` stdout into structured file change records.
+ */
+export function parseNameStatusZ(output: string): ParsedNameStatusEntry[] {
+  const items: ParsedNameStatusEntry[] = [];
+  if (!output) return items;
+
+  const tokens = output.split('\0');
+  for (let i = 0; i < tokens.length; i++) {
+    const statusToken = tokens[i];
+    if (!statusToken) continue;
+    const code = statusToken[0] ?? 'M';
+    const status = toFileStatus(code) || 'M';
+    if (code === 'R' || code === 'C') {
+      const oldPath = tokens[++i] ?? '';
+      const newPath = tokens[++i] ?? '';
+      if (newPath) {
+        items.push({ path: newPath, oldPath: oldPath || undefined, status });
+      }
+    } else {
+      const filePath = tokens[++i] ?? '';
+      if (filePath) {
+        items.push({ path: filePath, status });
+      }
+    }
+  }
+
+  return items;
+}

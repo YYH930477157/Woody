@@ -5,7 +5,7 @@ import config from '@/common/config/i18n-config.json';
 
 const renderer = path.resolve('packages/desktop/src/renderer');
 const locales = path.join(renderer, 'services/i18n/locales');
-const featureDirectories = ['pages/conversation/SourceControl', 'pages/sourceGit', 'components/workspace'];
+const featureDirectories = ['pages/conversation/SourceControl', 'pages/gitDiff', 'components/workspace'];
 
 const sourceFiles = (directory: string): string[] =>
   readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
@@ -20,7 +20,7 @@ const usedKeys = [
     featureDirectories
       .flatMap((directory) => sourceFiles(path.join(renderer, directory)))
       .flatMap((file) => [
-        ...readFileSync(file, 'utf8').matchAll(/['"`]((?:common|conversation|sourceGit)\.[\w.]+)['"`]/g),
+        ...readFileSync(file, 'utf8').matchAll(/['"`]((?:common|conversation|gitDiff)\.[\w.]+)['"`]/g),
       ])
       .map((match) => match[1])
   ),

@@ -18,7 +18,7 @@ import { setCurrentProject } from '@/renderer/pages/conversation/explorer/curren
 import { useCurrentConversation } from '@/renderer/pages/conversation/explorer/currentConversationStore';
 import { openScmProject, useScm } from '@renderer/pages/conversation/SourceControl/scmStore';
 import { initScmRuntime } from '@renderer/pages/conversation/SourceControl/scmTransport';
-import { SourceGitWorkbench, setWorkbenchExplorerHost, useSourceGitNav } from '@renderer/pages/sourceGit';
+import { GitDiffWorkbench, setWorkbenchExplorerHost, useGitDiffNav } from '@renderer/pages/gitDiff';
 import { ArchitectureWorkbench, setArchitectureWorkbenchHost, useArchitectureNav } from '@renderer/pages/architecture';
 import { isElectronDesktop } from '@/renderer/utils/platform';
 import TodoPage from '@renderer/pages/todo';
@@ -95,7 +95,7 @@ const WorkbenchPage: React.FC<{ team: TTeam }> = ({ team }) => {
   const teamProjectId = snapshotProjectId !== undefined ? snapshotProjectId : (leaderConversation?.project_id ?? null);
   const activeConversationId = useCurrentConversation() ?? leaderConversationId ?? null;
   const scm = useScm();
-  const sourceGitNav = useSourceGitNav();
+  const gitDiffNav = useGitDiffNav();
   const architectureNav = useArchitectureNav();
   const architectureRepoPath = team.workspace?.trim() || '';
 
@@ -162,10 +162,10 @@ const WorkbenchPage: React.FC<{ team: TTeam }> = ({ team }) => {
   // Switch automatically to the embedded SourceGit `changes` tab when Explorer right-click
   // (File Log / Blame / Working Diff / Folder Log) dispatches a navigation request for this project.
   useEffect(() => {
-    const req = sourceGitNav.pendingRequest;
+    const req = gitDiffNav.pendingRequest;
     if (!req || !teamProjectId || req.projectId !== teamProjectId) return;
     setTab('changes');
-  }, [sourceGitNav.pendingRequest, teamProjectId, setTab]);
+  }, [gitDiffNav.pendingRequest, teamProjectId, setTab]);
 
   // Switch automatically to the full-width `architecture` tab when the right sidebar expands it.
   const handledArchNav = useRef(architectureNav.nonce);
@@ -328,7 +328,7 @@ const WorkbenchPage: React.FC<{ team: TTeam }> = ({ team }) => {
         {changesMounted && (
           <div className={tab === 'changes' ? 'h-full' : 'hidden'} data-testid='workbench-changes-container'>
             {teamProjectId ? (
-              <SourceGitWorkbench projectId={teamProjectId} conversationId={activeConversationId} />
+              <GitDiffWorkbench projectId={teamProjectId} conversationId={activeConversationId} />
             ) : (
               <div className='h-full flex items-center justify-center'>
                 <Empty description={t('conversation.explorer.scm.notARepository')} />

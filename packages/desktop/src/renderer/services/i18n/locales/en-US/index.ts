@@ -23,7 +23,7 @@ import agent from './agent.json';
 import team from './team.json';
 import pet from './pet.json';
 import todo from './todo.json';
-import sourceGit from './sourceGit.json';
+import gitDiff from './gitDiff.json';
 
 export default {
   common,
@@ -46,5 +46,5 @@ export default {
   team,
   pet,
   todo,
-  sourceGit,
+  gitDiff,
 };

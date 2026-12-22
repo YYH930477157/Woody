@@ -65,9 +65,9 @@ import type { SearchHit } from './search/searchModel';
 import {
   CompactGitPanel,
   getWorkbenchExplorerHost,
-  requestSourceGitNavigation,
-  useSourceGitNav,
-} from '@renderer/pages/sourceGit';
+  requestGitDiffNavigation,
+  useGitDiffNav,
+} from '@renderer/pages/gitDiff';
 import CodebaseMemoryPanel from '../CodebaseMemory';
 import MemoryPanel from '../Memory';
 import WorkspaceManager from '@/renderer/components/workspace/WorkspaceManager';
@@ -206,8 +206,8 @@ export const ExplorerContainer: React.FC<ExplorerContainerProps> = ({
   const { openPreview, isMaximized, toggleMaximized } = preview;
   const activeConversationId = useCurrentConversation();
   const scm = useScm();
-  const sourceGitNav = useSourceGitNav();
-  const hideChangesTabInWorkbench = sourceGitNav.host.inWorkbench && sourceGitNav.host.workbenchProjectId === projectId;
+  const gitDiffNav = useGitDiffNav();
+  const hideChangesTabInWorkbench = gitDiffNav.host.inWorkbench && gitDiffNav.host.workbenchProjectId === projectId;
   const { data, isLoading, mutate } = useSWR(projectId ? `explorer-project/${projectId}` : null, (key: string) => {
     // Derive the project id from the SWR key, not the captured `projectId`
     // closure, so a fetch's result can never be filed under a different key.
@@ -623,7 +623,7 @@ export const ExplorerContainer: React.FC<ExplorerContainerProps> = ({
     if (!resolved) return;
 
     if (kind === 'folderLog') {
-      requestSourceGitNavigation({
+      requestGitDiffNavigation({
         projectId,
         repoId: resolved.repoId,
         peId,
@@ -631,7 +631,7 @@ export const ExplorerContainer: React.FC<ExplorerContainerProps> = ({
         folderPath: resolved.repoRelativePath,
       });
     } else {
-      requestSourceGitNavigation({
+      requestGitDiffNavigation({
         projectId,
         repoId: resolved.repoId,
         peId,
@@ -645,10 +645,10 @@ export const ExplorerContainer: React.FC<ExplorerContainerProps> = ({
       const repoLabel =
         projectGitRepos.find((r) => r.repo_id === resolved.repoId)?.pe_name ||
         projectGitRepos.find((r) => r.repo_id === resolved.repoId)?.label ||
-        'SourceGit';
+        'Git Diff';
       openPreview(JSON.stringify({ projectId, repoPaths, conversationId: activeConversationId }), 'source-git', {
-        title: `SourceGit · ${repoLabel}`,
-        file_name: `SourceGit · ${repoLabel}`,
+        title: `Git Diff · ${repoLabel}`,
+        file_name: `Git Diff · ${repoLabel}`,
         sourceGit: {
           projectId,
           repoPaths,

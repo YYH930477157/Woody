@@ -72,6 +72,7 @@ export function initGitWorkbenchBridge(runtimePromise: Promise<GitBridgeRuntime>
       git: runtime.git,
       run: runtime.coordinator.run,
       trash: (target) => shell.trashItem(target),
+      openExternalUrl: (url) => shell.openExternal(url),
     });
     const rootFor = createWorkbenchRootResolver(options, runtime.git);
     return { service, operations, merge, teamWorktree, workingTree, rootFor };
@@ -156,6 +157,25 @@ export function initGitWorkbenchBridge(runtimePromise: Promise<GitBridgeRuntime>
   );
   ipcBridge.gitWorkbench.workingTreeCommit.provider(async ({ scope, request }) =>
     (await servicesPromise).workingTree.commit(scope, request)
+  );
+  ipcBridge.gitWorkbench.workingTreeDocument.provider(async ({ scope, request }) =>
+    (await servicesPromise).workingTree.fileDocument(scope, request)
+  );
+  ipcBridge.gitWorkbench.workingTreeWriteFile.provider(async ({ scope, request }) =>
+    (await servicesPromise).workingTree.writeFile(scope, request)
+  );
+  ipcBridge.gitWorkbench.workingTreeSelectiveCommit.provider(async ({ scope, request }) =>
+    (await servicesPromise).workingTree.selectiveCommit(scope, request)
+  );
+  ipcBridge.gitWorkbench.workingTreeUndo.provider(async ({ scope }) => (await servicesPromise).workingTree.undo(scope));
+  ipcBridge.gitWorkbench.workingTreeCompareBranch.provider(async ({ scope, request }) =>
+    (await servicesPromise).workingTree.compareBranch(scope, request)
+  );
+  ipcBridge.gitWorkbench.externalDiffCodeStatus.provider(async () =>
+    (await servicesPromise).workingTree.externalDiffCodeStatus()
+  );
+  ipcBridge.gitWorkbench.externalDiffCodeOpen.provider(async ({ scope, openDownloadIfMissing }) =>
+    (await servicesPromise).workingTree.openExternalDiffCode(scope, openDownloadIfMissing)
   );
 }
 

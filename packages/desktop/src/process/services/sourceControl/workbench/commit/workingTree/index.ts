@@ -8,30 +8,46 @@ import { lstat, readFile, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 import type { GitCommitDiff, GitWorkbenchScope } from '@/common/types/sourceControl/workbenchTypes';
 import type {
+  GitBranchCompareResult,
+  GitExternalDiffCodeStatus,
+  GitFileDocument,
+  GitFileDocumentRequest,
   GitHunkApplyRequest,
+  GitSelectiveCommitRequest,
   GitWorkingCommitRequest,
   GitWorkingCommitResult,
   GitWorkingDiffRequest,
   GitWorkingDiscardRequest,
   GitWorkingPathsRequest,
   GitWorkingTreeStatus,
+  GitWriteWorkingFileRequest,
+  GitWriteWorkingFileResult,
 } from '@/common/types/sourceControl/workingTreeTypes';
 import { createGitExecutor, forUserOperation, type GitExecutor } from '../../executor';
 import { createWorkbenchRootResolver, type GitWorkbenchOptions } from '../../service';
 import { repositoryCoordinator } from '../../coordinator';
 import { inspectOperation, OperationBlocked, safeOutput } from '../../operations/engine';
 import { scopeSchema } from '../../validation';
-import { buildUntrackedFilePatch, parsePorcelainV2Status } from './parsers';
+import { compareWorkingTreeWithBranch, readWorkingFileDocument, writeWorkingTreeFile } from './documents';
+import { detectExternalDiffCode, launchExternalDiffCode } from './externalDiffCode';
+import { buildUntrackedFilePatch, parseNumstatZ, parsePorcelainV2Status } from './parsers';
+import { commitSelectiveWorkingTree } from './selectiveCommit';
+import { createWorkingTreeUndoStack, type FileUndoSnapshot, type WorkingTreeUndoStack } from './undoStack';
 import {
+  branchCompareRequestSchema,
+  fileDocumentRequestSchema,
   hunkApplyRequestSchema,
+  selectiveCommitRequestSchema,
   workingCommitRequestSchema,
   workingDiffRequestSchema,
   workingDiscardRequestSchema,
   workingPathsRequestSchema,
+  writeWorkingFileRequestSchema,
 } from './validation';
 import type { RepositoryRun } from '../../operations';
 
 const MAX_UNTRACKED_DIFF_BYTES = 256 * 1024;
+const MAX_SINGLE_UNDO_FILE_BYTES = 4 * 1024 * 1024;
 
 function isNotFoundError(error: unknown): boolean {
   return typeof error === 'object' && error !== null && 'code' in error && error.code === 'ENOENT';
@@ -46,22 +62,53 @@ function assertInsideRoot(root: string, relativeFile: string): string {
   return target;
 }
 
+async function captureUndoSnapshot(root: string, relativeFile: string): Promise<FileUndoSnapshot | null> {
+  const target = assertInsideRoot(root, relativeFile);
+  try {
+    const info = await lstat(target);
+    if (!info.isFile() || info.isSymbolicLink() || info.size > MAX_SINGLE_UNDO_FILE_BYTES) {
+      return null;
+    }
+    const bytes = await readFile(target);
+    return {
+      relativePath: relativeFile.replaceAll('\\', '/'),
+      existed: true,
+      bytes,
+      mode: info.mode,
+    };
+  } catch (error) {
+    if (isNotFoundError(error)) {
+      return {
+        relativePath: relativeFile.replaceAll('\\', '/'),
+        existed: false,
+      };
+    }
+    return null;
+  }
+}
+
 /**
- * Main-process working tree service supporting SourceGit Local Changes:
- * structured porcelain v2 status, tracked & untracked file diffs, file staging/unstaging/discarding,
- * hunk-level patch staging/unstaging/discarding via `git apply`, and direct / amend commits.
+ * Main-process working tree service supporting the embedded Git Diff workbench:
+ * - Read-only porcelain v2 status enriched with per-file numstat (`+add` / `-del`)
+ * - Full-context diff documents, in-place working-tree editing with SHA-256 conflict detection
+ * - Private-index selective file/hunk/line commits (`GIT_INDEX_FILE`)
+ * - Undoable rollback (files, hunks, untracked deletions, and fresh commits)
+ * - Branch comparison (`merge-base`) and external native DiffCode launching
  */
 export function createGitWorkingTreeService(
   options: GitWorkbenchOptions & {
     run?: RepositoryRun;
     git?: GitExecutor;
     trash?: (target: string) => Promise<void>;
+    openExternalUrl?: (url: string) => Promise<void>;
+    undoStack?: WorkingTreeUndoStack;
   }
 ) {
   const git = options.git ?? createGitExecutor(options.gitPath, true);
   const rootFor = createWorkbenchRootResolver(options, git);
   const run = options.run ?? repositoryCoordinator.run;
   const trash = options.trash ?? ((target: string) => rm(target, { force: true }));
+  const undoStack = options.undoStack ?? createWorkingTreeUndoStack();
 
   const hasHead = async (root: string): Promise<string | null> => {
     const res = await git(root, ['rev-parse', '--verify', 'HEAD'], true);
@@ -72,11 +119,35 @@ export function createGitWorkingTreeService(
     async status(scope: GitWorkbenchScope): Promise<GitWorkingTreeStatus> {
       scopeSchema.parse(scope);
       const root = await rootFor(scope);
-      const [porcelain, operation] = await Promise.all([
+      const [porcelain, operation, unstagedNumstatRes, stagedNumstatRes] = await Promise.all([
         git(root, ['status', '--porcelain=v2', '-z', '--branch', '--untracked-files=all']),
         inspectOperation(root, git),
+        git(root, ['diff', '--numstat', '-z', '--'], true),
+        git(root, ['diff', '--cached', '--numstat', '-z', '--'], true),
       ]);
-      return parsePorcelainV2Status(porcelain.stdout, operation);
+      const parsed = parsePorcelainV2Status(porcelain.stdout, operation);
+      const unstagedStats = unstagedNumstatRes.code === 0 ? parseNumstatZ(unstagedNumstatRes.stdout) : new Map();
+      const stagedStats = stagedNumstatRes.code === 0 ? parseNumstatZ(stagedNumstatRes.stdout) : new Map();
+
+      for (const item of parsed.unstaged) {
+        const statInfo = unstagedStats.get(item.path);
+        if (statInfo) {
+          if (statInfo.additions !== undefined) item.additions = statInfo.additions;
+          if (statInfo.deletions !== undefined) item.deletions = statInfo.deletions;
+          if (statInfo.binary) item.binary = true;
+        }
+      }
+      for (const item of parsed.staged) {
+        const statInfo = stagedStats.get(item.path);
+        if (statInfo) {
+          if (statInfo.additions !== undefined) item.additions = statInfo.additions;
+          if (statInfo.deletions !== undefined) item.deletions = statInfo.deletions;
+          if (statInfo.binary) item.binary = true;
+        }
+      }
+
+      parsed.canUndo = undoStack.peek(root);
+      return parsed;
     },
 
     async fileDiff(scope: GitWorkbenchScope, request: GitWorkingDiffRequest): Promise<GitCommitDiff> {
@@ -112,6 +183,20 @@ export function createGitWorkingTreeService(
       };
     },
 
+    async fileDocument(scope: GitWorkbenchScope, request: GitFileDocumentRequest): Promise<GitFileDocument> {
+      scopeSchema.parse(scope);
+      const input = fileDocumentRequestSchema.parse(request);
+      const root = await rootFor(scope);
+      return readWorkingFileDocument(root, git, input);
+    },
+
+    async writeFile(scope: GitWorkbenchScope, request: GitWriteWorkingFileRequest): Promise<GitWriteWorkingFileResult> {
+      scopeSchema.parse(scope);
+      const input = writeWorkingFileRequestSchema.parse(request);
+      const root = await rootFor(scope);
+      return await run(root, () => writeWorkingTreeFile(root, input));
+    },
+
     async stage(scope: GitWorkbenchScope, request: GitWorkingPathsRequest): Promise<void> {
       scopeSchema.parse(scope);
       const input = workingPathsRequestSchema.parse(request);
@@ -140,7 +225,7 @@ export function createGitWorkingTreeService(
       const input = workingDiscardRequestSchema.parse(request);
       const root = await rootFor(scope);
       await run(root, async () => {
-        const untrackedTargets: string[] = [];
+        const untrackedTargets: Array<{ rel: string; target: string }> = [];
         for (const relPath of input.untrackedPaths ?? []) {
           const target = assertInsideRoot(root, relPath);
           let info: Awaited<ReturnType<typeof lstat>>;
@@ -157,15 +242,32 @@ export function createGitWorkingTreeService(
               'invalidInput'
             );
           }
-          untrackedTargets.push(target);
+          untrackedTargets.push({ rel: relPath, target });
         }
+
+        const snapshots: FileUndoSnapshot[] = [];
+        for (const relPath of input.paths) {
+          // eslint-disable-next-line no-await-in-loop
+          const snap = await captureUndoSnapshot(root, relPath);
+          if (snap) snapshots.push(snap);
+        }
+        for (const item of untrackedTargets) {
+          // eslint-disable-next-line no-await-in-loop
+          const snap = await captureUndoSnapshot(root, item.rel);
+          if (snap) snapshots.push(snap);
+        }
+
         if (input.paths.length > 0) {
           await forUserOperation(git)(root, ['checkout', '--', ...input.paths]);
         }
-        for (const target of untrackedTargets) {
+        for (const item of untrackedTargets) {
           // eslint-disable-next-line no-await-in-loop
-          await trash(target);
+          await trash(item.target);
         }
+
+        const total = input.paths.length + untrackedTargets.length;
+        const label = total === 1 ? (input.paths[0] ?? untrackedTargets[0]?.rel ?? 'file') : `${total} files`;
+        undoStack.recordSnapshots(root, 'discard', label, snapshots);
       });
     },
 
@@ -174,6 +276,7 @@ export function createGitWorkingTreeService(
       const input = hunkApplyRequestSchema.parse(request);
       const root = await rootFor(scope);
       await run(root, async () => {
+        const preDiscardSnap = input.mode === 'discard' ? await captureUndoSnapshot(root, input.file) : null;
         const args = ['apply', '--unidiff-zero', '--whitespace=nowarn'];
         if (input.mode === 'stage') {
           args.push('--cached');
@@ -185,6 +288,9 @@ export function createGitWorkingTreeService(
         await forUserOperation(git)(root, args, false, {
           input: Buffer.from(input.patch, 'utf8'),
         });
+        if (preDiscardSnap) {
+          undoStack.recordSnapshots(root, 'discardHunk', input.file, [preDiscardSnap]);
+        }
       });
     },
 
@@ -206,10 +312,53 @@ export function createGitWorkingTreeService(
           input: Buffer.from(input.message, 'utf8'),
         });
         const newHead = (await hasHead(root)) ?? '';
+        if (!input.amend && currentHead && newHead) {
+          const subject = input.message.trim().split(/\r?\n/)[0]?.slice(0, 72) || 'commit';
+          undoStack.recordCommit(root, subject, 1, newHead, currentHead);
+        }
         return {
           hash: newHead,
           output: safeOutput(res.stdout || res.stderr),
         };
+      });
+    },
+
+    async selectiveCommit(
+      scope: GitWorkbenchScope,
+      request: GitSelectiveCommitRequest
+    ): Promise<GitWorkingCommitResult> {
+      scopeSchema.parse(scope);
+      const input = selectiveCommitRequestSchema.parse(request);
+      const root = await rootFor(scope);
+      return await run(root, () => commitSelectiveWorkingTree(root, git, input, undoStack));
+    },
+
+    async undo(scope: GitWorkbenchScope): Promise<{ undone: boolean; label?: string }> {
+      scopeSchema.parse(scope);
+      const root = await rootFor(scope);
+      return await run(root, () => undoStack.undo(root, git));
+    },
+
+    async compareBranch(scope: GitWorkbenchScope, request: { baseRef: string }): Promise<GitBranchCompareResult> {
+      scopeSchema.parse(scope);
+      const input = branchCompareRequestSchema.parse(request);
+      const root = await rootFor(scope);
+      return compareWorkingTreeWithBranch(root, git, input.baseRef);
+    },
+
+    async externalDiffCodeStatus(): Promise<GitExternalDiffCodeStatus> {
+      return detectExternalDiffCode();
+    },
+
+    async openExternalDiffCode(
+      scope: GitWorkbenchScope,
+      openDownloadIfMissing = false
+    ): Promise<{ opened: boolean; downloadUrl?: string }> {
+      scopeSchema.parse(scope);
+      const root = await rootFor(scope);
+      return launchExternalDiffCode(root, {
+        openExternalUrl: options.openExternalUrl,
+        openDownloadIfMissing,
       });
     },
   };

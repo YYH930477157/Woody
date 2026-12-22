@@ -22,7 +22,7 @@ import { ProjectPanelHost } from '@renderer/components/layout/ProjectPanelHost';
 import { ProjectPanelMobileOverlay } from '@renderer/components/layout/ProjectPanelMobileOverlay';
 import { setCurrentProject, useCurrentProject } from '@renderer/pages/conversation/explorer/currentProjectStore';
 import { setCurrentConversation } from '@renderer/pages/conversation/explorer/currentConversationStore';
-import { useSourceGitNav } from '@renderer/pages/sourceGit';
+import { useGitDiffNav } from '@renderer/pages/gitDiff';
 import { useContainerWidth } from '@renderer/pages/conversation/hooks/useContainerWidth';
 import { useProjectExplorerColumnWidth } from '@renderer/hooks/ui/useProjectExplorerColumnWidth';
 import { useResizableSplit } from '@renderer/hooks/ui/useResizableSplit';
@@ -215,12 +215,12 @@ const Layout: React.FC<{
     isMobile,
     active: Boolean(currentProject),
   });
-  const sourceGitNav = useSourceGitNav();
-  const hideExplorerForSourceGit =
-    sourceGitNav.host.hideRightExplorer &&
+  const gitDiffNav = useGitDiffNav();
+  const hideExplorerForGitDiff =
+    gitDiffNav.host.hideRightExplorer &&
     Boolean(currentProject) &&
-    sourceGitNav.host.workbenchProjectId === currentProject;
-  const effectiveExplorerCollapsed = explorerCollapsed || hideExplorerForSourceGit;
+    gitDiffNav.host.workbenchProjectId === currentProject;
+  const effectiveExplorerCollapsed = explorerCollapsed || hideExplorerForGitDiff;
   const toggleExplorer = useCallback(() => {
     dispatchWorkspaceToggleEvent();
   }, []);

@@ -231,11 +231,11 @@ export const SearchPanel: React.FC<SearchPanelProps> = ({
                 case 'addToChat':
                   return <Menu.Item key='addToChat'>{t('conversation.explorer.contextMenu.addToChat')}</Menu.Item>;
                 case 'gitFileLog':
-                  return <Menu.Item key='gitFileLog'>{t('sourceGit.explorerMenu.fileLog')}</Menu.Item>;
+                  return <Menu.Item key='gitFileLog'>{t('gitDiff.explorerMenu.fileLog')}</Menu.Item>;
                 case 'gitFileBlame':
-                  return <Menu.Item key='gitFileBlame'>{t('sourceGit.explorerMenu.fileBlame')}</Menu.Item>;
+                  return <Menu.Item key='gitFileBlame'>{t('gitDiff.explorerMenu.fileBlame')}</Menu.Item>;
                 case 'gitFileDiff':
-                  return <Menu.Item key='gitFileDiff'>{t('sourceGit.explorerMenu.fileDiff')}</Menu.Item>;
+                  return <Menu.Item key='gitFileDiff'>{t('gitDiff.explorerMenu.fileDiff')}</Menu.Item>;
                 case 'revealInFolder':
                   return (
                     <Menu.Item key='revealInFolder'>{t('conversation.workspace.contextMenu.openLocation')}</Menu.Item>

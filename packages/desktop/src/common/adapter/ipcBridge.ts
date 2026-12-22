@@ -67,13 +67,20 @@ import type {
   GitRuntimeStatus,
 } from '@/common/types/sourceControl/workbenchTypes';
 import type {
+  GitBranchCompareResult,
+  GitExternalDiffCodeStatus,
+  GitFileDocument,
+  GitFileDocumentRequest,
   GitHunkApplyRequest,
+  GitSelectiveCommitRequest,
   GitWorkingCommitRequest,
   GitWorkingCommitResult,
   GitWorkingDiffRequest,
   GitWorkingDiscardRequest,
   GitWorkingPathsRequest,
   GitWorkingTreeStatus,
+  GitWriteWorkingFileRequest,
+  GitWriteWorkingFileResult,
 } from '@/common/types/sourceControl/workingTreeTypes';
 export { terminal } from './terminal';
 export { cmake } from './cmake';
@@ -2059,6 +2066,29 @@ export const gitWorkbench = {
     GitWorkingCommitResult,
     { scope: GitWorkbenchScope; request: GitWorkingCommitRequest }
   >('git-workbench.working-tree-commit'),
+  workingTreeDocument: replyProvider<GitFileDocument, { scope: GitWorkbenchScope; request: GitFileDocumentRequest }>(
+    'git-workbench.working-tree-document'
+  ),
+  workingTreeWriteFile: replyProvider<
+    GitWriteWorkingFileResult,
+    { scope: GitWorkbenchScope; request: GitWriteWorkingFileRequest }
+  >('git-workbench.working-tree-write-file'),
+  workingTreeSelectiveCommit: replyProvider<
+    GitWorkingCommitResult,
+    { scope: GitWorkbenchScope; request: GitSelectiveCommitRequest }
+  >('git-workbench.working-tree-selective-commit'),
+  workingTreeUndo: replyProvider<{ undone: boolean; label?: string }, { scope: GitWorkbenchScope }>(
+    'git-workbench.working-tree-undo'
+  ),
+  workingTreeCompareBranch: replyProvider<
+    GitBranchCompareResult,
+    { scope: GitWorkbenchScope; request: { baseRef: string } }
+  >('git-workbench.working-tree-compare-branch'),
+  externalDiffCodeStatus: replyProvider<GitExternalDiffCodeStatus, void>('git-workbench.external-diffcode-status'),
+  externalDiffCodeOpen: replyProvider<
+    { opened: boolean; downloadUrl?: string },
+    { scope: GitWorkbenchScope; openDownloadIfMissing?: boolean }
+  >('git-workbench.external-diffcode-open'),
   /** The repository around a folder chosen for a new team; null outside a repository. */
   teamWorktreeInspect: replyProvider<TeamWorktreeSource | null, { path: string }>(
     'git-workbench.team-worktree-inspect'
