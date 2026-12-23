@@ -79,7 +79,7 @@ const docLibrarySchema = z
 const manualRunSchema = z
   .object({
     action: z.literal('manual_run'),
-    op: z.enum(['survey', 'start', 'next', 'submit', 'decide', 'status']),
+    op: z.enum(['survey', 'start', 'next', 'submit', 'decide', 'update', 'status']),
     /** The agent's workspace, sent by the todo MCP. */
     workspace: z.string().trim().min(1).max(1024).optional(),
     list: z.string().trim().min(1).max(1024).optional(),
@@ -102,7 +102,7 @@ const INVALID: Record<Action, string> = {
   doc_library:
     'Give op: search (with query, optional k up to 20), read (with doc, and chunk with around, or section), add (with path) or list.',
   manual_run:
-    'Give op: survey (with list), start (with list and data), next, submit (with unit and data), decide (with file, or skip: true) or status.',
+    'Give op: survey (with list), start (with list and data), next, submit (with unit and data), decide (with file, or skip: true), update (with list, optional data) or status.',
 };
 
 const SCHEMAS = {

@@ -155,7 +155,23 @@ export async function writeTemplate(file: string): Promise<void> {
 }
 
 /** Main sheet with merged modules and a struck row, a display list per type, and an event list. */
-export const LIST = makeXlsx([
+type Cells = (string | number | null | { text: string; style: 'struck' })[];
+export const listFile = (
+  main: Cells[],
+  display: Cells[],
+  events: Cells[],
+  more: { name: string; rows: Cells[] }[] = []
+) =>
+  makeXlsx([
+    {
+      name: '需求',
+      rows: [['标题', '需求编号', '是否支持', '需求功能模块', '描述', '需求模版', '需求', '说明'], ...main],
+    },
+    { name: '显示列表', rows: [['代码', '格式', 'Description', '单相', '三相'], ...display] },
+    { name: '事件列表', rows: [['日志', '事件代码', 'Name'], ...events] },
+    ...more,
+  ]);
+export const LIST_ROWS: Parameters<typeof makeXlsx>[0] = [
   {
     name: '需求',
     rows: [
@@ -187,9 +203,10 @@ export const LIST = makeXlsx([
       ['Fraud', 40, 'Cover opened'],
     ],
   },
-]);
+];
+export const LIST = makeXlsx(LIST_ROWS);
 
-const SOURCES: Record<string, string> = {
+export const SOURCES: Record<string, string> = {
   'src/display.c': [
     '#define SCROLL_SECONDS 8',
     '#define BACKLIGHT_SECONDS 10',
@@ -225,7 +242,11 @@ export const translate = (key: string, values: Record<string, string | number> =
   return found.replace(/\{\{(\w+)\}\}/g, (_, name: string) => String(values[name]));
 };
 
-export async function makeProject(root: string, chapters: ChapterLabel[] = []) {
+export async function makeProject(
+  root: string,
+  chapters: ChapterLabel[] = [],
+  deps: Partial<Parameters<typeof createManualService>[0]> = {}
+) {
   await fs.mkdir(path.join(root, 'src'), { recursive: true });
   const template = path.join(root, 'template.docx');
   await Promise.all([
@@ -239,6 +260,7 @@ export async function makeProject(root: string, chapters: ChapterLabel[] = []) {
     build: async () => 'product=a1',
     compiled: () => async (places) => places.map(status),
     t: translate,
+    ...deps,
   });
   return {
     template,

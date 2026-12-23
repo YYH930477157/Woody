@@ -744,13 +744,17 @@
           "chapter": "章节",
           "source": "来源",
           "condition": "编译条件",
-          "compiled": "是否生效"
+          "compiled": "是否生效",
+          "new": "是否新出现",
+          "reason": "为什么重查",
+          "before": "上次结论"
         },
         "sheet": {
           "differences": "差异",
           "chapters": "目录",
           "conditions": "编译条件",
-          "trace": "追溯"
+          "trace": "追溯",
+          "update": "本次更新"
         },
         "chapter": {
           "keep": "保留模板内容",
@@ -781,7 +785,21 @@
           "not_found": "封面和页眉页脚里没有找到这些文字，没有替换：{{list}}",
           "picture": "封面图片还是模板的",
           "not_reviewed": "这些章节没有复核成功，请自己看一遍：{{list}}",
-          "nameless": "需求列表里这些行没有写功能模块，没有进手册：{{list}}"
+          "nameless": "需求列表里这些行没有写功能模块，没有进手册：{{list}}",
+          "updated": "这次更新重写了这些章节，其余沿用上一版：{{list}}",
+          "nothing_updated": "这次更新没有需要重写的章节，内容沿用上一版"
+        },
+        "isNew": "新",
+        "leftOut": "链接器去掉了函数 {{name}}",
+        "changedCode": "改动过的代码",
+        "reason": {
+          "new": "列表新增",
+          "list": "列表改了",
+          "code": "代码改了",
+          "open": "上次没核对完",
+          "either": "列表或代码改了",
+          "found": "这次新发现",
+          "removed": "已经没有了"
         }
       },
       "manualDrive": {
@@ -790,14 +808,16 @@
           "plan": "用户手册：定计划",
           "check": "用户手册：核对 {{title}}",
           "write": "用户手册：编写 {{title}}",
-          "review": "用户手册：复核 {{title}}"
+          "review": "用户手册：复核 {{title}}",
+          "place": "用户手册：安排新增内容"
         },
         "message": {
           "plan": "请为用户手册定计划：先用 manual_run 的 op: survey 看需求列表、模板章节和构建配置，再用 op: start 开始。需求列表、型号和输出文件我已经选好，不用填，也不用问我。把列表里的每个模块分到要写的章节；手册里确实没有位置的，写进 not_covered 并说明原因。start 成功后结束这一轮。",
           "check": "请核对用户手册的 {{unit}}（模块“{{title}}”）：用 manual_run 的 op: next 取内容，在代码里逐条查证，再用 op: submit 交回，直到工具说这一块已完成。查不到或判断不了的，如实选对应的结论，不要问我。不要修改代码。完成后结束这一轮。",
           "write": "请编写用户手册的 {{unit}}（章节“{{title}}”）：用 manual_run 的 op: next 取依据和写法，写好后用 op: submit 交回，直到工具说已保存。不要问我，也不要修改代码。完成后结束这一轮。",
           "review": "请复核用户手册的一章（“{{title}}”）：用 manual_run 的 op: next、unit: {{unit}} 取正文和依据，对照着读，再用 op: submit、unit: {{unit}} 交回发现的问题；没有问题就交空列表。只读，不写文件，不改代码。完成后结束这一轮。",
-          "again": "上一轮结束时这一块还没有完成，请接着做完。"
+          "again": "上一轮结束时这一块还没有完成，请接着做完。",
+          "place": "需求列表里有新增的模块或明细表，还没有对应的章节。请用 manual_run 的 op: next 看有哪些，再用 op: submit、unit: {{unit}} 交回安排；手册里确实没有位置的，写进 not_covered 并说明原因。不要问我。完成后结束这一轮。"
         },
         "state": {
           "running": "进行中",
@@ -814,7 +834,8 @@
           "check": "正在核对：{{title}}（{{position}}/{{total}}）",
           "write": "正在编写：{{title}}（{{position}}/{{total}}）",
           "review": "正在复核：{{title}}（{{position}}/{{total}}）",
-          "build": "正在生成 Word 并检查"
+          "build": "正在生成 Word 并检查",
+          "place": "正在给新增的内容安排章节"
         },
         "stuck": "这一块试了几次都没有完成，打开对话看看原因，然后点“继续”。",
         "retrying": "上一次没有成功，稍后重试：{{message}}",
@@ -860,7 +881,11 @@
           "replace": "这个项目已经生成过一份手册。重新开始会从头核对，已生成的文件不会被覆盖。",
           "begin": "开始",
           "without": "没有标准需求列表，直接交给文档专家",
-          "started": "已开始，进度显示在下面"
+          "started": "已开始，进度显示在下面",
+          "buildChoose": "选择 Keil 或 IAR 的目标",
+          "buildHintTarget": "按选中的配置判断哪些代码被编译。",
+          "buildConfigured": "CMake：{{label}}",
+          "buildNotChosen": "这个项目有多个 Keil 或 IAR 目标，请选一个。不选也可以继续，但结论不会检查代码是否被编译。"
         },
         "decisions": {
           "title": "确认差异",
@@ -880,7 +905,10 @@
           "importWorkbook": "导入填好的表格",
           "submit": "确认并继续",
           "submitDraft": "{{count}} 条没确认，先出草稿",
-          "saved": "已保存，继续编写"
+          "saved": "已保存，继续编写",
+          "isNew": "新",
+          "openUpdate": "这次要确认 {{count}}",
+          "emptied": "这些章节的条目在新列表里都没有了，默认删除：{{list}}。要保留，请到“章节”里改。"
         },
         "errors": {
           "noExpert": "团队里没有文档专家，或者它还没有打开过对话",
@@ -889,9 +917,36 @@
           "noProject": "这个团队没有项目文件夹",
           "notChecked": "还没有全部核对完",
           "workbook": "这份表格还不能用：{{problems}}",
-          "failed": "操作失败，请重试"
+          "failed": "操作失败，请重试",
+          "templateChanged": "用户手册模板里，已写的章节不见了，没法在上一版基础上更新。请用“重新生成”。",
+          "typeGone": "新列表里没有这些型号的勾选列了：{{types}}。请检查列表，或用“重新生成”。",
+          "noList": "读不出这份列表"
         },
-        "approval": "文档专家在等你批准一个操作：点“打开对话”去处理。"
+        "approval": "文档专家在等你批准一个操作：点“打开对话”去处理。",
+        "openUpdate": "更新",
+        "updateInfo": "本次更新：列表新增 {{added}} 条、改动 {{changed}} 条、删除 {{removed}} 条；{{code}}；重新核对 {{recheck}} 条",
+        "updateCode": "代码改动 {{count}} 个文件",
+        "updateCodeUnknown": "没有上次的代码记录",
+        "update": {
+          "title": "更新用户手册",
+          "hint": "只重新核对变了的条目，只重写受影响的章节。没变的核对结果、你确认过的处理和已写好的章节都会保留。",
+          "comparing": "正在和上一版对比…",
+          "failed": "对比没有成功：{{message}}",
+          "listChanges": "需求列表：新增 {{added}} 条，改动 {{changed}} 条，删除 {{removed}} 条",
+          "codeChanges": "代码：{{count}} 个源文件有改动",
+          "codeUnknown": "代码：没有上一版的代码记录，这次会全部重新核对",
+          "buildChanged": "构建配置从“{{before}}”变成了“{{now}}”，会全部重新核对",
+          "buildGone": "上一版按“{{before}}”核对，现在没有可用的构建配置。请先在 CMake 面板里配置，或选择 Keil、IAR 的目标。",
+          "recheck": "需要重新核对 {{count}} 条",
+          "chapters": "涉及章节：{{list}}",
+          "unplaced": "列表新增的内容，会先安排章节：{{list}}",
+          "nothing": "列表和代码都没有变化。只改封面文字或文件名也可以更新。",
+          "cover": "封面和页眉页脚的文字",
+          "coverHint": "左边是模板里的原文，右边是这一版要写的，例如版本号和日期。",
+          "begin": "开始更新",
+          "started": "已开始更新，进度显示在下面",
+          "places": "另外会通读 {{count}} 处改动的代码，看有没有列表没写的功能"
+        }
       }
     },
     "night": {

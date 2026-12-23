@@ -6,8 +6,9 @@
 
 /** What a manual run keeps on disk, and the pieces it is made of. */
 
-import type { ManualBuilt } from '@/common/types/todo/manualRun';
+import type { ManualBuilt, ManualChanges } from '@/common/types/todo/manualRun';
 import type { LineStatus } from '@process/services/cmake/workspace/compiled';
+import type { ChangedPlace } from './update/codeChanges';
 
 /** One row of the main requirement sheet; `ref` is its place (`R12` is row 12). */
 export type RequirementItem = {
@@ -65,6 +66,8 @@ export type ManualPlan = {
   no_entries?: { chapter: string; why: string }[];
   /** Chapters a person fills in, as the document standards said at the start. */
   by_hand?: string[];
+  /** The build it is for, when the user chose one: the label of a Keil or IAR target. */
+  build?: string;
   /** A second reader with a fresh context looks at every chapter once. */
   review?: boolean;
 };
@@ -76,7 +79,15 @@ export type Replacement = { from: string; to: string; everywhere?: boolean };
 export const VERDICTS = ['match', 'absent', 'differs', 'not_built', 'missing', 'cannot_tell'] as const;
 export type Verdict = (typeof VERDICTS)[number];
 
-export type Evidence = { file: string; line: number; seen: string; compiled?: LineStatus['state']; condition?: string };
+export type Evidence = {
+  file: string;
+  line: number;
+  seen: string;
+  compiled?: LineStatus['state'];
+  condition?: string;
+  /** The function around the line, when the linker left it out of the program. */
+  leftOut?: string;
+};
 
 export type CheckResult = {
   verdict: Verdict;
@@ -122,10 +133,44 @@ export type ChapterText = {
   tables: Record<string, ManualTable>;
   covers: string[];
   left_out: { ref: string; why: string }[];
-  /** Entries the user decided otherwise after this was written. */
-  changed?: string[];
+  /** What its entries said when it was written, as marks. */
+  facts?: Record<string, string>;
+  /** Entries it covered that are no longer in the list. */
+  gone?: string[];
+  /** Written again in the latest update. */
+  updated?: boolean;
   /** What the second reader found; `done` once nothing is left to correct, `skipped` when no review came. */
   review?: 'done' | 'skipped' | string[];
+};
+
+/** Why an entry is looked at again: `open` had no answer yet. */
+export type RecheckReason = 'new' | 'list' | 'code' | 'open';
+
+/** An update of a manual to a new list or new code: what is looked at again, and what was known. */
+export type ManualUpdate = {
+  at: number;
+  /** What changed, for the user. */
+  changes: ManualChanges;
+  /** Entries to check, those the list calls not supported included. */
+  recheck: Record<string, RecheckReason>;
+  /** The answers and decisions these entries had. */
+  before: Record<string, { result?: CheckResult; decision?: Decision; requirement: string }>;
+  /** Features beyond the list whose code changed; they count again once they are reported again. */
+  extras: ExtraFeature[];
+  /** The highest number an extra feature ever had. */
+  lastExtra: number;
+  /** New and changed code, to look through for features the list does not have. */
+  places: ChangedPlace[];
+  /** The differences the user has seen, as marks: only others make the manual wait. */
+  seen: Record<string, string>;
+  /** Entries that are no longer in the list. */
+  removed: { ref: string; title: string; module: string }[];
+  /** Chapters whose entries are all gone. */
+  emptied: string[];
+  /** Everything in the new list has a chapter, or a reason why it has none. */
+  placed: boolean;
+  /** The user has decided since. */
+  asked: boolean;
 };
 
 export type ManualRun = {
@@ -141,6 +186,11 @@ export type ManualRun = {
   confirm: string | null;
   /** Null until the user decided or chose to see a draft first. */
   decisions: Record<string, Decision> | null;
+  /** The chapters of the template at the start, by level and title: their ids are only their order. */
+  outline?: string[];
+  /** The marks of the code the answers were given for: a file in the same folder. */
+  code?: string;
+  update?: ManualUpdate;
   /** Template chapters the user removes from this manual, or keeps as they are. */
   chapters: Record<string, 'keep' | 'delete'>;
   /** Chapters that go because one around them is removed. */

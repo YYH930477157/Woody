@@ -17,12 +17,14 @@ import type { LineStatus } from '@process/services/cmake/workspace/compiled';
 import { expandRefs, rowApplies } from './list';
 import {
   VERDICTS,
+  type CheckResult,
   type DetailTable,
   type Evidence,
   type ExtraFeature,
   type ManualModule,
   type ManualRun,
 } from './types';
+import type { ChangedPlace } from './update/codeChanges';
 
 export type CheckUnit = {
   id: string;
@@ -31,11 +33,16 @@ export type CheckUnit = {
   refs: string[];
   /** Entries the list says are not supported: only those the build has after all are reported. */
   unsupported: string[];
+  /** Update: features reported beyond the list before, to be reported again when they are still there. */
+  extras: ExtraFeature[];
+  /** Update: new and changed code to look through; such a unit belongs to no module. */
+  places: ChangedPlace[];
 };
 
 const UNIT_ITEMS = 20;
 const UNIT_ROWS = 40;
 const UNIT_UNSUPPORTED = 60;
+const UNIT_PLACES = 60;
 const UNIT_CHARS = 9000;
 /** Lines above and below the given one where the quoted text is still accepted. */
 const NEAR_LINES = 3;
@@ -72,22 +79,32 @@ function chunks<T>(entries: readonly T[], most: number, size: (entry: T) => numb
   return out;
 }
 
+const NOTHING = {
+  refs: [] as string[],
+  unsupported: [] as string[],
+  extras: [] as ExtraFeature[],
+  places: [] as ChangedPlace[],
+};
+
+/** The work of checking; during an update only what it looks at again. */
 export function checkUnits(run: ManualRun): CheckUnit[] {
-  return run.plan.modules.flatMap((module, index) => {
-    const items = itemsOf(run, module);
+  const { update } = run;
+  const isDue = ({ ref }: { ref: string }): boolean => !update || update.recheck[ref] !== undefined;
+  const units = run.plan.modules.flatMap((module, index) => {
+    const items = itemsOf(run, module).filter(isDue);
     const pieces: Omit<CheckUnit, 'id'>[] = [
       ...chunks(
         items.filter((item) => item.supported !== false && !item.struck),
         UNIT_ITEMS,
         (item) => item.title.length + item.requirement.length + item.notes.length
-      ).map((part) => ({ module, refs: part.map((item) => item.ref), unsupported: [] as string[] })),
+      ).map((part) => ({ ...NOTHING, module, refs: part.map((item) => item.ref) })),
       ...module.tables.flatMap((id) => {
         const table = tableOf(run, id);
         return table
-          ? chunks(rowsFor(run, table), UNIT_ROWS, (row) => row.cells.join('').length).map((part) => ({
+          ? chunks(rowsFor(run, table).filter(isDue), UNIT_ROWS, (row) => row.cells.join('').length).map((part) => ({
+              ...NOTHING,
               module,
               refs: part.map((row) => row.ref),
-              unsupported: [] as string[],
             }))
           : [];
       }),
@@ -95,10 +112,18 @@ export function checkUnits(run: ManualRun): CheckUnit[] {
         items.filter((item) => item.supported === false),
         UNIT_UNSUPPORTED,
         (item) => item.title.length + item.requirement.length
-      ).map((part) => ({ module, refs: [] as string[], unsupported: part.map((item) => item.ref) })),
+      ).map((part) => ({ ...NOTHING, module, unsupported: part.map((item) => item.ref) })),
+      ...chunks(
+        (update?.extras ?? []).filter((extra) => extra.module === module.name),
+        UNIT_ITEMS,
+        (extra) => extra.title.length + extra.text.length
+      ).map((part) => ({ ...NOTHING, module, extras: part })),
     ];
     return pieces.map((piece, at) => ({ id: `check-${index + 1}-${at + 1}`, ...piece }));
   });
+  const module = { name: '', from: [], tables: run.list.tables.map(({ id }) => id), chapter: '' } as ManualModule;
+  const changed = chunks(update?.places ?? [], UNIT_PLACES, ({ file, name }) => file.length + name.length);
+  return [...units, ...changed.map((places, at) => ({ id: `check-0-${at + 1}`, ...NOTHING, module, places }))];
 }
 
 const evidenceSchema = z.object({
@@ -108,7 +133,8 @@ const evidenceSchema = z.object({
 });
 const resultSchema = z.object({
   refs: z.union([z.string().min(1), z.array(z.string().min(1)).min(1)]),
-  verdict: z.enum(VERDICTS),
+  /** `unchanged`, in an update: the answer from before still holds. */
+  verdict: z.enum([...VERDICTS, 'unchanged']),
   value: z.string().trim().max(4000).default(''),
   cells: z.record(z.string(), z.string().max(2000)).optional(),
   evidence: z.array(evidenceSchema).max(20).default([]),
@@ -116,8 +142,11 @@ const resultSchema = z.object({
   note: z.string().trim().max(2000).default(''),
 });
 const extraSchema = z.object({
-  title: z.string().trim().min(1).max(300),
-  text: z.string().trim().min(1).max(4000),
+  /** An earlier extra feature that is still there; what is left out stays as it was. */
+  id: z.string().trim().max(20).optional(),
+  module: z.string().trim().max(100).optional(),
+  title: z.string().trim().max(300).default(''),
+  text: z.string().trim().max(4000).default(''),
   ref: z.string().trim().max(40).optional(),
   row: z.object({ after: z.string().trim().min(1), cells: z.record(z.string(), z.string().max(2000)) }).optional(),
   evidence: z.array(evidenceSchema).min(1).max(20),
@@ -183,11 +212,15 @@ function createEvidenceReader(workspace: string) {
   };
 }
 
-const isOff = (entry: Evidence): boolean => entry.compiled === 'skipped' || entry.compiled === 'unused';
+const isOff = (entry: Evidence): boolean =>
+  entry.compiled === 'skipped' || entry.compiled === 'unused' || Boolean(entry.leftOut);
 const conditionOf = (entry: Evidence): string =>
-  `${entry.file}:${entry.line} is not compiled in this build${entry.condition ? ` (#if ${entry.condition})` : ''}`;
+  entry.leftOut
+    ? `${entry.file}:${entry.line} is compiled, but the linker left ${entry.leftOut} out of the program: nothing uses it`
+    : `${entry.file}:${entry.line} is not compiled in this build${entry.condition ? ` (#if ${entry.condition})` : ''}`;
 
-export type Accepted = { saved: number; extras: number; problems: string[]; open: string[] };
+/** `saved`: the entries and extra features that were kept. */
+export type Accepted = { saved: string[]; extras: string[]; problems: string[]; open: string[] };
 
 /** Keeps what holds, and says what does not. Answering an entry again replaces its answer. */
 export async function acceptCheck(
@@ -200,9 +233,18 @@ export async function acceptCheck(
   const problems: string[] = [];
   const parsed = checkSchema.safeParse(data);
   if (!parsed.success)
-    return { saved: 0, extras: 0, problems: ['Send {"results": [...], "extra": [...]}.'], open: unit.refs };
+    return { saved: [], extras: [], problems: ['Send {"results": [...], "extra": [...]}.'], open: unit.refs };
+  // Without it a feature known from before would be gone, though nobody said so.
+  if (unit.refs.length === 0 && !Array.isArray((data as { extra?: unknown }).extra)) {
+    const text = 'This unit takes "extra": a list, empty when there is nothing to report.';
+    return { saved: [], extras: [], problems: [text], open: [] };
+  }
   const read = createEvidenceReader(workspace);
-  const known = [...unit.refs, ...unit.unsupported];
+  // Changed code can bring any feature that the list says is not supported.
+  const unsupported = unit.places.length
+    ? run.list.items.filter((item) => item.supported === false).map(({ ref }) => ref)
+    : unit.unsupported;
+  const known = [...unit.refs, ...unsupported];
 
   const evidenceFor = async (entries: z.infer<typeof evidenceSchema>[]) => {
     const checked = await Promise.all(entries.map(read));
@@ -214,6 +256,7 @@ export async function acceptCheck(
       if (!status) return;
       entry.compiled = status.state;
       if (status.condition) entry.condition = status.condition;
+      if (status.leftOut) entry.leftOut = status.leftOut;
     });
     return { found, wrong: checked.flatMap((entry) => ('problem' in entry ? [entry.problem] : [])) };
   };
@@ -223,14 +266,14 @@ export async function acceptCheck(
       .map((issue) => `${issue.path.join('.') || 'entry'}: ${issue.message}`)
       .join('; ');
 
-  let saved = 0;
+  const saved: string[] = [];
   for (const [index, entry] of parsed.data.results.entries()) {
     const result = resultSchema.safeParse(entry);
     if (!result.success) {
       problems.push(`results[${index}]: ${issueText(result.error)}`);
       continue;
     }
-    const { refs: given, evidence, cells, ...answer } = result.data;
+    const { refs: given, evidence, ...data } = result.data;
     const { refs, unknown } = expandRefs([given].flat(), unit.refs);
     const label = [given].flat().join(', ');
     if (unknown.length) problems.push(`${unknown.join(', ')}: not in this unit`);
@@ -238,45 +281,61 @@ export async function acceptCheck(
     // oxlint-disable-next-line no-await-in-loop -- the sources read for one entry serve the next
     const { found, wrong } = await evidenceFor(evidence);
     const table = tableOf(run, refs[0].split(':')[0]);
-    const odd = Object.keys(cells ?? {}).filter((column) => !table?.columns.includes(column));
-    const present = answer.verdict === 'match' || answer.verdict === 'differs';
-    const off = found.find(isOff);
-    const reasons = [
-      ...wrong,
-      ...(odd.length ? [`cells: no column ${odd.join(', ')}`] : []),
-      ...((present || answer.verdict === 'not_built') && found.length === 0 && !wrong.length
-        ? ['give evidence: file, line and the text seen there']
-        : []),
-      // A declaration in a header is compiled even where the code behind it is left out.
-      ...(off && (answer.verdict === 'match' || (answer.verdict === 'differs' && found.every(isOff)))
-        ? [`${conditionOf(off)}: cite only code that is compiled, or answer not_built`]
-        : []),
-      ...(answer.verdict === 'differs' && !answer.value && !cells ? ['say in value what the code does'] : []),
-      ...(answer.verdict === 'differs' && table && !cells
-        ? [
-            'give cells with the column that differs and what the code has there, or {} and value when no column shows it',
-          ]
-        : []),
-      ...(answer.verdict === 'not_built' && !answer.note && found.length > 0 && !found.some(isOff)
-        ? ['the cited lines are not left out by the build: say in note what switches the feature off']
-        : []),
-      ...(answer.verdict === 'missing' && answer.searched.length < 2
-        ? ['list in searched at least two names or texts you searched for']
-        : []),
-      ...(answer.verdict === 'absent' && found.length === 0 && !wrong.length && answer.searched.length < 2
-        ? ['give evidence of what switches it off, or in searched at least two names or texts you searched for']
-        : []),
-      ...(answer.verdict === 'cannot_tell' && !answer.note ? ['say in note what is needed to decide'] : []),
-    ];
+    if (data.verdict === 'unchanged') {
+      const without = refs.filter((ref) => !run.update?.before[ref]?.result);
+      if (without.length) {
+        problems.push(`${without.join(', ')}: has no earlier answer; give another verdict`);
+        continue;
+      }
+    }
+    const answers = refs.map((ref): Omit<CheckResult, 'evidence'> => {
+      const { verdict, searched, ...rest } = data;
+      if (verdict !== 'unchanged') return { ...rest, verdict, searched } as Omit<CheckResult, 'evidence'>;
+      const { evidence: _evidence, ...before } = run.update!.before[ref].result!;
+      return { ...before, searched: searched.length ? searched : before.searched };
+    });
+    const reasonsFor = ({ cells, ...answer }: Omit<CheckResult, 'evidence'>): string[] => {
+      const odd = Object.keys(cells ?? {}).filter((column) => !table?.columns.includes(column));
+      const present = answer.verdict === 'match' || answer.verdict === 'differs';
+      const off = found.find(isOff);
+      return [
+        ...wrong,
+        ...(odd.length ? [`cells: no column ${odd.join(', ')}`] : []),
+        ...((present || answer.verdict === 'not_built') && found.length === 0 && !wrong.length
+          ? ['give evidence: file, line and the text seen there']
+          : []),
+        // A declaration in a header is compiled even where the code behind it is left out.
+        ...(off && (answer.verdict === 'match' || (answer.verdict === 'differs' && found.every(isOff)))
+          ? [`${conditionOf(off)}: cite only code that is compiled, or answer not_built`]
+          : []),
+        ...(answer.verdict === 'differs' && !answer.value && !cells ? ['say in value what the code does'] : []),
+        ...(answer.verdict === 'differs' && table && !cells
+          ? [
+              'give cells with the column that differs and what the code has there, or {} and value when no column shows it',
+            ]
+          : []),
+        ...(answer.verdict === 'not_built' && !answer.note && found.length > 0 && !found.some(isOff)
+          ? ['the cited lines are not left out by the build: say in note what switches the feature off']
+          : []),
+        ...(answer.verdict === 'missing' && answer.searched.length < 2
+          ? ['list in searched at least two names or texts you searched for']
+          : []),
+        ...(answer.verdict === 'absent' && found.length === 0 && !wrong.length && answer.searched.length < 2
+          ? ['give evidence of what switches it off, or in searched at least two names or texts you searched for']
+          : []),
+        ...(answer.verdict === 'cannot_tell' && !answer.note ? ['say in note what is needed to decide'] : []),
+      ];
+    };
+    const reasons = [...new Set(answers.flatMap(reasonsFor))];
     if (reasons.length) {
       problems.push(`${label}: ${reasons.join('; ')}`);
       continue;
     }
-    const { verdict, value, searched, note } = answer;
-    for (const ref of refs) {
-      run.results[ref] = { verdict, value, searched, note, ...(cells ? { cells } : {}), evidence: found };
-    }
-    saved += refs.length;
+    refs.forEach((ref, at) => {
+      const { cells, ...answer } = answers[at];
+      run.results[ref] = { ...answer, ...(cells ? { cells } : {}), evidence: found };
+    });
+    saved.push(...refs);
   }
 
   const extras: ExtraFeature[] = [];
@@ -286,17 +345,27 @@ export async function acceptCheck(
       problems.push(`extra[${index}]: ${issueText(extra.error)}`);
       continue;
     }
-    const ref = extra.data.ref?.toUpperCase();
-    const row = extra.data.row && { ...extra.data.row, after: extra.data.row.after.toUpperCase() };
+    const id = extra.data.id?.toUpperCase();
+    const earlier = id === undefined ? undefined : unit.extras.find((entry) => entry.id === id);
+    const title = extra.data.title || (earlier?.title ?? '');
+    const text = extra.data.text || (earlier?.text ?? '');
+    const ref = extra.data.ref?.toUpperCase() ?? earlier?.ref;
+    const row = extra.data.row ? { ...extra.data.row, after: extra.data.row.after.toUpperCase() } : earlier?.row;
+    const module = unit.places.length
+      ? run.plan.modules.find(({ name }) => same(name, extra.data.module ?? ''))
+      : unit.module;
     const rowTable =
-      row && unit.module.tables.includes(row.after.split(':')[0]) ? tableOf(run, row.after.split(':')[0]) : undefined;
+      row && module?.tables.includes(row.after.split(':')[0]) ? tableOf(run, row.after.split(':')[0]) : undefined;
     const oddCells = Object.keys(row?.cells ?? {}).filter((column) => rowTable && !rowTable.columns.includes(column));
     // oxlint-disable-next-line no-await-in-loop -- as above
     const { found, wrong } = await evidenceFor(extra.data.evidence);
     const off = found.find(isOff);
     const reasons = [
       ...wrong,
-      ...(ref && !known.includes(ref) ? [`${ref} is not in this unit`] : []),
+      ...(id !== undefined && !earlier ? [`${id} is not in this unit`] : []),
+      ...(title && text ? [] : ['give title and text']),
+      ...(module ? [] : [`give module: one of ${run.plan.modules.map(({ name }) => name).join(', ')}`]),
+      ...(ref && !earlier && !known.includes(ref) ? [`${ref} is not in this unit`] : []),
       ...(row && !rowTable?.rows.some((entry) => entry.ref === row.after)
         ? [`row.after: ${row.after} is no row of this module's detail tables`]
         : []),
@@ -304,25 +373,33 @@ export async function acceptCheck(
       ...(off ? [`${conditionOf(off)}: when the product has it, cite only code that is compiled`] : []),
     ];
     if (reasons.length) {
-      problems.push(`extra "${extra.data.title}": ${reasons.join('; ')}`);
+      problems.push(`extra "${title || (id ?? index)}": ${reasons.join('; ')}`);
       continue;
     }
     extras.push({
-      id: '',
-      module: unit.module.name,
-      title: extra.data.title,
-      text: extra.data.text,
+      id: earlier?.id ?? '',
+      module: module!.name,
+      title,
+      text,
       ...(ref ? { ref } : {}),
       ...(row ? { row: { after: row.after, cells: row.cells } as ExtraFeature['row'] } : {}),
       evidence: found,
     });
   }
   for (const extra of extras) {
-    const before = run.extras.find((entry) => entry.module === extra.module && same(entry.title, extra.title));
+    const before = run.extras.find((entry) =>
+      extra.id ? entry.id === extra.id : entry.module === extra.module && same(entry.title, extra.title)
+    );
     if (before) Object.assign(before, extra, { id: before.id });
-    else run.extras.push({ ...extra, id: `E${run.extras.length + 1}` });
+    else {
+      // An id is never given twice: chapters and decisions of an earlier version may still name it.
+      const taken = [...run.extras, ...(run.update?.extras ?? [])].map((entry) => Number(entry.id.slice(1)));
+      extra.id ||= `E${Math.max(run.update?.lastExtra ?? 0, ...taken, 0) + 1}`;
+      run.extras.push(extra);
+    }
+    extra.id ||= before?.id ?? '';
   }
   const open = unit.refs.filter((ref) => !run.results[ref]);
   if (open.length === 0 && problems.length === 0 && !run.units_done.includes(unit.id)) run.units_done.push(unit.id);
-  return { saved, extras: extras.length, problems, open };
+  return { saved, extras: extras.map(({ id }) => id), problems, open };
 }

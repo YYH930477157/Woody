@@ -118,10 +118,11 @@ export function initTodoBridge(): void {
     return workspace;
   };
 
-  const compiledCode = async (workspace: string) => (await getCmakeRuntime()).service.compiledCode(workspace);
+  const compiledCode = async (workspace: string, chosen?: string) =>
+    (await getCmakeRuntime()).service.compiledCode(workspace, chosen);
   // Without a configured build the manual can still be written; its compile status is unknown then.
-  const buildLabel = (workspace: string): Promise<string | null> =>
-    compiledCode(workspace).then(
+  const buildLabel = (workspace: string, chosen?: string): Promise<string | null> =>
+    compiledCode(workspace, chosen).then(
       ({ label }) => label || 'default',
       (): null => null
     );
@@ -131,8 +132,13 @@ export function initTodoBridge(): void {
     template: () => manualStandard().template?.path ?? null,
     chapters: () => manualStandard().chapters ?? [],
     build: buildLabel,
-    compiled: (workspace) => async (places) => {
-      const code = await compiledCode(workspace).catch((): null => null);
+    builds: async (workspace) => (await getCmakeRuntime()).service.compiledBuilds(workspace).catch((): string[] => []),
+    inputs: (workspace, chosen) =>
+      compiledCode(workspace, chosen)
+        .then((code) => code.inputs())
+        .catch((): null => null),
+    compiled: (workspace, chosen) => async (places) => {
+      const code = await compiledCode(workspace, chosen).catch((): null => null);
       if (!code) return null;
       const absolute = places.map(({ file, line }) => ({ file: path.resolve(workspace, file), line }));
       return code.lines(absolute, COMPILED_LINES_MS);
@@ -212,11 +218,18 @@ export function initTodoBridge(): void {
       drive: manualDrive.state(workspace),
     };
   });
-  ipcBridge.manualRun.build.provider(async ({ team_id }) => buildLabel(await manualWorkspace(team_id)));
+  ipcBridge.manualRun.builds.provider(async ({ team_id }) => manual.builds(await manualWorkspace(team_id)));
   ipcBridge.manualRun.listInfo.provider(({ list, sheet }) => manual.listInfo(list, sheet));
   ipcBridge.manualRun.start.provider(async ({ team_id, ...order }) =>
     manualDrive.start(team_id, await manualWorkspace(team_id), order)
   );
+  ipcBridge.manualRun.changes.provider(async ({ team_id, ...input }) =>
+    manual.changes(await manualWorkspace(team_id), { ...input, output: '', cover: [] })
+  );
+  ipcBridge.manualRun.update.provider(async ({ team_id, ...input }) => {
+    const workspace = await manualWorkspace(team_id);
+    await manualDrive.decide(team_id, workspace, () => manual.update(workspace, input));
+  });
   ipcBridge.manualRun.resume.provider(async ({ team_id }) =>
     manualDrive.start(team_id, await manualWorkspace(team_id))
   );

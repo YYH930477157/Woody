@@ -19,7 +19,9 @@ const mocks = vi.hoisted(() => ({
   importDecisions: vi.fn(),
   questions: vi.fn(),
   listInfo: vi.fn(),
-  build: vi.fn(),
+  builds: vi.fn(),
+  changes: vi.fn(),
+  update: vi.fn(),
   documents: vi.fn(),
   open: vi.fn(),
   error: vi.fn(),
@@ -48,7 +50,9 @@ vi.mock('@/common', () => ({
       importDecisions: { invoke: mocks.importDecisions },
       questions: { invoke: mocks.questions },
       listInfo: { invoke: mocks.listInfo },
-      build: { invoke: mocks.build },
+      builds: { invoke: mocks.builds },
+      changes: { invoke: mocks.changes },
+      update: { invoke: mocks.update },
     },
     workbench: { documents: { invoke: mocks.documents } },
     dialog: { showOpen: { invoke: mocks.open } },
@@ -59,11 +63,13 @@ vi.mock('@/common', () => ({
 import ManualRun, { shownState } from '@/renderer/pages/team/Workbench/DocsTab/ManualRun';
 import DecisionDrawer from '@/renderer/pages/team/Workbench/DocsTab/ManualRun/DecisionDrawer';
 import StartModal from '@/renderer/pages/team/Workbench/DocsTab/ManualRun/StartModal';
+import UpdateModal from '@/renderer/pages/team/Workbench/DocsTab/ManualRun/UpdateModal';
 
 const view = (over: Partial<ManualView> = {}): ManualView => ({
   output: 'D:\\out\\a.docx',
   list: 'D:\\req\\list.xlsx',
   types: ['1P'],
+  placed: true,
   checked: { done: 3, total: 3 },
   written: { done: 0, total: 2 },
   verdicts: { match: 10, differs: 2 },
@@ -73,6 +79,10 @@ const view = (over: Partial<ManualView> = {}): ManualView => ({
   not_covered: [],
   nameless: [],
   confirm: 'D:\\out\\a_confirm.xlsx',
+  build: null,
+  sheet: null,
+  update: null,
+  cover: [{ from: 'Version 0.9', to: 'Version 1.0' }],
   built: null,
   ...over,
 });
@@ -87,7 +97,7 @@ const wrap = (node: React.ReactNode) =>
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.documents.mockResolvedValue({ dir: 'D:\\req', files: [], truncated: false });
-  mocks.build.mockResolvedValue('product=a1');
+  mocks.builds.mockResolvedValue({ current: 'product=a1', choices: [] });
 });
 afterEach(cleanup);
 
@@ -104,6 +114,7 @@ describe('what the manual card says', () => {
   it.each([
     ['running while Woody works on it, whatever the state on disk', { drive: drive('running') }, 'running'],
     ['waiting for the user after a restart of the app', {}, 'waiting'],
+    ['not waiting while an update has no place for what is new', { run: view({ placed: false }) }, 'idle'],
     ['a draft when something is not decided', { run: view({ decided: true, built }) }, 'draft'],
     ['stuck when a piece was given up', { run: view({ decided: true }), drive: drive('stuck') }, 'stuck'],
     [
@@ -124,6 +135,7 @@ describe('what the manual card says', () => {
         state={state({ run: view({ nameless: ['R9 Clock'] }), drive: waiting })}
         onChanged={vi.fn()}
         onRestart={vi.fn()}
+        onUpdate={vi.fn()}
       />
     );
     expect(screen.getByTestId('manual-run-approval').textContent).toBe('manualDrive.approval');
@@ -134,7 +146,13 @@ describe('what the manual card says', () => {
     mocks.resume.mockRejectedValue(new Error('manualRun.noTools'));
     const changed = vi.fn();
     wrap(
-      <ManualRun team_id='t1' state={state({ run: view({ decided: true }) })} onChanged={changed} onRestart={vi.fn()} />
+      <ManualRun
+        team_id='t1'
+        state={state({ run: view({ decided: true }) })}
+        onChanged={changed}
+        onRestart={vi.fn()}
+        onUpdate={vi.fn()}
+      />
     );
     fireEvent.click(screen.getByTestId('manual-run-resume'));
     await waitFor(() => expect(mocks.error).toHaveBeenCalledWith('manualDrive.errors.noTools'));
@@ -195,6 +213,101 @@ describe('starting a manual', () => {
   });
 });
 
+describe('choosing a build', () => {
+  const info = { sheet: 'S', sheets: ['S'], entries: 5, modules: 2, types: [] };
+  const [one, two] = ['Keil m.uvprojx: One', 'Keil m.uvprojx: Two'];
+  const show = async (builds: { current: string | null; choices: string[] }, run = view({ types: [] })) => {
+    mocks.listInfo.mockResolvedValue(info);
+    mocks.builds.mockResolvedValue(builds);
+    const started = vi.fn();
+    wrap(
+      <StartModal
+        team_id='t1'
+        state={state({ run })}
+        output={'D:\\out\\new.docx'}
+        onClose={vi.fn()}
+        onStarted={started}
+        onWithout={vi.fn()}
+      />
+    );
+    await waitFor(() => expect((screen.getByTestId('manual-start-begin') as HTMLButtonElement).disabled).toBe(false));
+    await screen.findByTestId('manual-start-build');
+    fireEvent.click(screen.getByTestId('manual-start-begin'));
+    await waitFor(() => expect(started).toHaveBeenCalled());
+    return mocks.start.mock.calls[0][0].build;
+  };
+
+  it('takes the only target, and the one of the manual before', async () => {
+    expect(await show({ current: one, choices: [one] })).toBe(one);
+    cleanup();
+    mocks.start.mockClear();
+    expect(await show({ current: null, choices: [one, two] }, view({ types: [], build: two }))).toBe(two);
+  });
+
+  it('chooses none of several by itself, and leaves the configured CMake build to the service', async () => {
+    expect(await show({ current: null, choices: [one, two] })).toBeUndefined();
+    expect(screen.getByText('manualDrive.start.buildNotChosen')).toBeTruthy();
+    cleanup();
+    mocks.start.mockClear();
+    expect(await show({ current: 'product=a1', choices: [one, two] })).toBeUndefined();
+    expect(screen.queryByText('manualDrive.start.buildNotChosen')).toBeNull();
+  });
+});
+
+describe('updating a manual', () => {
+  const info = { sheet: 'S', sheets: ['S'], entries: 5, modules: 2, types: ['1P'] };
+  const changes = {
+    list: { added: 1, changed: 2, removed: 0 },
+    code: 3,
+    build: null,
+    recheck: 4,
+    places: 0,
+    chapters: ['3 Events'],
+    unplaced: [],
+  };
+  const show = () => {
+    const started = vi.fn();
+    wrap(<UpdateModal team_id='t1' run={view()} output={'D:\\out\\v2.docx'} onClose={vi.fn()} onStarted={started} />);
+    return started;
+  };
+  const begin = () => screen.getByText('manualDrive.update.begin').closest('button')!;
+
+  it('shows what changed first, then starts with the new cover texts', async () => {
+    mocks.listInfo.mockResolvedValue(info);
+    mocks.changes.mockResolvedValue(changes);
+    const started = show();
+    expect(begin().disabled).toBe(true);
+    await screen.findByText('manualDrive.update.recheck 4');
+    expect(mocks.changes).toHaveBeenCalledWith({ team_id: 't1', list: 'D:\\req\\list.xlsx' });
+    fireEvent.change(screen.getByLabelText('Version 0.9'), { target: { value: 'Version 2.0' } });
+    fireEvent.click(begin());
+    await waitFor(() => expect(started).toHaveBeenCalled());
+    expect(mocks.update).toHaveBeenCalledWith({
+      team_id: 't1',
+      list: 'D:\\req\\list.xlsx',
+      output: 'D:\\out\\v2.docx',
+      cover: [{ from: 'Version 0.9', to: 'Version 2.0' }],
+    });
+  });
+
+  it('says why the comparison failed and cannot start then', async () => {
+    mocks.listInfo.mockResolvedValue(info);
+    mocks.changes.mockRejectedValue(new Error('manualRun.templateChanged'));
+    show();
+    await screen.findByTestId('manual-update-failed');
+    expect(begin().disabled).toBe(true);
+  });
+
+  it('can be opened from the card, which sums up the last one', () => {
+    const update = vi.fn();
+    const run = view({ decided: true, update: changes });
+    wrap(<ManualRun team_id='t1' state={state({ run })} onChanged={vi.fn()} onRestart={vi.fn()} onUpdate={update} />);
+    expect(screen.getByTestId('manual-run-updated').textContent).toContain('updateInfo');
+    fireEvent.click(screen.getByTestId('manual-run-update'));
+    expect(update).toHaveBeenCalled();
+  });
+});
+
 describe('deciding differences in the app', () => {
   const difference = (ref: string, over: Partial<ManualDifference> = {}): ManualDifference => ({
     ref,
@@ -207,9 +320,11 @@ describe('deciding differences in the app', () => {
     choices: ['code', 'requirement', 'omit', 'value'],
     suggested: null,
     decision: null,
+    isNew: false,
     ...over,
   });
   const questions = {
+    emptied: [],
     differences: [difference('R2'), difference('E1'), difference('R6', { suggested: 'omit', kind: 'not_built' })],
     chapters: [{ id: 'C4', level: 1, label: '4 Relay', source: 'fixed', module: null, choice: 'delete' }],
   };
@@ -250,6 +365,22 @@ describe('deciding differences in the app', () => {
     wrap(<DecisionDrawer team_id='t1' workbook='w.xlsx' onClose={vi.fn()} onDecided={vi.fn()} />);
     await screen.findByTestId('manual-difference-R2');
     expect(screen.getByTestId('manual-decide').textContent).toContain('submitDraft 1');
+  });
+
+  it('shows only what an update brought, and which chapters lost their entries', async () => {
+    const decision = { choice: 'code' as const, value: '' };
+    mocks.questions.mockResolvedValue({
+      ...questions,
+      differences: [difference('R2', { isNew: true, suggested: 'omit' }), difference('E1', { decision })],
+      emptied: ['3 Events'],
+    });
+    wrap(<DecisionDrawer team_id='t1' workbook={null} updating onClose={vi.fn()} onDecided={vi.fn()} />);
+    await screen.findByTestId('manual-difference-R2');
+    expect(screen.queryByTestId('manual-difference-E1')).toBeNull();
+    expect(screen.getByTestId('manual-emptied')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('manual-decide'));
+    await waitFor(() => expect(mocks.decide).toHaveBeenCalled());
+    expect(mocks.decide.mock.calls[0][0].decisions).toEqual({ E1: decision });
   });
 
   it('wants a text for "my own text"', async () => {

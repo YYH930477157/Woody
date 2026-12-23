@@ -744,13 +744,17 @@
           "chapter": "Chapter",
           "source": "Source",
           "condition": "Condition",
-          "compiled": "Compiled"
+          "compiled": "Compiled",
+          "new": "New",
+          "reason": "Why again",
+          "before": "Before"
         },
         "sheet": {
           "differences": "Differences",
           "chapters": "Chapters",
           "conditions": "Conditions",
-          "trace": "Trace"
+          "trace": "Trace",
+          "update": "This update"
         },
         "chapter": {
           "keep": "Keep the template's",
@@ -781,7 +785,21 @@
           "not_found": "Not found on the cover or in the page headers, so not replaced: {{list}}",
           "picture": "The pictures on the cover are those of the template",
           "not_reviewed": "The review of these chapters did not succeed, please read them yourself: {{list}}",
-          "nameless": "These entries of the requirement list have no module and are not in the manual: {{list}}"
+          "nameless": "These entries of the requirement list have no module and are not in the manual: {{list}}",
+          "updated": "This update wrote these chapters again; the others stay as they were: {{list}}",
+          "nothing_updated": "This update had no chapter to write again; the text stays as it was"
+        },
+        "isNew": "New",
+        "leftOut": "the linker left out {{name}}",
+        "changedCode": "changed code",
+        "reason": {
+          "new": "New in the list",
+          "list": "Changed in the list",
+          "code": "Code changed",
+          "open": "Not checked before",
+          "either": "List or code changed",
+          "found": "Found this time",
+          "removed": "Gone"
         }
       },
       "manualDrive": {
@@ -790,14 +808,16 @@
           "plan": "User manual: plan",
           "check": "User manual: check {{title}}",
           "write": "User manual: write {{title}}",
-          "review": "User manual: review {{title}}"
+          "review": "User manual: review {{title}}",
+          "place": "User manual: place new entries"
         },
         "message": {
           "plan": "Please plan the user manual: look at the requirement list, the template chapters and the build with manual_run op: survey, then begin with op: start. I already chose the list, the types and the output file: leave them out and do not ask me. Give every module of the list to a chapter to write; name those the manual has no place for in not_covered, with the reason. End your turn once start succeeds.",
           "check": "Please check {{unit}} of the user manual (module \"{{title}}\"): get it with manual_run op: next, look up every entry in the code and hand it in with op: submit until the tool says that the unit is done. For what cannot be found or decided, give the verdict that says so; do not ask me. Do not change code. Then end your turn.",
           "write": "Please write {{unit}} of the user manual (chapter \"{{title}}\"): get the facts and the form with manual_run op: next, write it and hand it in with op: submit until the tool says that it is saved. Do not ask me and do not change code. Then end your turn.",
           "review": "Please review a chapter of the user manual (\"{{title}}\"): get the text and what it is based on with manual_run op: next, unit: {{unit}}, compare them, and hand in the problems with op: submit, unit: {{unit}}; an empty list when there are none. Only read: write no files and change no code. Then end your turn.",
-          "again": "This piece was not finished when the last turn ended. Please finish it."
+          "again": "This piece was not finished when the last turn ended. Please finish it.",
+          "place": "The requirement list has new modules or detail tables that no chapter takes yet. See them with manual_run op: next, then hand in where they belong with op: submit, unit: {{unit}}; name those the manual has no place for in not_covered, with the reason. Do not ask me. Then end your turn."
         },
         "state": {
           "running": "In progress",
@@ -814,7 +834,8 @@
           "check": "Checking: {{title}} ({{position}}/{{total}})",
           "write": "Writing: {{title}} ({{position}}/{{total}})",
           "review": "Reviewing: {{title}} ({{position}}/{{total}})",
-          "build": "Building the Word file and checking it"
+          "build": "Building the Word file and checking it",
+          "place": "Finding chapters for what is new"
         },
         "stuck": "This piece was not finished after several tries. Open the chat to see why, then continue.",
         "retrying": "The last try failed, trying again soon: {{message}}",
@@ -860,7 +881,11 @@
           "replace": "This project already has a finished manual. Starting over checks everything again; the files already written stay.",
           "begin": "Start",
           "without": "No standard list: hand it to the documentation expert",
-          "started": "Started; the progress is shown below"
+          "started": "Started; the progress is shown below",
+          "buildChoose": "Choose a Keil or IAR target",
+          "buildHintTarget": "Tells which code is compiled.",
+          "buildConfigured": "CMake: {{label}}",
+          "buildNotChosen": "This project has several Keil or IAR targets; choose one. You can go on without, but results are not checked against what is compiled."
         },
         "decisions": {
           "title": "Decide differences",
@@ -880,7 +905,10 @@
           "importWorkbook": "Import the filled workbook",
           "submit": "Confirm and continue",
           "submitDraft": "{{count}} not decided: make a draft",
-          "saved": "Saved, writing goes on"
+          "saved": "Saved, writing goes on",
+          "isNew": "New",
+          "openUpdate": "To confirm now {{count}}",
+          "emptied": "The new list has nothing left for these chapters, so they are set to be removed: {{list}}. Change it under Chapters to keep them."
         },
         "errors": {
           "noExpert": "The team has no documentation expert, or its chat was never opened",
@@ -889,9 +917,36 @@
           "noProject": "This team has no project folder",
           "notChecked": "Not everything is checked yet",
           "workbook": "This workbook cannot be used yet: {{problems}}",
-          "failed": "That failed, please try again"
+          "failed": "That failed, please try again",
+          "templateChanged": "A chapter that was written is no longer in the template, so the manual cannot be updated. Use \"Start over\".",
+          "typeGone": "The new list has no tick column for these types: {{types}}. Check the list, or use \"Start over\".",
+          "noList": "This list cannot be read"
         },
-        "approval": "The documentation expert waits for your approval: open the chat to answer."
+        "approval": "The documentation expert waits for your approval: open the chat to answer.",
+        "openUpdate": "Update",
+        "updateInfo": "This update: {{added}} entries new, {{changed}} changed, {{removed}} removed; {{code}}; {{recheck}} to check again",
+        "updateCode": "{{count}} source files changed",
+        "updateCodeUnknown": "no record of the earlier code",
+        "update": {
+          "title": "Update the user manual",
+          "hint": "Only checks entries that changed and only writes the chapters concerned again. Results, decisions and chapters that still hold stay.",
+          "comparing": "Comparing with the last version…",
+          "failed": "The comparison failed: {{message}}",
+          "listChanges": "Requirement list: {{added}} new, {{changed}} changed, {{removed}} removed",
+          "codeChanges": "Code: {{count}} source files changed",
+          "codeUnknown": "Code: there is no record of the earlier code, so everything is checked again",
+          "buildChanged": "The build changed from \"{{before}}\" to \"{{now}}\", so everything is checked again",
+          "buildGone": "The last version was checked against \"{{before}}\", and no build is available now. Configure one in the CMake panel, or choose a Keil or IAR target.",
+          "recheck": "{{count}} entries to check again",
+          "chapters": "Chapters concerned: {{list}}",
+          "unplaced": "New in the list, to be given a chapter first: {{list}}",
+          "nothing": "Neither the list nor the code changed. You can still update to change the cover texts or the file name.",
+          "cover": "Texts on the cover and in page headers",
+          "coverHint": "Left: the text in the template. Right: what this version says, such as the version number and date.",
+          "begin": "Update",
+          "started": "Update started; the progress is shown below",
+          "places": "Also looks through {{count}} changed places in the code for features the list lacks"
+        }
       }
     },
     "night": {

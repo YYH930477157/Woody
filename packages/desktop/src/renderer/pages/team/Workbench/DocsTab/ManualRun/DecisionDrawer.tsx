@@ -5,7 +5,7 @@
  */
 
 import React, { useMemo, useState } from 'react';
-import { Button, Drawer, Empty, Input, Message, Radio, Select, Spin, Tabs, Tag } from '@arco-design/web-react';
+import { Alert, Button, Drawer, Empty, Input, Message, Radio, Select, Spin, Tabs, Tag } from '@arco-design/web-react';
 import { useTranslation } from 'react-i18next';
 import useSWR from 'swr';
 import { ipcBridge } from '@/common';
@@ -17,8 +17,11 @@ const RUN_K = 'team.workbench.docs.manualRun';
 function DifferenceCard({
   difference,
   decision,
+  marksNew,
   onChange,
 }: {
+  /** Tells what an update brought from what was there before. */
+  marksNew: boolean;
   difference: ManualDifference;
   decision: ManualDecision | undefined;
   onChange: (next: ManualDecision) => void;
@@ -41,6 +44,11 @@ function DifferenceCard({
         <Tag size='small' color={difference.suggested ? 'gray' : 'orange'}>
           {t(`${RUN_K}.kind.${kind}`)}
         </Tag>
+        {marksNew && difference.isNew && (
+          <Tag size='small' color='arcoblue'>
+            {t(`${MANUAL_K}.decisions.isNew`)}
+          </Tag>
+        )}
         <span className='min-w-0 truncate text-13px font-500 text-t-primary'>{title}</span>
         <span className='ms-auto shrink-0 text-12px text-t-tertiary'>
           {module} · {ref}
@@ -146,12 +154,15 @@ function removedWith(chapters: ManualChapter[], choices: Record<string, 'keep' |
 export default function DecisionDrawer({
   team_id,
   workbook,
+  updating = false,
   onClose,
   onDecided,
 }: {
   team_id: string;
   /** The same questions as an Excel file. */
   workbook: string | null;
+  /** The manual is being updated: most was decided before. */
+  updating?: boolean;
   onClose: () => void;
   onDecided: () => void;
 }) {
@@ -185,7 +196,11 @@ export default function DecisionDrawer({
   );
   const open = differences.filter((difference) => !unwritten.has(difference.module) && !decisionOf(difference));
   const openWithCode = open.filter((difference) => difference.choices.includes('code'));
-  const waiting = differences.filter((difference) => !difference.suggested);
+  const { emptied = [] } = data ?? {};
+  // After an update only what is new, or was never decided, needs a look.
+  const waiting = differences.filter((difference) =>
+    updating ? difference.isNew || (!difference.suggested && !difference.decision) : !difference.suggested
+  );
   const shown = onlyOpen ? waiting : differences;
 
   const run = async (action: () => Promise<void>) => {
@@ -270,7 +285,9 @@ export default function DecisionDrawer({
             <div className='flex flex-col gap-10px'>
               <div className='flex items-center gap-8px'>
                 <Radio.Group type='button' size='small' value={onlyOpen} onChange={setOnlyOpen}>
-                  <Radio value={true}>{t(`${MANUAL_K}.decisions.open`, { count: waiting.length })}</Radio>
+                  <Radio value={true}>
+                    {t(`${MANUAL_K}.decisions.${updating ? 'openUpdate' : 'open'}`, { count: waiting.length })}
+                  </Radio>
                   <Radio value={false}>{t(`${MANUAL_K}.decisions.all`, { count: differences.length })}</Radio>
                 </Radio.Group>
                 {openWithCode.length > 0 && (
@@ -291,12 +308,20 @@ export default function DecisionDrawer({
                   </Button>
                 )}
               </div>
+              {emptied.length > 0 && (
+                <Alert
+                  type='warning'
+                  content={t(`${MANUAL_K}.decisions.emptied`, { list: emptied.join(', ') })}
+                  data-testid='manual-emptied'
+                />
+              )}
               {shown.length === 0 && <Empty description={t(`${MANUAL_K}.decisions.empty`)} />}
               {shown.map((difference) => (
                 <DifferenceCard
                   key={difference.ref}
                   difference={difference}
                   decision={decisionOf(difference)}
+                  marksNew={updating}
                   onChange={(next) => setMade((before) => ({ ...before, [difference.ref]: next }))}
                 />
               ))}

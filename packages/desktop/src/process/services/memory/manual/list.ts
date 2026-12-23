@@ -139,10 +139,35 @@ export async function readRequirementList(
   return { sheet: main.sheet.name, items, tables, candidates: mains.map((entry) => entry.sheet.name) };
 }
 
+/** Columns about who does what until when. */
+const INTERNAL_COLUMN = /负责人|责任人|进展|进度|需求确认|owner|assignee|responsible|progress/i;
+export const isInternal = (column: string): boolean => INTERNAL_COLUMN.test(column);
+
+/** The columns that say something about the product: no tick marks, nothing about the project's work. */
+export const factColumns = (table: DetailTable): string[] =>
+  table.columns.filter((column) => !table.marks.includes(column) && !isInternal(column));
+
 /** Whether a row is for one of the chosen types; a table without their columns is for all of them. */
 export function rowApplies(table: DetailTable, cells: readonly string[], types: readonly string[]): boolean {
   const columns = types.map((type) => table.columns.indexOf(type)).filter((column) => column >= 0);
   return columns.length === 0 || columns.some((column) => TICK.test(cells[column] ?? ''));
+}
+
+/** Refs as ranges where they follow each other in `known`, for {@link expandRefs}. */
+export function compactRefs(refs: readonly string[], known: readonly string[]): string[] {
+  const places = refs.map((ref) => known.indexOf(ref)).filter((place) => place >= 0);
+  const out: string[] = [];
+  const group = (ref: string) => (/^R\d/.test(ref) ? 'R' : ref.split(':')[0]);
+  places
+    .toSorted((a, b) => a - b)
+    .forEach((place, index, sorted) => {
+      const [ref, before] = [known[place], known[sorted[index - 1]]];
+      const follows = index > 0 && sorted[index - 1] === place - 1 && group(ref) === group(before) && /\d$/.test(ref);
+      if (follows && !ref.startsWith('E'))
+        out[out.length - 1] = `${out.at(-1)!.split('-')[0]}-${ref.replace(/^T\d+:/, '')}`;
+      else out.push(ref);
+    });
+  return out;
 }
 
 /** Expands refs and ranges (`T3:4-40`, `R12-R20`) to the refs in `known`; what fits nothing is returned apart. */

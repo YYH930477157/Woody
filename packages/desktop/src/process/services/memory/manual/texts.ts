@@ -10,7 +10,7 @@ import type { TemplateChapter } from '@/common/types/todo/docStandards';
 import { tableOf, type CheckUnit } from './checking';
 import { outcomeOf, requirementText, type Difference } from './confirmation';
 import { coverTexts, type Chapter, type WordFile } from './office/template';
-import type { DetailTable, ManualModule, ManualRun, RequirementItem, RequirementList } from './types';
+import type { DetailTable, ManualModule, ManualRun, RecheckReason, RequirementItem, RequirementList } from './types';
 
 const CELL_SHOWN = 160;
 const REQUIREMENT_SHOWN = 1200;
@@ -43,7 +43,9 @@ export function surveyText(
   list: RequirementList & { candidates: string[] },
   word: WordFile,
   build: string | null,
-  sources: readonly TemplateChapter[]
+  sources: readonly TemplateChapter[],
+  /** Keil and IAR targets to choose from. */
+  builds: readonly string[] = []
 ): string {
   const labelled = sources.some((chapter) => chapter.source !== 'fixed');
   const sourceOf = (id: string): string => {
@@ -82,7 +84,9 @@ export function surveyText(
     '',
     build
       ? `Configured build: ${build}. Evidence is checked against what it compiles.`
-      : 'No build is configured in Woody for this project, so nothing can tell which #if branches are compiled. Ask the user to choose the variant and press Configure in the CMake panel first; go on without it only when they say so.',
+      : builds.length
+        ? `This project has ${builds.length} Keil or IAR targets: ${builds.join('; ')}. Ask the user which one the manual is for, unless the task says so, and give it in data as "build": "<the target, as named here>". Evidence is checked against what it compiles.`
+        : 'No build is configured in Woody for this project, so nothing can tell which #if branches are compiled. Ask the user to choose the variant and press Configure in the CMake panel first; go on without it only when they say so.',
     '',
     'Next: ask the user which types (tick columns such as the wiring types) and which build variant this manual is for, unless the task says so. Then start with data:',
     '{"types": ["<tick column>"], "output": "<full path>.docx", "modules": [{"name": "Events", "from": ["<module names of the list>"], "tables": ["T1"], "chapter": "C7"}], "cover": [{"from": "<text on the template cover or page header>", "to": "<text for this product>"}, {"from": "<model name>", "to": "<model name>", "everywhere": true}]}',
@@ -96,15 +100,83 @@ export function surveyText(
   ].join('\n');
 }
 
+const RECHECK_TEXT: Record<RecheckReason, string> = {
+  new: 'new in the list',
+  list: 'the list says something else now',
+  code: 'the code behind it may have changed',
+  open: 'not answered yet',
+};
+
+/** Why an entry is looked at again, and what was known about it. */
+function earlierText(run: ManualRun, ref: string): string {
+  const reason = run.update?.recheck[ref];
+  if (!reason) return '';
+  const { result, requirement } = run.update!.before[ref] ?? {};
+  const cells = Object.entries(result?.cells ?? {}).map(([column, value]) => `${column}: ${value}`);
+  const { file, line, seen } = result?.evidence[0] ?? {};
+  return [
+    ` [${RECHECK_TEXT[reason]}`,
+    reason === 'list' && requirement ? `; it said: ${clip(oneLine(requirement), CELL_SHOWN * 2)}` : '',
+    result
+      ? `; earlier answer: ${[result.verdict, clip(oneLine([result.value, ...cells, result.note].filter(Boolean).join(' / ')), CELL_SHOWN * 2)].filter(Boolean).join(', ')}`
+      : '',
+    file ? ` (${file}:${line} ${clip(seen ?? '', 80)})` : '',
+    ']',
+  ].join('');
+}
+
+/** Units that only an update has: features beyond the list from before, and changed code. */
+function updateText(run: ManualRun, unit: CheckUnit): string[] {
+  if (unit.extras.length) {
+    return [
+      'These features were reported beyond the list before, and the list or the code changed since. Report in extra those that the build still has and the list still lacks; leave out one that is gone or that the list has now. Submit {"extra": []} when none is left.',
+      '{"extra": [{"id": "E3", "evidence": [{"file": "src/a.c", "line": 12, "seen": "<text on that line>"}]}]} keeps title and text; give "title" and "text" (and "row") too when they no longer hold.',
+      '',
+      ...unit.extras.map(({ id, title, text, ref, row, evidence: [first] }) =>
+        [
+          `${id} ${title}: ${clip(oneLine(text), 400)}`,
+          ref ? `the list says about ${ref} that it is not supported` : '',
+          row ? `a row after ${row.after}: ${JSON.stringify(row.cells)}` : '',
+          first ? `it was at ${first.file}:${first.line} ${clip(first.seen, 80)}` : '',
+        ]
+          .filter(Boolean)
+          .join(' | ')
+      ),
+    ];
+  }
+  const unsupported = run.list.items.filter((item) => item.supported === false && !item.struck);
+  return [
+    'This code is new or changed since the manual was written. Look only for what a user of the product would notice and the list does not have; the entries of the list are checked in other units. For a macro, look at what it switches or sets. Submit {"extra": []} when there is nothing.',
+    `{"extra": [{"module": "<one of: ${run.plan.modules.map(({ name }) => name).join(', ')}>", "title": "...", "text": "<for the reader of the manual>", "evidence": [{"file": "src/a.c", "line": 12, "seen": "<text on that line>"}]}]}`,
+    'When it is one of the entries the list calls not supported, also give its "ref".',
+    '',
+    ...unit.places.map(
+      ({ file, start, end, name, kind, isNew }) => `${file}:${start}-${end} ${kind} ${name}${isNew ? ' (new)' : ''}`
+    ),
+    ...(unsupported.length
+      ? [
+          '',
+          'Not supported, as the list says:',
+          ...unsupported.map(({ ref, id, title, requirement }) =>
+            clip(oneLine([ref, id, title || requirement].filter(Boolean).join(' ')), 100)
+          ),
+        ]
+      : []),
+  ];
+}
+
 export function checkText(run: ManualRun, unit: CheckUnit, build: string | null, position: string): string {
   const items = run.list.items.filter((item) => unit.refs.includes(item.ref));
   const table = unit.refs.length && !items.length ? tableOf(run, unit.refs[0].split(':')[0]) : undefined;
   const answered = unit.refs.filter((ref) => run.results[ref]);
   const open = new Set(unit.refs.filter((ref) => !run.results[ref]));
   const head = [
-    `Unit ${unit.id} (${position}): check module "${unit.module.name}" against the code. ${build ? `Build: ${build}.` : 'The compile status is unknown: no build is configured.'}`,
+    `Unit ${unit.id} (${position}): ${unit.places.length ? 'look through changed code' : `check module "${unit.module.name}" against the code`}. ${build ? `Build: ${build}.` : 'The compile status is unknown: no build is configured.'}`,
+    // The configured build needs no name; a target of a Keil or IAR project does.
+    ...(run.plan.build ? [`Give compile_status "build": "${run.plan.build}".`] : []),
     ...(answered.length && open.size ? [`${answered.length} entries of this unit are already answered.`] : []),
   ];
+  if (unit.extras.length || unit.places.length) return [...head, ...updateText(run, unit)].join('\n');
   if (unit.unsupported.length) {
     return [
       ...head,
@@ -123,9 +195,11 @@ export function checkText(run: ManualRun, unit: CheckUnit, build: string | null,
           `Rows of ${table.id} "${table.title}" (sheet ${table.sheet}). Find the table or list in the code that they come from and compare row by row.`,
           '',
           `ref | ${table.columns.join(' | ')}`,
-          ...table.rows.filter((row) => open.has(row.ref)).map((row) => rowLine(row.ref, row.cells)),
+          ...table.rows
+            .filter((row) => open.has(row.ref))
+            .map((row) => rowLine(row.ref, row.cells) + earlierText(run, row.ref)),
         ]
-      : ['', ...items.filter((item) => open.has(item.ref)).map(itemLine)]),
+      : ['', ...items.filter((item) => open.has(item.ref)).map((item) => itemLine(item) + earlierText(run, item.ref))]),
     '',
     `Submit with unit "${unit.id}" and data:`,
     '{"results": [{"refs": ["R12"], "verdict": "match", "evidence": [{"file": "src/a.c", "line": 12, "seen": "<text on that line>"}]}], "extra": []}',
@@ -136,6 +210,11 @@ export function checkText(run: ManualRun, unit: CheckUnit, build: string | null,
     '- not_built: the entry asks for it and the code is there, but this build leaves it out. Give evidence.',
     '- missing: not found. Give searched (at least two names or texts).',
     '- cannot_tell: give note with what is needed to decide.',
+    ...(unit.refs.some((ref) => run.update?.before[ref]?.result)
+      ? [
+          '- unchanged: you looked at the code, and the earlier answer still holds word for word for the entry as it is now. Give evidence at its place now; value, cells and note stay. The user is then not asked again.',
+        ]
+      : []),
     'extra: what the build has, a user would notice, and the list does not mention: {"title", "text" (for the reader of the manual), "evidence"}. When it is a row that a detail table lacks, also "row": {"after": "<ref of the row it belongs after>", "cells": {"<column>": "<value>"}} with every column a reader needs.',
     'seen is compared with the file, and the line must be compiled in this build. compile_status tells what is compiled and what a macro is worth.',
   ].join('\n');
@@ -251,6 +330,29 @@ export function writeText(
     '- "merge": true on a column joins equal cells below each other, for example the names of groups.',
     '- Readers are users of the product: no function names, file names, macros or keys. Do not state what no entry and no code you read says.',
     '- covers lists the entries the text presents (rows of filled tables count by themselves). left_out is for entries a user does not need, with the reason.',
+  ].join('\n');
+}
+
+/** An update: modules and tables that are new in the list, and chapters that are to be written now. */
+export function placeText(run: ManualRun, word: WordFile, open: readonly string[]): string {
+  const labels = new Map(word.chapters.map((chapter) => [chapter.id, chapterLabel(chapter)]));
+  return [
+    'Unit place: the requirement list has something new that no chapter takes yet:',
+    problemsText(open),
+    '',
+    'The modules of this manual:',
+    ...run.plan.modules.map(
+      ({ name, from, tables, chapter }) =>
+        `- "${name}": chapter ${chapter} ${labels.get(chapter) ?? ''}; from ${from.join(', ') || '(none)'}; tables ${tables.join(', ') || '(none)'}`
+    ),
+    '',
+    'Chapters of the template:',
+    ...word.chapters
+      .filter((chapter) => chapter.level <= 2)
+      .map((chapter) => `${'  '.repeat(chapter.level - 1)}- ${chapter.id} ${chapterLabel(chapter)}`),
+    '',
+    'Submit with unit "place" and data: a module with the name of one above only gets more from and tables; a new one also needs its chapter.',
+    '{"modules": [{"name": "Events", "from": ["<module of the list>"], "tables": ["T9"]}, {"name": "<new>", "from": ["..."], "tables": [], "chapter": "C8"}], "not_covered": [{"from": ["<module of the list>"], "tables": [], "why": "..."}], "no_entries": [{"chapter": "C4", "why": "..."}]}',
   ].join('\n');
 }
 

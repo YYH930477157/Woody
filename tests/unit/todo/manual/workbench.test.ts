@@ -12,16 +12,20 @@ import { HiddenTurnError, startHiddenTurn, type Request } from '@process/service
 import { createManualConversations } from '@process/services/memory/manual/workbench/conversations';
 import { createManualDrive } from '@process/services/memory/manual/workbench/drive';
 import type { ManualOrder } from '@process/services/memory/manual';
+import { makeXlsx } from '../docLibrary/fixtures';
 import {
   ANSWERS,
   DISPLAY_CHAPTER,
   EVENTS_CHAPTER,
+  LIST_ROWS,
   OPEN_DISPLAY_CHAPTER,
   makeProject,
   planFor,
   submitAll,
   translate,
 } from './fixtures';
+
+const PORT = ['红外口', 'C-1', '是', '通信', '', '', '可以通过红外口读数', ''];
 
 let root: string;
 let project: Awaited<ReturnType<typeof makeProject>>;
@@ -247,6 +251,49 @@ describe('handing out the work on a manual', () => {
     expect(() => drive.start('other', `${root}${path.sep}`)).toThrow('manualRun.running');
     await drive.stop(root);
     expect(drive.state(root)?.state).toBe('stopped');
+  });
+});
+
+describe('updating a manual', () => {
+  const list = () => path.join(root, 'list.xlsx');
+  const input = () => ({ list: list(), output: path.join(root, 'out', 'V2.docx'), cover: [] });
+
+  it('gives new modules a place, checks and writes what changed, and builds a new file', async () => {
+    const seen = { file: 'src/display.c', line: 2, seen: 'BACKLIGHT_SECONDS 10' };
+    const place = { modules: [{ name: 'Port', from: ['通信'], chapter: 'C4' }] };
+    const port = { markdown: 'The values can be read at the front port.', covers: ['R8'] };
+    const answers: Record<string, unknown> = {
+      place,
+      'check-3-1': { results: [{ refs: ['R8'], verdict: 'match', evidence: [seen] }] },
+      'write-3': port,
+    };
+    const agent = makeAgent(answers);
+    const works = agent.conversations.turn.getMockImplementation()!;
+    agent.conversations.turn.mockImplementation((id, text) =>
+      text.includes('unit: place')
+        ? { answer: project.call({ op: 'submit', unit: 'place', data: place }).then(() => ''), cancel: async () => {} }
+        : works(id, text)
+    );
+    const drive = driveWith(agent.conversations);
+    drive.start('team', root, order());
+    await settled(drive, 'waiting');
+    const decisions = { R2: { choice: 'code' as const, value: '' }, 'T2:4': { choice: 'code' as const, value: '' } };
+    await drive.decide('team', root, () => project.service.decided(root, { decisions, chapters: {} }));
+    await settled(drive, 'done');
+    const first = agent.chats.length;
+    const { file } = (await project.service.view(root))!.built!;
+
+    await fs.writeFile(list(), makeXlsx(LIST_ROWS.with(0, { ...LIST_ROWS[0], rows: [...LIST_ROWS[0].rows, PORT] })));
+    await drive.decide('team', root, () => project.service.update(root, input()));
+    await settled(drive, 'done');
+    expect(agent.chats.slice(first).map(({ name }) => name)).toEqual([
+      '用户手册：安排新增内容',
+      '用户手册：核对 Port',
+      '用户手册：编写 Relay',
+    ]);
+    const { built } = (await project.service.view(root))!;
+    expect(built!.file).not.toBe(file);
+    await fs.access(file);
   });
 });
 

@@ -74,7 +74,7 @@ describe('what the user decides about a manual', () => {
     await decide(DECIDED, file);
     const again = await project.call({ op: 'next' });
     expect(again.text).toContain('Unit write-1');
-    expect(again.text).toMatch(/- R2\b.*: decided otherwise by the user since/);
+    expect(again.text).toMatch(/- R2: something else holds since this was written/);
     const before = /is in (.*write-1-before\.json)/.exec(again.text)![1];
     expect(JSON.parse(await fs.readFile(before, 'utf8'))).toMatchObject({ covers: ['R2', 'R3'] });
     await project.call({ op: 'submit', unit: 'write-1', data: draft });
@@ -153,7 +153,7 @@ describe('what a decision does to chapters', () => {
     expect(late.text).toContain('the user decided otherwise since you were given write-1');
     await project.call({ op: 'next' });
     const again = await project.call({ op: 'submit', unit: 'write-1', data: DISPLAY_CHAPTER });
-    expect(again.text).not.toContain('decided otherwise');
+    expect(again.text).not.toContain('something else holds');
   });
 });
 

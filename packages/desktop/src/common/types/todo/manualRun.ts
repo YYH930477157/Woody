@@ -28,6 +28,8 @@ export type ManualDifference = {
   /** What happens without a decision; null waits for the user. */
   suggested: ManualChoice | null;
   decision: ManualDecision | null;
+  /** Came up in the update in work. */
+  isNew: boolean;
 };
 
 export type ManualChapter = {
@@ -45,7 +47,12 @@ export type ManualDecisions = {
   chapters: Record<string, 'keep' | 'delete'>;
 };
 
-export type ManualQuestions = { differences: ManualDifference[]; chapters: ManualChapter[] };
+export type ManualQuestions = {
+  differences: ManualDifference[];
+  chapters: ManualChapter[];
+  /** Chapters whose entries are all gone from the list, by label. */
+  emptied: string[];
+};
 
 export type ManualBuilt = {
   file: string;
@@ -56,10 +63,33 @@ export type ManualBuilt = {
   problems: string[];
 };
 
+/** `everywhere` also replaces it in the chapters that stay. */
+export type ManualCover = { from: string; to: string; everywhere?: boolean };
+
+/** What changed since a manual was written, and what an update looks at again. */
+export type ManualChanges = {
+  /** Entries and table rows of the requirement list. */
+  list: { added: number; changed: number; removed: number };
+  /** Source files that changed; null when the code of then is not known, so everything is checked again. */
+  code: number | null;
+  /** The configured build when it is another one; null for `now` when none is configured. */
+  build: { before: string; now: string | null } | null;
+  /** Entries to check again. */
+  recheck: number;
+  /** New and changed definitions in the code, looked through for features the list lacks. */
+  places: number;
+  /** Chapters these entries are in. */
+  chapters: string[];
+  /** Modules and tables that are new in the list and need a chapter. */
+  unplaced: string[];
+};
+
 export type ManualView = {
   output: string;
   list: string;
   types: string[];
+  /** Everything in the list has a chapter, or a reason why it has none; only then all checks are known. */
+  placed: boolean;
   checked: { done: number; total: number };
   written: { done: number; total: number };
   /** Entries per verdict, `extra` included. */
@@ -73,6 +103,13 @@ export type ManualView = {
   /** Entries of the list without a module: they are in no chapter. */
   nameless: string[];
   confirm: string | null;
+  /** The Keil or IAR target it is for, when one was chosen. */
+  build: string | null;
+  sheet: string | null;
+  /** The update in work, or the last one. */
+  update: ManualChanges | null;
+  /** Texts on the cover and in page headers that are replaced. */
+  cover: ManualCover[];
   built: ManualBuilt | null;
 };
 
@@ -81,7 +118,7 @@ export type ManualDrive = {
   /** `waiting`: for the user's decisions; `stuck`: a piece was not finished after several tries. */
   state: 'running' | 'waiting' | 'stopped' | 'stuck' | 'failed' | 'done';
   step: {
-    kind: 'plan' | 'check' | 'write' | 'review' | 'build';
+    kind: 'plan' | 'place' | 'check' | 'write' | 'review' | 'build';
     title: string;
     position: number;
     total: number;
@@ -110,6 +147,9 @@ export type ManualListInfo = {
   types: string[];
 };
 
+/** The configured build, null without one, and the Keil and IAR targets to choose from. */
+export type ManualBuilds = { current: string | null; choices: string[] };
+
 export type ManualStartInput = {
   team_id: string;
   list: string;
@@ -118,6 +158,18 @@ export type ManualStartInput = {
   output: string;
   /** A second chat reads every chapter. */
   review: boolean;
+  /** The build to judge by, one of those listed; the configured one when left out. */
+  build?: string;
   /** Gives up the manual in work. */
   restart?: boolean;
+};
+
+export type ManualUpdateInput = {
+  team_id: string;
+  /** The list as it is now, maybe under another name. */
+  list: string;
+  sheet?: string;
+  output: string;
+  cover: ManualCover[];
+  build?: string;
 };

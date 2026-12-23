@@ -7,11 +7,11 @@
 /** Reads the finished manual back and compares it with what it should be. */
 
 import { attr, descendants, hasPicture, textOf } from '@process/services/todo/docSample';
-import { withoutNumbers } from './office/references';
-import { blockOf, openWord, tableTexts, type Chapter, type WordFile } from './office/template';
-import { mergedRows, type BuildChapter } from './office/word';
-import type { ManualRun, Replacement } from './types';
-import { leaksIn } from './writing';
+import { withoutNumbers } from './references';
+import { blockOf, openWord, tableTexts, type Chapter, type WordFile } from './template';
+import { mergedRows, type BuildChapter } from './word';
+import type { ManualRun, Replacement } from '../types';
+import { leaksIn } from '../writing';
 
 const squeezed = (text: string): string => text.replace(/\s+/g, ' ').trim();
 const matrix = (rows: string[][]): string => JSON.stringify(rows.map((row) => row.map(squeezed)));

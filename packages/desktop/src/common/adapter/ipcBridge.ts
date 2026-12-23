@@ -26,11 +26,14 @@ import type {
   TemplateChapter,
 } from '@/common/types/todo/docStandards';
 import type {
+  ManualBuilds,
+  ManualChanges,
   ManualDecisions,
   ManualListInfo,
   ManualQuestions,
   ManualStartInput,
   ManualState,
+  ManualUpdateInput,
 } from '@/common/types/todo/manualRun';
 import type {
   DocAddResult,
@@ -1922,10 +1925,16 @@ export const docStandards = {
 export const manualRun = {
   /** null when the team has no project folder. */
   state: replyProvider<ManualState | null, { team_id: string }>('manual-run.state'),
-  /** Label of the configured build; null when nothing is configured. */
-  build: replyProvider<string | null, { team_id: string }>('manual-run.build'),
+  /** The configured build, and the Keil and IAR targets to choose from. */
+  builds: replyProvider<ManualBuilds, { team_id: string }>('manual-run.builds'),
   listInfo: replyProvider<ManualListInfo, { list: string; sheet?: string }>('manual-run.list-info'),
   start: replyProvider<void, ManualStartInput>('manual-run.start'),
+  /** What an update to this list and the code as it is now would look at again. */
+  changes: replyProvider<ManualChanges, Pick<ManualUpdateInput, 'team_id' | 'list' | 'sheet' | 'build'>>(
+    'manual-run.changes'
+  ),
+  /** Brings the manual to a new list and the code as it is now, then goes on. */
+  update: replyProvider<void, ManualUpdateInput>('manual-run.update'),
   /** Goes on where the manual in work stopped. */
   resume: replyProvider<void, { team_id: string }>('manual-run.resume'),
   stop: replyProvider<void, { team_id: string }>('manual-run.stop'),

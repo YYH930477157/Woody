@@ -20,6 +20,7 @@ import { useWorkbenchDocuments } from '../useWorkbenchData';
 import LibraryPanel from './LibraryPanel';
 import ManualRun from './ManualRun';
 import StartModal from './ManualRun/StartModal';
+import UpdateModal from './ManualRun/UpdateModal';
 import { useManualRun } from './ManualRun/useManualRun';
 
 const EXT_COLOR: Record<string, string> = {
@@ -198,6 +199,7 @@ export function DocExpertPanel({
   const requirementsDir = settings.requirements_dir;
   const manual = useManualRun(team.id);
   const [starting, setStarting] = useState(false);
+  const [updating, setUpdating] = useState(false);
 
   /** Where the manual goes unless the user says otherwise. */
   const manualOutput = () => {
@@ -316,6 +318,19 @@ export function DocExpertPanel({
           state={manual.state}
           onChanged={() => void manual.refresh()}
           onRestart={() => setStarting(true)}
+          onUpdate={() => setUpdating(true)}
+        />
+      )}
+      {updating && manual.state?.run && (
+        <UpdateModal
+          team_id={team.id}
+          run={manual.state.run}
+          output={manualOutput()}
+          onClose={() => setUpdating(false)}
+          onStarted={() => {
+            setUpdating(false);
+            void manual.refresh();
+          }}
         />
       )}
       {starting && manual.state && requirementsDir && (

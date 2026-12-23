@@ -9,6 +9,7 @@
  * get a workbook with a decision column; what it says decides what every entry becomes in the manual.
  */
 
+import { createHash } from 'crypto';
 import { readSheets } from '../docLibrary/excel';
 import { itemsOf, rowsFor, tableOf } from './checking';
 import { workbookEntries, type OutputSheet } from './office/workbook';
@@ -139,6 +140,27 @@ export function differences(run: ManualRun): Difference[] {
   });
 }
 
+/** What the user sees of a difference, as a mark: the same mark needs no second decision. */
+export const differenceMark = ({ kind, requirement, actual }: Difference): string =>
+  createHash('sha1')
+    .update(JSON.stringify([kind, requirement, actual]))
+    .digest('base64')
+    .slice(0, 12);
+
+/** Differences that came up in the update in work. */
+export const newDifferences = (run: ManualRun): Set<string> =>
+  new Set(
+    run.update
+      ? differences(run)
+          .filter((difference) => run.update!.seen[difference.ref] !== differenceMark(difference))
+          .map(({ ref }) => ref)
+      : []
+  );
+
+/** Whether the user has to decide before anything is written; an update only asks about what is new. */
+export const waitsForUser = (run: ManualRun): boolean =>
+  !run.decisions || Boolean(run.update && !run.update.asked && (run.update.emptied.length || newDifferences(run).size));
+
 export type Outcome =
   | { write: true; text: string; cells?: Record<string, string>; conflict?: { requirement: string; code: string } }
   | { write: false; reason: DifferenceKind | 'omitted' | 'absent' };
@@ -193,7 +215,10 @@ const choiceLabels = (t: Translate): Record<Choice, string> =>
 export function conditionSheet(run: ManualRun, t: Translate): OutputSheet {
   const found = new Map<string, { condition: string; on: boolean; places: Set<string> }>();
   const all = [...Object.values(run.results), ...run.extras].flatMap((entry) => entry.evidence);
-  for (const { condition, compiled, file, line } of all) {
+  for (const { condition: written, compiled: state, leftOut, file, line } of all) {
+    // Code the linker dropped is as little in the product as code left out by a condition.
+    const condition = leftOut ? t(`${KEY}.leftOut`, { name: leftOut }) : written;
+    const compiled = leftOut ? 'skipped' : state;
     if (!condition || (compiled !== 'compiled' && compiled !== 'skipped')) continue;
     const key = `${compiled}\n${condition}`;
     const entry = found.get(key) ?? { condition, on: compiled === 'compiled', places: new Set<string>() };
@@ -220,7 +245,13 @@ export async function writeConfirmation(
   t: Translate
 ): Promise<void> {
   const labels = choiceLabels(t);
-  const rows = differences(run).toSorted((a, b) => Number(a.suggested !== null) - Number(b.suggested !== null));
+  const fresh = newDifferences(run);
+  const urgency = ({ ref, suggested }: Difference) => (fresh.has(ref) ? 0 : 2) + Number(suggested !== null);
+  const rows = differences(run).toSorted((a, b) => urgency(a) - urgency(b));
+  const decidedText = ({ ref, suggested }: Difference): string => {
+    const choice = run.decisions?.[ref]?.choice ?? suggested;
+    return choice ? labels[choice] : '';
+  };
   const chapterChoices = [t(`${KEY}.chapter.keep`), t(`${KEY}.chapter.delete`)];
   const sheets: OutputSheet[] = [
     {
@@ -235,6 +266,7 @@ export async function writeConfirmation(
         { title: t(`${KEY}.column.evidence`), width: 44 },
         { title: t(`${KEY}.column.choice`), width: 16, choices: Object.values(labels), input: true },
         { title: t(`${KEY}.column.value`), width: 34, input: true },
+        ...(run.update ? [{ title: t(`${KEY}.column.new`), width: 10 }] : []),
       ],
       rows: rows.map((row) => [
         row.ref,
@@ -244,8 +276,9 @@ export async function writeConfirmation(
         row.actual,
         t(`${KEY}.kind.${row.kind}`),
         evidenceText(row.evidence),
-        row.suggested ? labels[row.suggested] : '',
-        '',
+        decidedText(row),
+        run.decisions?.[row.ref]?.value ?? '',
+        ...(run.update ? [fresh.has(row.ref) ? t(`${KEY}.isNew`) : ''] : []),
       ]),
     },
     {
@@ -262,7 +295,7 @@ export async function writeConfirmation(
         module
           ? t(`${KEY}.chapter.generated`, { module })
           : t(byHand ? `${KEY}.chapter.by_hand` : `${KEY}.chapter.fixed`),
-        '',
+        run.chapters[id] ? t(`${KEY}.chapter.${run.chapters[id]}`) : '',
       ]),
     },
     conditionSheet(run, t),

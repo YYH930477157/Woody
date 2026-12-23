@@ -647,7 +647,7 @@ async function toolDocLibrary(params) {
   return callWoody(request, 'The document library', op === 'add' ? DOC_LIBRARY_ADD_TIMEOUT_MS : PLANE_ITEM_TIMEOUT_MS);
 }
 
-const MANUAL_OPS = ['survey', 'start', 'next', 'submit', 'decide', 'status'];
+const MANUAL_OPS = ['survey', 'start', 'next', 'submit', 'decide', 'update', 'status'];
 /** Reading a large list, looking up evidence in the build and writing the manual take a while. */
 const MANUAL_TIMEOUT_MS = 3 * 60 * 1000;
 
@@ -1024,19 +1024,26 @@ const TOOLS = [
   {
     name: 'manual_run',
     description:
-      "Writes the product's user manual (Word) from its standard requirement list (Excel) and its code, piece by piece; the state is kept in the project, so a new session goes on where the last one stopped. survey (list) shows the modules and tables of the list, the chapters of the company template and the configured build; start (list, data) begins with your plan; next gives the next piece of work with everything it needs and how to hand it in; submit (unit, data) hands it in and says what is wrong with it; decide (file, or skip) takes the user's decisions; status shows the progress. Follow what next says until it reports the finished files.",
+      "Writes the product's user manual (Word) from its standard requirement list (Excel) and its code, piece by piece; the state is kept in the project, so a new session goes on where the last one stopped. survey (list) shows the modules and tables of the list, the chapters of the company template and the configured build; start (list, data) begins with your plan; next gives the next piece of work with everything it needs and how to hand it in; submit (unit, data) hands it in and says what is wrong with it; decide (file, or skip) takes the user's decisions; update (list) brings a manual that was started before to a new list and the code as it is now, and only gives out what changed; status shows the progress. Follow what next says until it reports the finished files.",
     inputSchema: {
       type: 'object',
       properties: {
         op: { type: 'string', enum: MANUAL_OPS },
-        list: { type: 'string', description: 'survey, start: the standard requirement list (.xlsx).' },
-        sheet: { type: 'string', description: 'survey, start: the main sheet, when survey chose the wrong one.' },
+        list: { type: 'string', description: 'survey, start, update: the standard requirement list (.xlsx).' },
+        sheet: {
+          type: 'string',
+          description: 'survey, start, update: the main sheet, when survey chose the wrong one.',
+        },
         unit: {
           type: 'string',
           description:
             'submit: the unit id that next gave. next: only to read a chapter somebody else wrote (review-1).',
         },
-        data: { type: 'object', description: 'start, submit: an object in the form that survey or next describes.' },
+        data: {
+          type: 'object',
+          description:
+            'start, submit: an object in the form that survey or next describes. update: {"output": "<full path>.docx", "cover": [{"from", "to"}]} when they change.',
+        },
         file: { type: 'string', description: 'decide: the workbook the user filled in.' },
         skip: {
           type: 'boolean',

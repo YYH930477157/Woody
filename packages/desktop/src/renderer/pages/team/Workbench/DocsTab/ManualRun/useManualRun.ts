@@ -25,12 +25,15 @@ export function useManualRun(team_id: string) {
   return { state: data ?? null, refresh: mutate };
 }
 
-const KNOWN = ['noExpert', 'noTools', 'running', 'noProject', 'notChecked'];
+const KNOWN = ['noExpert', 'noTools', 'running', 'noProject', 'notChecked', 'templateChanged'];
+const LIST_ERRORS = ['manual.noMainSheet', 'manual.noSuchSheet', 'unreadable'];
 
 /** What to tell the user about a failed call; the main process sends manualRun.* keys. */
 export function manualError(t: TFunction, error: unknown): string {
   const [key, ...details] = (error instanceof Error ? error.message : String(error)).split('\n');
   const name = key.replace(/^manualRun\./, '');
   if (name === 'workbook') return t(`${MANUAL_K}.errors.workbook`, { problems: details.slice(1).join(' ') });
+  if (name === 'typeGone') return t(`${MANUAL_K}.errors.typeGone`, { types: details.join(' ') });
+  if (LIST_ERRORS.includes(key)) return t(`${MANUAL_K}.errors.noList`);
   return t(`${MANUAL_K}.errors.${KNOWN.includes(name) ? name : 'failed'}`);
 }

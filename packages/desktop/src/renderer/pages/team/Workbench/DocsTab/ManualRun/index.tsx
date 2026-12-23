@@ -10,7 +10,7 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { ipcBridge } from '@/common';
 import { emitter } from '@/renderer/utils/emitter';
-import type { ManualState } from '@/common/types/todo/manualRun';
+import type { ManualState, ManualView } from '@/common/types/todo/manualRun';
 import DecisionDrawer from './DecisionDrawer';
 import { manualError, MANUAL_K } from './useManualRun';
 
@@ -26,13 +26,15 @@ const COLOR: Record<Shown, string> = {
   idle: 'gray',
 };
 
+const isChecked = ({ placed, checked }: ManualView): boolean => placed && checked.done === checked.total;
+
 /** What the state means to the user: a manual can also be in work without Woody handing it out. */
 export function shownState({ run, drive }: ManualState): Shown {
   if (drive?.state === 'running') return 'running';
   // A new manual that could not be planned: the one before it is still there, but not what the user asked for.
   if (drive?.step?.kind === 'plan' && ['stopped', 'stuck', 'failed'].includes(drive.state)) return drive.state;
   if (run?.built) return run.built.draft ? 'draft' : 'done';
-  if (run && !run.decided && run.checked.done === run.checked.total) return 'waiting';
+  if (run && !run.decided && isChecked(run)) return 'waiting';
   return drive && drive.state !== 'waiting' && drive.state !== 'done' ? drive.state : 'idle';
 }
 
@@ -55,11 +57,14 @@ export default function ManualRun({
   state,
   onChanged,
   onRestart,
+  onUpdate,
 }: {
   team_id: string;
   state: ManualState;
   onChanged: () => void;
   onRestart: () => void;
+  /** Brings the manual to a new list or new code. */
+  onUpdate: () => void;
 }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
@@ -92,16 +97,18 @@ export default function ManualRun({
     });
   };
 
-  const checked = Boolean(run && run.checked.done === run.checked.total);
-  const decision = !run?.decided
-    ? checked
-      ? t(`${MANUAL_K}.decideWaiting`, { count: run?.undecided ?? 0 })
-      : ''
-    : run.differences === 0
-      ? t(`${MANUAL_K}.decideNone`)
-      : run.undecided > 0
-        ? t(`${MANUAL_K}.decideDraft`, { count: run.undecided })
-        : t(`${MANUAL_K}.decideDone`);
+  const checked = Boolean(run && isChecked(run));
+  // An update keeps the decisions made before while it checks.
+  const decision =
+    !run || !checked
+      ? ''
+      : !run.decided
+        ? t(`${MANUAL_K}.decideWaiting`, { count: run.undecided })
+        : run.differences === 0
+          ? t(`${MANUAL_K}.decideNone`)
+          : run.undecided > 0
+            ? t(`${MANUAL_K}.decideDraft`, { count: run.undecided })
+            : t(`${MANUAL_K}.decideDone`);
   const canResume = ['stopped', 'stuck', 'failed', 'idle'].includes(shown);
 
   return (
@@ -154,6 +161,11 @@ export default function ManualRun({
             </Button>
           )}
           {run && shown !== 'running' && (
+            <Button size='mini' data-testid='manual-run-update' onClick={onUpdate}>
+              {t(`${MANUAL_K}.openUpdate`)}
+            </Button>
+          )}
+          {run && shown !== 'running' && (
             <Button size='mini' type='text' data-testid='manual-run-restart' onClick={onRestart}>
               {t(`${MANUAL_K}.startNew`)}
             </Button>
@@ -199,6 +211,18 @@ export default function ManualRun({
               </Tag>
             ))}
           </div>
+          {run.update && (
+            <div className='text-12px text-t-tertiary' data-testid='manual-run-updated'>
+              {t(`${MANUAL_K}.updateInfo`, {
+                ...run.update.list,
+                recheck: run.update.recheck,
+                code:
+                  run.update.code === null
+                    ? t(`${MANUAL_K}.updateCodeUnknown`)
+                    : t(`${MANUAL_K}.updateCode`, { count: run.update.code }),
+              })}
+            </div>
+          )}
           {!run.built &&
             run.not_covered.map(({ modules, why }) => (
               <div key={modules.join()} className='text-12px text-t-tertiary'>
@@ -243,6 +267,7 @@ export default function ManualRun({
         <DecisionDrawer
           team_id={team_id}
           workbook={run.confirm}
+          updating={run.update !== null}
           onClose={() => setDeciding(false)}
           onDecided={() => {
             setDeciding(false);

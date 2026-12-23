@@ -9,11 +9,12 @@
  * entry the manual owes the reader has a place, and nothing of the code or its keys shows.
  */
 
+import { createHash } from 'crypto';
 import { z } from 'zod';
 import { MASK, maskSecrets } from '../docLibrary/excel/secrets';
 import { tableOf } from './checking';
 import { differenceMap, outcomeOf, refsOf, type Difference, type Translate } from './confirmation';
-import { expandRefs } from './list';
+import { expandRefs, factColumns, isInternal } from './list';
 import { parseChapter, plainText, type Content } from './office/content';
 import { figuresIn, tablesIn, type Chapter, type WordFile } from './office/template';
 import type { FilledTable } from './office/word';
@@ -50,10 +51,56 @@ export function owedRefs(run: ManualRun, module: ManualModule, known: ReadonlyMa
   return [...refsOf(run, module), ...extras].filter((ref) => outcomeOf(run, ref, known).write);
 }
 
+/** What the text of a chapter rests on, by entry; empty for one that is not in the manual. */
+export function factsBy(
+  run: ManualRun,
+  module: ManualModule,
+  known: ReadonlyMap<string, Difference>
+): Record<string, string> {
+  const extras = run.extras.filter((extra) => extra.module === module.name).map((extra) => extra.id);
+  const factOf = (ref: string): string => {
+    const outcome = outcomeOf(run, ref, known);
+    if (!outcome.write) return '';
+    const { text, cells, conflict } = outcome;
+    const table = tableOf(run, ref.split(':')[0]);
+    const row = table?.rows.find((entry) => entry.ref === ref);
+    const own = run.decisions?.[ref]?.choice === 'value' ? text : '';
+    if (table && row) {
+      // By title and without empty cells: a new column only matters where it says something.
+      const listed = factColumns(table).flatMap((column) => {
+        const cell = row.cells[table.columns.indexOf(column)];
+        return cell ? [[column, cell]] : [];
+      });
+      return JSON.stringify([listed, cells, conflict?.code, own]);
+    }
+    const item = run.list.items.find((entry) => entry.ref === ref);
+    const result = run.results[ref];
+    return JSON.stringify([text, conflict, item?.title, item?.notes, result?.verdict === 'match' ? result.value : '']);
+  };
+  return Object.fromEntries(
+    [...refsOf(run, module), ...extras].map((ref) => [
+      ref,
+      factOf(ref) && createHash('sha1').update(factOf(ref)).digest('base64').slice(0, 12),
+    ])
+  );
+}
+
+/** Entries that say something else than when this chapter was written. */
+export function changedSince(
+  run: ManualRun,
+  module: ManualModule,
+  text: ChapterText,
+  known: ReadonlyMap<string, Difference>
+): string[] {
+  if (!text.facts) return [];
+  const now = factsBy(run, module, known);
+  return [...new Set([...Object.keys(text.facts), ...Object.keys(now)])].filter(
+    (ref) => (text.facts![ref] ?? '') !== (now[ref] ?? '')
+  );
+}
+
 /** A cell that is a constant and nothing else, such as `DOOR_OPEN`. */
 const LONE_CONSTANT = /^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$/;
-/** Columns about who does what until when. */
-const INTERNAL_COLUMN = /负责人|责任人|进展|进度|需求确认|owner|assignee|responsible|progress/i;
 
 /** A table for the manual, its cells as the user decided them. Open differences show both values. */
 export function fillTable(
@@ -80,7 +127,7 @@ export function fillTable(
     );
     return { table, refs: [], problems };
   }
-  const internal = spec.columns.flatMap(({ from }) => (from && INTERNAL_COLUMN.test(from) ? [from] : []));
+  const internal = spec.columns.flatMap(({ from }) => (from && isInternal(from) ? [from] : []));
   if (internal.length) problems.push(`column ${internal.join(', ')}: internal to the project, not for customers`);
   const applies = new Set(run.plan.modules.flatMap((module) => refsOf(run, module)));
   const shown: string[] = [];

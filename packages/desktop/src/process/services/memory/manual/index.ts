@@ -16,59 +16,68 @@ import fs from 'fs';
 import path from 'path';
 import { z } from 'zod';
 import type { ChapterLabel } from '@/common/types/todo/docStandards';
-import type { ManualDecisions, ManualListInfo, ManualQuestions, ManualView } from '@/common/types/todo/manualRun';
+import type {
+  ManualBuilds,
+  ManualChanges,
+  ManualDecisions,
+  ManualListInfo,
+  ManualQuestions,
+  ManualView,
+} from '@/common/types/todo/manualRun';
 import { acceptCheck, checkUnits, type CompiledLines } from './checking';
 import {
-  conditionSheet,
   differenceMap,
   differences,
-  evidenceText,
-  outcomeOf,
   readConfirmation,
   refsOf,
-  requirementText,
   undecided,
   writeConfirmation,
-  type Outcome,
   type Translate,
+  waitsForUser,
   writtenModules,
 } from './confirmation';
-import { checkManual, leftFromTemplate } from './finalCheck';
+import { checkManual, leftFromTemplate } from './office/finalCheck';
 import { readRequirementList } from './list';
 import { chapterSources, LABEL_LEVELS } from './office/sources';
 import { chapterText, openWord, type Chapter, type WordFile } from './office/template';
-import { workbookEntries } from './office/workbook';
+import { writeTrace } from './office/trace';
 import { buildWord, type Built } from './office/word';
-import { writeZip } from './office/zip';
 import {
   chapterLabel,
   checkText,
   factsText,
   namelessOf,
   notCovered,
+  placeText,
   problemsText,
   reviewText,
   surveyText,
   writeText,
 } from './texts';
 import { VERDICTS, type ChapterText, type ManualModule, type ManualPlan, type ManualRun } from './types';
+import { compareCode, takeSnapshot, type CodeSnapshot, type IsOff, type SnapshotBuild } from './update/codeChanges';
+import { countRecheck, outlineOf, rebase, restoreDecisions, type UpdateInput } from './update/rebase';
 import { listInfoOf, questionsOf, viewOf } from './workbench/view';
-import { owedRefs, prepareChapter, readChapter } from './writing';
+import { changedSince, factsBy, owedRefs, prepareChapter, readChapter } from './writing';
 
 export type ManualDependencies = {
   /** The company template of the user manual, from the document standards. */
   template: () => string | null;
   /** Which of its chapters are written or filled in by hand; without any, the agent chooses. */
   chapters?: () => ChapterLabel[];
-  /** The configured build's name, or null without one. */
-  build: (workspace: string) => Promise<string | null>;
-  compiled: (workspace: string) => CompiledLines;
+  /** The name of the chosen build, of the configured one when none is chosen, or null without one. */
+  build: (workspace: string, chosen?: string) => Promise<string | null>;
+  /** Keil and IAR targets of the project, by the names they are chosen by. */
+  builds?: (workspace: string) => Promise<string[]>;
+  /** What the command lines of the build define. */
+  inputs?: (workspace: string, chosen?: string) => Promise<SnapshotBuild['inputs']>;
+  compiled: (workspace: string, chosen?: string) => CompiledLines;
   t: Translate;
   now?: () => number;
 };
 
 export type ManualRequest = {
-  op: 'survey' | 'start' | 'next' | 'submit' | 'decide' | 'status';
+  op: 'survey' | 'start' | 'next' | 'submit' | 'decide' | 'update' | 'status';
   list?: string;
   sheet?: string;
   unit?: string;
@@ -90,6 +99,8 @@ export type ManualOrder = {
   types: string[];
   output: string;
   review: boolean;
+  /** A Keil or IAR target; the configured build when left out. */
+  build?: string;
   /** Gives up the manual in work. */
   restart?: boolean;
 };
@@ -98,7 +109,7 @@ export type ManualOrder = {
 export type ManualStep =
   | { kind: 'plan' | 'decide' | 'build' }
   | {
-      kind: 'check' | 'write' | 'review';
+      kind: 'place' | 'check' | 'write' | 'review';
       unit: string;
       group: string;
       title: string;
@@ -111,29 +122,20 @@ export type ManualStep =
 const KEY = 'team.workbench.docs.manualRun';
 const FACTS_INLINE_CHARS = 14_000;
 
-const planSchema = z.object({
-  types: z.array(z.string().trim().min(1)).default([]),
-  output: z.string().trim().min(1).max(1024),
-  modules: z
-    .array(
-      z.object({
-        name: z.string().trim().min(1).max(100),
-        from: z.array(z.string().trim().min(1)).default([]),
-        tables: z.array(z.string().trim().min(1)).default([]),
-        chapter: z.string().trim().min(1).max(20),
-      })
-    )
-    .min(1)
-    .max(40),
-  cover: z
-    .array(
-      z.object({
-        from: z.string().trim().min(2).max(200),
-        to: z.string().max(200),
-        everywhere: z.boolean().optional(),
-      })
-    )
-    .default([]),
+const coverSchema = z.array(
+  z.object({
+    from: z.string().trim().min(2).max(200),
+    to: z.string().max(200),
+    everywhere: z.boolean().optional(),
+  })
+);
+const moduleSchema = z.object({
+  name: z.string().trim().min(1).max(100),
+  from: z.array(z.string().trim().min(1)).default([]),
+  tables: z.array(z.string().trim().min(1)).default([]),
+  chapter: z.string().trim().min(1).max(20),
+});
+const leavesOut = {
   not_covered: z
     .array(
       z
@@ -148,6 +150,27 @@ const planSchema = z.object({
   no_entries: z
     .array(z.object({ chapter: z.string().trim().min(1).max(20), why: z.string().trim().min(3).max(500) }))
     .default([]),
+};
+const planSchema = z.object({
+  types: z.array(z.string().trim().min(1)).default([]),
+  output: z.string().trim().min(1).max(1024),
+  modules: z.array(moduleSchema).min(1).max(40),
+  cover: coverSchema.default([]),
+  build: z.string().trim().min(1).max(1024).optional(),
+  ...leavesOut,
+});
+/** What an update adds to the plan: more for a module there is, or a module of its own. */
+const placeSchema = z.object({
+  modules: z
+    .array(moduleSchema.extend({ chapter: z.string().trim().min(1).max(20).optional() }))
+    .max(40)
+    .default([]),
+  ...leavesOut,
+});
+const updateSchema = z.object({
+  output: z.string().trim().min(1).max(1024).optional(),
+  cover: coverSchema.optional(),
+  build: z.string().trim().min(1).max(1024).optional(),
 });
 
 const reviewSchema = z.object({
@@ -158,9 +181,6 @@ const reviewSchema = z.object({
 
 const squeezed = (text: string): string => text.replace(/\s+/g, ' ').trim();
 const inside = (chapter: Chapter, other: Chapter): boolean => other.start <= chapter.start && other.end >= chapter.end;
-
-/** Why something is left out does not matter to the text. */
-const shownAs = (outcome: Outcome): string => (outcome.write ? JSON.stringify(outcome) : '');
 
 class Refusal extends Error {}
 const refuse = (text: string): never => {
@@ -173,6 +193,7 @@ const exists = (file: string): Promise<boolean> =>
     () => false
   );
 
+const isWordPath = (file: string): boolean => path.isAbsolute(file) && /\.docx$/i.test(file);
 const reviewUnit = (writeUnit: string): string => writeUnit.replace('write-', 'review-');
 
 /** `C:\out\a.docx` with a suffix before the extension, and with another extension. */
@@ -260,44 +281,61 @@ export function createManualService(deps: ManualDependencies) {
     const given = order?.list ?? request.list;
     if (!given) return refuse('Give list: the standard requirement list (.xlsx).');
     const file = path.resolve(workspace, given);
-    const [list, word, build] = await Promise.all([
+    const [list, word, build, builds] = await Promise.all([
       readRequirementList(file, order ? order.sheet : request.sheet),
       openTemplate(),
-      deps.build(workspace),
+      deps.build(workspace, order?.build),
+      deps.builds?.(workspace) ?? [],
     ]);
     const run = order ? null : await load(workspace);
     const note = order
       ? `\n\nThe user already chose the types (${order.types.join(', ') || 'none'}) and the output file: leave them out of data and do not ask.`
       : run
-        ? `\n\nThis project already has a manual in work (${run.plan.output}): call next to go on with it, or start with restart: true to give it up.`
+        ? `\n\nThis project already has a manual in work (${run.plan.output}): call next to go on with it, update to bring it to a new list or new code, or start with restart: true to give it up.`
         : '';
-    return { text: surveyText(list, word, build, chapterSources(word.chapters, deps.chapters?.() ?? [])) + note };
+    return {
+      text: surveyText(list, word, build, chapterSources(word.chapters, deps.chapters?.() ?? []), builds) + note,
+    };
   };
 
-  /** The chapters to write as the document standards mark them, and what is wrong with a plan's choice. */
-  const sourceProblems = (word: WordFile, plan: ManualPlan, chosen: (Chapter | undefined)[]): string[] => {
+  /** The main chapters the document standards mark: those to write, and those a person fills in. */
+  const markedChapters = (word: WordFile) => {
     const sources = chapterSources(word.chapters, deps.chapters?.() ?? []);
     const top = (source: string) =>
       word.chapters.filter((_, index) => sources[index].source === source && !sources[index].inherited);
-    const wanted = top('generated');
-    const byHand = top('by_hand');
-    plan.by_hand = byHand.map((chapter) => chapter.id);
+    return { wanted: top('generated'), byHand: top('by_hand') };
+  };
+
+  /** Modules of the list with something to say, and detail tables, that no module of the plan takes. */
+  const uncovered = (plan: ManualPlan, list: ManualRun['list']) => {
+    const taken = new Set(
+      [...plan.modules, ...(plan.not_covered ?? [])].flatMap(({ from }) => from.map((name) => name.toLowerCase()))
+    );
+    const modules = new Map<string, number>();
+    for (const { module, supported, struck } of list.items) {
+      const name = module.trim();
+      if (name && supported !== false && !struck && !taken.has(name.toLowerCase()))
+        modules.set(name, (modules.get(name) ?? 0) + 1);
+    }
+    const placed = new Set([...plan.modules, ...(plan.not_covered ?? [])].flatMap(({ tables }) => tables ?? []));
+    return { modules, tables: list.tables.filter(({ id }) => !placed.has(id)) };
+  };
+
+  /** What a plan has no place for yet: parts of the list, and chapters that are to be written. */
+  const withoutPlace = (plan: ManualPlan, list: ManualRun['list'], word: WordFile): string[] => {
+    const { modules, tables } = uncovered(plan, list);
     const none = new Set(plan.no_entries?.map((entry) => entry.chapter));
-    const names = wanted.map((chapter) => `${chapter.id} ${chapterLabel(chapter)}`).join(', ');
     return [
-      ...chosen.flatMap((chapter, index) => {
-        if (!chapter) return [];
-        const { name } = plan.modules[index];
-        const filled = byHand.find((entry) => inside(chapter, entry) || inside(entry, chapter));
-        if (filled) return [`${name}: a person fills in ${filled.id} ${chapterLabel(filled)}; take another chapter`];
-        return wanted.length && !wanted.includes(chapter)
-          ? [
-              `${name}: the document standards do not mark ${chapter.id} ${chapterLabel(chapter)} to be written; take one of ${names}`,
-            ]
-          : [];
-      }),
-      ...wanted
-        .filter((chapter) => !chosen.includes(chapter) && !none.has(chapter.id))
+      ...[...modules].map(
+        ([name, count]) =>
+          `the list's module "${name}" (${count} entries) is in no module: add it to from of one, or name it in not_covered with the reason`
+      ),
+      ...tables.map(
+        ({ id, title }) =>
+          `the detail table ${id} "${title}" is in no module: add it to tables of one, or name it in tables of not_covered with the reason`
+      ),
+      ...markedChapters(word)
+        .wanted.filter(({ id }) => !none.has(id) && !plan.modules.some(({ chapter }) => chapter === id))
         .map(
           (chapter) =>
             `${chapter.id} ${chapterLabel(chapter)} is to be written: give it a module, or put it in no_entries`
@@ -305,30 +343,82 @@ export function createManualService(deps: ManualDependencies) {
     ];
   };
 
-  /** Modules of the list with something to say, and detail tables, that no module of the plan takes. */
-  const uncovered = (plan: ManualPlan, list: ManualRun['list']): string[] => {
-    const taken = new Set(
-      [...plan.modules, ...(plan.not_covered ?? [])].flatMap(({ from }) => from.map((name) => name.toLowerCase()))
-    );
-    const counts = new Map<string, number>();
-    for (const { module, supported, struck } of list.items) {
-      const name = module.trim();
-      if (name && supported !== false && !struck && !taken.has(name.toLowerCase()))
-        counts.set(name, (counts.get(name) ?? 0) + 1);
-    }
-    const placed = new Set([...plan.modules, ...(plan.not_covered ?? [])].flatMap(({ tables }) => tables ?? []));
+  /** What does not fit in a plan. An update only looks at the modules it was given. */
+  const planProblems = (plan: ManualPlan, list: ManualRun['list'], word: WordFile, given = plan.modules): string[] => {
+    const known = new Set(list.items.map((item) => item.module.trim().toLowerCase()));
+    const { not_covered = [], no_entries = [] } = plan;
+    const chapterFor = ({ chapter }: ManualModule) => word.chapters.find(({ id }) => id === chapter);
+    const { wanted, byHand } = markedChapters(word);
+    const names = wanted.map((chapter) => `${chapter.id} ${chapterLabel(chapter)}`).join(', ');
+    const noModule = (from: readonly string[]) => from.filter((name) => !known.has(name.toLowerCase()));
+    const noTable = (tables: readonly string[]) => tables.filter((id) => !list.tables.some((table) => table.id === id));
     return [
-      ...[...counts].map(
-        ([name, count]) =>
-          `the list's module "${name}" (${count} entries) is in no module: add it to from of one, or name it in not_covered with the reason`
-      ),
-      ...list.tables
-        .filter(({ id }) => !placed.has(id))
-        .map(
-          ({ id, title }) =>
-            `the detail table ${id} "${title}" is in no module: add it to tables of one, or name it in tables of not_covered with the reason`
-        ),
+      ...given.flatMap((module) => [
+        ...noModule(module.from).map((name) => `${module.name}: the list has no module "${name}"`),
+        ...noTable(module.tables).map((id) => `${module.name}: no detail table ${id}`),
+        ...(module.from.length + module.tables.length ? [] : [`${module.name}: give from or tables`]),
+        ...(chapterFor(module) ? [] : [`${module.name}: the template has no chapter ${module.chapter}`]),
+      ]),
+      ...given.flatMap((module) => {
+        const chapter = chapterFor(module);
+        const holds = plan.modules.some((entry) => {
+          const other = entry === module ? undefined : chapterFor(entry);
+          return chapter && other && (inside(other, chapter) || inside(chapter, other));
+        });
+        return holds ? [`${module.name}: its chapter holds the chapter of another module; put them in one module`] : [];
+      }),
+      ...(new Set(plan.modules.map((module) => module.name.toLowerCase())).size === plan.modules.length
+        ? []
+        : ['modules: every module needs its own name']),
+      ...not_covered.flatMap(({ from, tables = [] }) => [
+        ...noModule(from).map((name) => `not_covered: the list has no module "${name}"`),
+        ...noTable(tables).map((id) => `not_covered: no detail table ${id}`),
+      ]),
+      ...no_entries
+        .filter(({ chapter }) => !word.chapters.some((entry) => entry.id === chapter))
+        .map(({ chapter }) => `no_entries: the template has no chapter ${chapter}`),
+      ...given.flatMap((module) => {
+        const chapter = chapterFor(module);
+        if (!chapter) return [];
+        const filled = byHand.find((entry) => inside(chapter, entry) || inside(entry, chapter));
+        if (filled)
+          return [`${module.name}: a person fills in ${filled.id} ${chapterLabel(filled)}; take another chapter`];
+        return wanted.length && !wanted.includes(chapter)
+          ? [
+              `${module.name}: the document standards do not mark ${chapter.id} ${chapterLabel(chapter)} to be written; take one of ${names}`,
+            ]
+          : [];
+      }),
+      ...withoutPlace(plan, list, word),
     ];
+  };
+
+  const codeFile = (workspace: string, run: ManualRun): string | null =>
+    run.code ? path.join(folderOf(workspace), run.code) : null;
+  /** The marks of the code the answers were given for; null when they are not known. */
+  const readSnapshot = async (workspace: string, run: ManualRun): Promise<CodeSnapshot | null> => {
+    const file = codeFile(workspace, run);
+    const text = file && (await fs.promises.readFile(file, 'utf8').catch((): null => null));
+    if (!text) return null;
+    try {
+      const snapshot = JSON.parse(text) as CodeSnapshot;
+      return snapshot.version === 1 ? snapshot : null;
+    } catch {
+      return null;
+    }
+  };
+  /** Saves a run with the marks of its code; those of the run before are of no more use. */
+  const saveWithCode = async (workspace: string, run: ManualRun, code: CodeSnapshot, before: ManualRun | null) => {
+    run.code = `code-${run.update?.at ?? run.created_at}.json`;
+    await fs.promises.mkdir(folderOf(workspace), { recursive: true });
+    await fs.promises.writeFile(codeFile(workspace, run)!, JSON.stringify(code), 'utf8');
+    if (before) {
+      const archive = path.join(folderOf(workspace), `run-${before.update?.at ?? before.created_at}.json`);
+      await fs.promises.copyFile(runFile(workspace), archive);
+    }
+    await save(workspace, run);
+    const old = before && before.code !== run.code ? codeFile(workspace, before) : null;
+    if (old) await fs.promises.rm(old, { force: true });
   };
 
   const start = async (workspace: string, given: ManualRequest): Promise<Reply> => {
@@ -339,14 +429,19 @@ export function createManualService(deps: ManualDependencies) {
           list: order.list,
           sheet: order.sheet,
           restart: order.restart,
-          data: { ...(given.data as object | undefined), types: order.types, output: order.output },
+          data: {
+            ...(given.data as object | undefined),
+            types: order.types,
+            output: order.output,
+            build: order.build,
+          },
         }
       : given;
     if (!request.list) return refuse('Give list: the standard requirement list (.xlsx).');
     const before = await load(workspace);
     if (before && !request.restart) {
       return refuse(
-        `A manual is already in work (${before.plan.output}). Call next to go on with it. Only when the user wants to give it up: start with restart: true.`
+        `A manual is already in work (${before.plan.output}). Call next to go on with it, or update to bring it to a new list or new code. Only when the user wants to give it up: start with restart: true.`
       );
     }
     const parsed = planSchema.safeParse(request.data);
@@ -354,7 +449,7 @@ export function createManualService(deps: ManualDependencies) {
       const issues = parsed.error.issues.map((issue) => `${issue.path.join('.') || 'data'}: ${issue.message}`);
       return refuse(`The plan is not complete:\n${problemsText(issues)}`);
     }
-    const { types, output, modules, cover, not_covered, no_entries } = parsed.data;
+    const { types, output, modules, cover, not_covered, no_entries, build } = parsed.data;
     const plan = {
       list: path.resolve(workspace, request.list),
       ...(request.sheet ? { sheet: request.sheet } : {}),
@@ -364,12 +459,15 @@ export function createManualService(deps: ManualDependencies) {
       cover,
       not_covered,
       no_entries,
+      ...(build ? { build } : {}),
       ...(order?.review ? { review: true } : {}),
     } as ManualPlan;
-    const [{ candidates: _candidates, ...list }, word] = await Promise.all([
+    const [{ candidates: _candidates, ...list }, word, builds] = await Promise.all([
       readRequirementList(plan.list, request.sheet),
       openTemplate(),
+      deps.builds?.(workspace) ?? [],
     ]);
+    plan.by_hand = markedChapters(word).byHand.map((chapter) => chapter.id);
     const run: ManualRun = {
       version: 1,
       created_at: now(),
@@ -380,57 +478,21 @@ export function createManualService(deps: ManualDependencies) {
       extras: [],
       confirm: null,
       decisions: null,
+      outline: outlineOf(word.chapters),
       chapters: {},
       written: {},
       outputs: {},
     };
     const marks = new Set(list.tables.flatMap((table) => table.marks));
-    const chosen = plan.modules.map((module) => word.chapters.find((chapter) => chapter.id === module.chapter));
-    const known = new Set(list.items.map((item) => item.module.trim().toLowerCase()));
     const problems = [
-      ...(path.isAbsolute(output) && /\.docx$/i.test(output) ? [] : ['output: give a full path ending in .docx']),
+      ...(isWordPath(output) ? [] : ['output: give a full path ending in .docx']),
       ...types.filter((type) => !marks.has(type)).map((type) => `types: no table has a tick column "${type}"`),
-      ...plan.modules.flatMap((module, index) => [
-        ...module.from
-          .filter((name) => !known.has(name.toLowerCase()))
-          .map((name) => `${module.name}: the list has no module "${name}"`),
-        ...module.tables
-          .filter((id) => !list.tables.some((table) => table.id === id))
-          .map((id) => `${module.name}: no detail table ${id}`),
-        ...(module.from.length + module.tables.length ? [] : [`${module.name}: give from or tables`]),
-        ...(chosen[index] ? [] : [`${module.name}: the template has no chapter ${module.chapter}`]),
-      ]),
-      ...chosen.flatMap((chapter, index) =>
-        chosen.some(
-          (other, at) => at !== index && chapter && other && other.start >= chapter.start && other.end <= chapter.end
-        )
-          ? [`${plan.modules[index].name}: its chapter holds the chapter of another module; put them in one module`]
-          : []
-      ),
-      ...(new Set(plan.modules.map((module) => module.name.toLowerCase())).size === plan.modules.length
-        ? []
-        : ['modules: every module needs its own name']),
-      ...not_covered.flatMap(({ from }) =>
-        from
-          .filter((name) => !known.has(name.toLowerCase()))
-          .map((name) => `not_covered: the list has no module "${name}"`)
-      ),
-      ...not_covered.flatMap(({ tables }) =>
-        tables
-          .filter((id) => !list.tables.some((table) => table.id === id))
-          .map((id) => `not_covered: no detail table ${id}`)
-      ),
-      ...no_entries
-        .filter(({ chapter }) => !word.chapters.some((entry) => entry.id === chapter))
-        .map(({ chapter }) => `no_entries: the template has no chapter ${chapter}`),
-      ...uncovered(plan, list),
-      ...sourceProblems(word, plan, chosen),
+      ...(build && !builds.includes(build) ? [`build: there is no "${build}"; give one of ${builds.join('; ')}`] : []),
+      ...planProblems(plan, list, word),
     ];
     if (problems.length) return refuse(`The plan does not fit:\n${problemsText(problems)}`);
-    if (before) {
-      await fs.promises.rename(runFile(workspace), path.join(folderOf(workspace), `run-${before.created_at}.json`));
-    }
-    await save(workspace, run);
+    const [label, inputs] = await Promise.all([deps.build(workspace, build), deps.inputs?.(workspace, build) ?? null]);
+    await saveWithCode(workspace, run, await takeSnapshot(workspace, { label, inputs }), before);
     orders.delete(keyOf(workspace));
     const units = checkUnits(run);
     const entries = units.reduce((sum, unit) => sum + unit.refs.length, 0);
@@ -488,17 +550,24 @@ export function createManualService(deps: ManualDependencies) {
   };
 
   /** Everything written so far, ready for Word, with what is wrong with it. */
-  const chaptersFor = (run: ManualRun, word: WordFile) =>
-    writtenModules(run).map((module) => {
+  const chaptersFor = (run: ManualRun, word: WordFile) => {
+    const known = differenceMap(run);
+    return writtenModules(run).map((module) => {
       const chapter = chapterOf(word, module);
       const text = run.written[module.chapter];
       const ready = text ? prepareChapter(run, module, text, word, chapter, t) : null;
-      if (text?.changed?.length)
-        ready!.problems.unshift(`${text.changed.join(', ')}: decided otherwise by the user since`);
+      const changed = text ? changedSince(run, module, text, known) : [];
+      if (changed.length)
+        ready!.problems.unshift(`${changed.join(', ')}: something else holds since this was written (see the facts)`);
+      if (text?.gone?.length)
+        ready!.problems.unshift(
+          ...text.gone.map((entry) => `no longer in the list, take it out of the text: ${entry}`)
+        );
       if (Array.isArray(text?.review))
         ready!.problems.unshift(...text.review.map((problem) => `a second reader: ${problem}`));
       return { module, chapter, unit: `write-${run.plan.modules.indexOf(module) + 1}`, ready, text };
     });
+  };
 
   const removedIn = (run: ManualRun, word: WordFile): Chapter[] => {
     const marked = word.chapters.filter((chapter) => run.chapters[chapter.id] === 'delete');
@@ -506,50 +575,6 @@ export function createManualService(deps: ManualDependencies) {
     return marked.filter(
       (chapter) => ![...marked, ...rewritten].some((other) => other !== chapter && inside(chapter, other))
     );
-  };
-
-  const writeTrace = (run: ManualRun, file: string, word: WordFile): Promise<void> => {
-    const known = differenceMap(run);
-    const written = new Set(writtenModules(run));
-    const extra = run.extras.map((entry) => ({ module: entry.module, ref: entry.id }));
-    const refs = run.plan.modules.flatMap((module) => refsOf(run, module).map((ref) => ({ module: module.name, ref })));
-    const rows = [...refs, ...extra].map(({ module: name, ref }) => {
-      const module = run.plan.modules.find((entry) => entry.name === name);
-      const { title, text } = requirementText(run, ref);
-      const result = run.results[ref];
-      const found = run.extras.find((entry) => entry.id === ref);
-      const difference = known.get(ref);
-      const left = module && run.written[module.chapter]?.left_out.find((entry) => entry.ref.toUpperCase() === ref);
-      const chapter = module && word.chapters.find((entry) => entry.id === module.chapter);
-      const outcome = outcomeOf(run, ref, known);
-      const place =
-        !outcome.write || !module || !written.has(module)
-          ? t(`${KEY}.notWritten`)
-          : left
-            ? `${t(`${KEY}.notWritten`)}: ${left.why}`
-            : chapter
-              ? chapterLabel(chapter)
-              : '';
-      return [
-        ref,
-        name,
-        title,
-        text,
-        found ? found.text : [result?.value, result?.note].filter(Boolean).join('\n'),
-        t(`${KEY}.kind.${difference?.kind ?? (result?.verdict === 'absent' ? 'absent' : 'match')}`),
-        evidenceText((result ?? found)?.evidence ?? []),
-        run.decisions?.[ref] ? t(`${KEY}.choice.${run.decisions[ref].choice}`) : '',
-        place,
-      ];
-    });
-    const columns = ['ref', 'module', 'title', 'requirement', 'actual', 'verdict', 'evidence', 'choice', 'chapter'];
-    const widths = [10, 14, 26, 46, 46, 16, 44, 16, 24];
-    const sheet = {
-      name: t(`${KEY}.sheet.trace`),
-      columns: columns.map((column, index) => ({ title: t(`${KEY}.column.${column}`), width: widths[index] })),
-      rows,
-    };
-    return writeZip(file, workbookEntries([sheet, conditionSheet(run, t)]));
   };
 
   const build = async (workspace: string, run: ManualRun): Promise<Reply> => {
@@ -576,14 +601,18 @@ export function createManualService(deps: ManualDependencies) {
       });
     });
     const trace = await writeOutput(run, beside(run.plan.output, t(`${KEY}.file.trace`), '.xlsx'), (target) =>
-      writeTrace(run, target, word)
+      writeTrace(run, target, word, t)
     );
     const problems = await checkManual(run, word, file, written, removed, t(`${KEY}.by_hand`));
     const tables = written.flatMap((entry) => Object.values(entry.tables));
     const left = leftFromTemplate(run, word, [...written.map(({ chapter }) => chapter), ...removed]);
     const note = (name: string, found: readonly string[]) =>
       found.length ? [t(`${KEY}.note.${name}`, { list: found.join('; ') })] : [];
+    const updated = chapters.filter(({ text }) => text?.updated).map(({ chapter }) => chapterLabel(chapter));
     const notes = [
+      ...(run.update
+        ? [updated.length ? t(`${KEY}.note.updated`, { list: updated.join('; ') }) : t(`${KEY}.note.nothing_updated`)]
+        : []),
       ...note('by_hand', byHand.map(chapterLabel)),
       ...leftOut(run, word),
       ...note(
@@ -643,13 +672,17 @@ export function createManualService(deps: ManualDependencies) {
   const next = async (workspace: string, request: ManualRequest): Promise<Reply> => {
     const run = await current(workspace);
     if (request.unit?.startsWith('review-')) return review(workspace, run, request.unit);
+    if (run.update && !run.update.placed) {
+      const word = await openTemplate();
+      return { text: placeText(run, word, withoutPlace(run.plan, run.list, word)) };
+    }
     const units = checkUnits(run);
     const unit = units.find((entry) => !run.units_done.includes(entry.id));
     if (unit) {
       const position = `check ${units.indexOf(unit) + 1} of ${units.length}`;
-      return { text: checkText(run, unit, await deps.build(workspace), position) };
+      return { text: checkText(run, unit, await deps.build(workspace, run.plan.build), position) };
     }
-    if (!run.decisions) return askUser(workspace, run);
+    if (waitsForUser(run)) return askUser(workspace, run);
     const word = await openTemplate();
     const chapters = chaptersFor(run, word);
     const piece = chapters.find(({ ready }) => !ready || ready.problems.length > 0);
@@ -657,7 +690,13 @@ export function createManualService(deps: ManualDependencies) {
     const facts = await factsFor(workspace, run, piece.module, piece.unit);
     const before = path.join(folderOf(workspace), `${piece.unit}-before.json`);
     if (piece.ready) {
-      const { changed: _changed, review: _review, ...handedIn } = run.written[piece.module.chapter];
+      const {
+        facts: _facts,
+        gone: _gone,
+        updated: _updated,
+        review: _review,
+        ...handedIn
+      } = run.written[piece.module.chapter];
       await fs.promises.writeFile(before, JSON.stringify(handedIn, null, 1), 'utf8');
     }
     run.handed = { ...run.handed, [piece.module.chapter]: markOf(factsOf(run, piece.module)) };
@@ -689,18 +728,80 @@ export function createManualService(deps: ManualDependencies) {
     return { text: `Saved ${found.length} problems. ${goOn(workspace)}` };
   };
 
+  /** Gives what is new in the list a chapter, or a reason why it has none. */
+  const place = async (workspace: string, run: ManualRun, data: unknown): Promise<Reply> => {
+    const { update } = run;
+    if (!update || update.placed) return refuse('Everything has its place. Call next.');
+    const parsed = placeSchema.safeParse(data);
+    if (!parsed.success) {
+      const issues = parsed.error.issues.map((issue) => `${issue.path.join('.') || 'data'}: ${issue.message}`);
+      return { error: true, text: `Not saved:\n${problemsText(issues)}` };
+    }
+    const { modules } = parsed.data;
+    const { not_covered, no_entries } = parsed.data as Required<Pick<ManualPlan, 'not_covered' | 'no_entries'>>;
+    const plan = structuredClone(run.plan);
+    const moved: string[] = [];
+    const given = modules.map(({ name, from, tables, chapter = '' }) => {
+      const known = plan.modules.find((module) => module.name.toLowerCase() === name.toLowerCase());
+      if (!known) {
+        const added = { name, from, tables, chapter };
+        plan.modules.push(added);
+        return added;
+      }
+      if (chapter && chapter !== known.chapter)
+        moved.push(`${name}: is written in ${known.chapter}; leave chapter out`);
+      known.from = [...new Set([...known.from, ...from])];
+      known.tables = [...new Set([...known.tables, ...tables])];
+      return known;
+    });
+    // What was left out until now and has a chapter from here on.
+    const taken = new Set(
+      modules.flatMap(({ from, tables }) => [...from, ...tables]).map((name) => name.toLowerCase())
+    );
+    const isLeft = (name: string) => !taken.has(name.toLowerCase());
+    plan.not_covered = [
+      ...(plan.not_covered ?? [])
+        .map((entry) => ({ ...entry, from: entry.from.filter(isLeft), tables: entry.tables?.filter(isLeft) ?? [] }))
+        .filter(({ from, tables }) => from.length + tables.length > 0),
+      ...not_covered,
+    ];
+    plan.no_entries = [...(plan.no_entries ?? []), ...no_entries];
+    const word = await openTemplate();
+    const problems = [...moved, ...planProblems(plan, run.list, word, given)];
+    if (problems.length) return { error: true, text: `Not saved, this does not fit:\n${problemsText(problems)}` };
+    const entriesOf = (of: ManualPlan) =>
+      checkUnits({ ...run, plan: of, update: undefined }).flatMap(({ refs, unsupported }) => [...refs, ...unsupported]);
+    const known = new Set(entriesOf(run.plan));
+    for (const ref of entriesOf(plan))
+      if (!known.has(ref) && !run.results[ref] && !update.recheck[ref]) update.recheck[ref] = 'open';
+    // A chapter that was to go for want of entries has some again.
+    for (const { chapter } of given) {
+      if (!update.emptied.includes(chapter)) continue;
+      update.emptied = update.emptied.filter((id) => id !== chapter);
+      delete run.chapters[chapter];
+    }
+    run.plan = plan;
+    update.placed = true;
+    Object.assign(update.changes, countRecheck(run, word.chapters, chapterLabel), { unplaced: [] });
+    await save(workspace, run);
+    return { text: `Saved. ${goOn(workspace)}` };
+  };
+
   const submit = async (workspace: string, request: ManualRequest): Promise<Reply> => {
     const run = await current(workspace);
+    if (request.unit === 'place') return place(workspace, run, request.data);
     const unit = checkUnits(run).find((entry) => entry.id === request.unit);
     if (unit) {
-      if (run.decisions) return refuse('The user has already decided. A changed check needs a new decision: ask them.');
+      if (run.decisions && (!run.update || run.update.asked))
+        return refuse('The user has already decided. A changed check needs a new decision: ask them.');
       const { saved, extras, problems, open } = await acceptCheck(
         run,
         unit,
         request.data,
         workspace,
-        deps.compiled(workspace)
+        deps.compiled(workspace, run.plan.build)
       );
+      restoreDecisions(run, [...saved, ...extras]);
       // New answers make a workbook that was written before them out of date.
       run.confirm = null;
       run.built = null;
@@ -708,7 +809,7 @@ export function createManualService(deps: ManualDependencies) {
       return {
         error: problems.length > 0,
         text: [
-          `Saved ${saved} entries${extras ? ` and ${extras} extra features` : ''}.`,
+          `Saved ${saved.length} entries${extras.length ? ` and ${extras.length} extra features` : ''}.`,
           ...(problems.length ? [`Not saved:\n${problemsText(problems)}`] : []),
           ...(open.length
             ? [`Still open in ${unit.id}: ${open.slice(0, 40).join(', ')}${open.length > 40 ? ' …' : ''}`]
@@ -717,7 +818,7 @@ export function createManualService(deps: ManualDependencies) {
         ].join('\n'),
       };
     }
-    if (!run.decisions) return refuse(`No unit ${request.unit ?? '(none given)'}. Call next for the current one.`);
+    if (waitsForUser(run)) return refuse(`No unit ${request.unit ?? '(none given)'}. Call next for the current one.`);
     const word = await openTemplate();
     const pieces = chaptersFor(run, word);
     const reviewed = pieces.find((entry) => reviewUnit(entry.unit) === request.unit);
@@ -737,52 +838,44 @@ export function createManualService(deps: ManualDependencies) {
     if (problems.length) return { error: true, text: `Not saved:\n${problemsText(problems)}` };
     // One round of corrections is enough: a second reader always finds something.
     const again = piece.text?.review === 'skipped' ? ('skipped' as const) : ('done' as const);
-    run.written[piece.module.chapter] = { ...read.text, ...(piece.text?.review ? { review: again } : {}) };
+    // A chapter that an update changes is read once more.
+    const isRead = piece.text?.review && (!run.update || piece.text.updated);
+    run.written[piece.module.chapter] = {
+      ...read.text,
+      facts: factsBy(run, piece.module, differenceMap(run)),
+      ...(run.update ? { updated: true } : {}),
+      ...(isRead ? { review: again } : {}),
+    };
     run.built = null;
     await save(workspace, run);
     return { text: `${piece.unit} is saved; it covers ${covered.length} entries. ${goOn(workspace)}` };
   };
 
-  /** Takes the user's decisions; chapters written before they were known say what no longer holds. */
+  /** Takes the user's decisions; what a chapter rests on tells whether it still holds. */
   const applyDecisions = async (workspace: string, run: ManualRun, read: ManualDecisions): Promise<void> => {
-    const outcomes = () => {
-      const known = differenceMap(run);
-      return new Map(
-        run.plan.modules.flatMap((module) =>
-          [
-            ...refsOf(run, module),
-            ...run.extras.filter((extra) => extra.module === module.name).map(({ id }) => id),
-          ].map((ref): [string, string] => [`${module.chapter} ${ref}`, shownAs(outcomeOf(run, ref, known))])
-        )
-      );
-    };
     const word = await openTemplate();
     const removed = word.chapters.filter(({ id }) => read.chapters[id] === 'delete');
-    const old = outcomes();
     run.decisions = read.decisions;
     run.chapters = read.chapters;
     run.removed_with = word.chapters
       .filter((chapter) => removed.some((other) => other !== chapter && inside(chapter, other)))
       .map(({ id }) => id);
+    if (run.update) run.update.asked = true;
     // The user goes on with this manual, not with a new one that was never planned.
     orders.delete(keyOf(workspace));
     run.built = null;
-    const decided = outcomes();
-    for (const key of new Set([...old.keys(), ...decided.keys()])) {
-      const [chapter, ref] = key.split(' ');
-      const text = run.written[chapter];
-      if (text && old.get(key) !== decided.get(key)) text.changed = [...new Set([...(text.changed ?? []), ref])];
-    }
     await save(workspace, run);
   };
 
+  const isChecked = (run: ManualRun): boolean =>
+    (!run.update || run.update.placed) && checkUnits(run).every((unit) => run.units_done.includes(unit.id));
+
   const decide = async (workspace: string, request: ManualRequest): Promise<Reply> => {
     const run = await current(workspace);
-    if (checkUnits(run).some((unit) => !run.units_done.includes(unit.id))) {
-      return refuse('Not everything is checked yet. Call next.');
-    }
+    if (!isChecked(run)) return refuse('Not everything is checked yet. Call next.');
     if (request.skip) {
       run.decisions = run.decisions ?? {};
+      if (run.update) run.update.asked = true;
       orders.delete(keyOf(workspace));
       await save(workspace, run);
       return { text: 'Going on without decisions: the result is a draft that shows both values. Call next.' };
@@ -809,13 +902,101 @@ export function createManualService(deps: ManualDependencies) {
     return {
       text: [
         `Manual: ${run.plan.output}; list ${run.plan.list}${run.plan.types.length ? `; types ${run.plan.types.join(', ')}` : ''}.`,
-        ...(stat && stat.mtimeMs > run.created_at
-          ? ['The list was changed after the start; this run still uses the old one. Tell the user.']
+        ...(stat && stat.mtimeMs > (run.update?.at ?? run.created_at)
+          ? ['The list was changed since; this run still uses the old one. Tell the user; update takes the new one.']
           : []),
         `Checked: ${units.filter((unit) => run.units_done.includes(unit.id)).length} of ${units.length} units (${VERDICTS.map((verdict) => `${verdict} ${count(verdict)}`).join(', ')}, extra ${run.extras.length}).`,
-        run.decisions ? `Decided; ${undecided(run).length} differences still open.` : 'The user has not decided yet.',
+        !waitsForUser(run)
+          ? `Decided; ${undecided(run).length} differences still open.`
+          : 'The user has not decided yet.',
         `Written: ${chapters.filter((module) => run.written[module.chapter]).length} of ${chapters.length} chapters.`,
         ...(Object.keys(run.outputs).length ? [`Files: ${Object.keys(run.outputs).join('; ')}`] : []),
+      ].join('\n'),
+    };
+  };
+
+  /** The manual for the list and code as they are now; nothing is saved yet. */
+  const prepareUpdate = async (workspace: string, input: UpdateInput) => {
+    const run = await current(workspace);
+    const [{ candidates: _candidates, ...list }, word, before, build] = await Promise.all([
+      readRequirementList(input.list, input.sheet),
+      openTemplate(),
+      readSnapshot(workspace, run),
+      deps.build(workspace, input.build),
+    ]);
+    const hasType = (tables: ManualRun['list']['tables'], type: string) =>
+      tables.some(({ marks }) => marks.includes(type));
+    const gone = run.plan.types.filter((type) => hasType(run.list.tables, type) && !hasType(list.tables, type));
+    if (gone.length) throw new Error(`manualRun.typeGone\n${gone.join(', ')}`);
+    // Without a build now, the code is held against what the build of then defined.
+    const inputs = build === null ? null : ((await deps.inputs?.(workspace, input.build)) ?? null);
+    const compiled = deps.compiled(workspace, input.build);
+    const isOff: IsOff = async (places) => {
+      const states = await compiled(places);
+      return places.map((_, index) => {
+        const { state } = states?.[index] ?? {};
+        return state === 'unused' ? 'file' : state === 'skipped' ? 'line' : false;
+      });
+    };
+    const compared = before && (await compareCode(workspace, before, { label: build, inputs }, isOff));
+    const code = compared?.now ?? (await takeSnapshot(workspace, { label: build, inputs }));
+    const next = await rebase(run, input, {
+      at: now(),
+      list,
+      chapters: word.chapters,
+      code: compared?.changes ?? null,
+      build,
+      buildBefore: before?.build ?? null,
+      compiled,
+    });
+    const update = next.update!;
+    next.plan.by_hand = markedChapters(word).byHand.map((chapter) => chapter.id);
+    update.placed = withoutPlace(next.plan, list, word).length === 0;
+    const { modules, tables } = uncovered(next.plan, list);
+    Object.assign(update.changes, countRecheck(next, word.chapters, chapterLabel), {
+      unplaced: [...modules.keys(), ...tables.map(({ title }) => title)],
+    });
+    return { run, next, code };
+  };
+  const applyUpdate = async (workspace: string, input: UpdateInput): Promise<ManualRun> => {
+    const { run, next, code } = await prepareUpdate(workspace, input);
+    await saveWithCode(workspace, next, code, run);
+    orders.delete(keyOf(workspace));
+    return next;
+  };
+
+  const update = async (workspace: string, request: ManualRequest): Promise<Reply> => {
+    if (driven.has(keyOf(workspace)))
+      return refuse('Woody hands out the work on this manual now; only the user can update it.');
+    const { plan } = await current(workspace);
+    const parsed = updateSchema.safeParse(request.data ?? {});
+    if (!parsed.success) return refuse('Give data {"output": "<full path>.docx", "cover": [...]}, or leave it out.');
+    const { output, cover, build } = {
+      ...plan,
+      ...(parsed.data as Partial<Pick<ManualPlan, 'output' | 'cover' | 'build'>>),
+    };
+    if (!isWordPath(output)) return refuse('output: give a full path ending in .docx');
+    const builds = build ? ((await deps.builds?.(workspace)) ?? []) : [];
+    if (build && !builds.includes(build))
+      return refuse(`build: there is no "${build}"; give one of ${builds.join('; ')}`);
+    const list = path.resolve(workspace, request.list ?? plan.list);
+    const sheet = request.sheet ?? (request.list ? undefined : plan.sheet);
+    const next = await applyUpdate(workspace, {
+      list,
+      ...(sheet ? { sheet } : {}),
+      output,
+      cover,
+      ...(build ? { build } : {}),
+    });
+    const { list: entries, code, build: other, recheck, places, chapters, unplaced } = next.update!.changes;
+    return {
+      text: [
+        `Updated. The list: ${entries.added} entries new, ${entries.changed} changed, ${entries.removed} gone. ${code === null ? 'The code of then is not known, so everything is checked again.' : `Source files changed: ${code}.`}`,
+        ...(other ? [`The build was ${other.before} and is ${other.now ?? 'not configured'} now: tell the user.`] : []),
+        `${recheck} entries to check again${chapters.length ? `, in ${chapters.join('; ')}` : ''}. Everything else stays as it was checked, decided and written.`,
+        ...(places ? [`${places} new or changed places in the code to look through for what the list lacks.`] : []),
+        ...(unplaced.length ? [`New in the list and without a chapter: ${unplaced.join('; ')}.`] : []),
+        goOn(workspace),
       ].join('\n'),
     };
   };
@@ -832,6 +1013,8 @@ export function createManualService(deps: ManualDependencies) {
         return submit(workspace, request);
       case 'decide':
         return decide(workspace, request);
+      case 'update':
+        return update(workspace, request);
       default:
         return status(workspace);
     }
@@ -852,15 +1035,19 @@ export function createManualService(deps: ManualDependencies) {
   const step = async (workspace: string): Promise<ManualStep> => {
     const run = orders.has(keyOf(workspace)) ? null : await load(workspace);
     if (!run) return { kind: 'plan' };
+    if (run.update && !run.update.placed) {
+      return { kind: 'place', unit: 'place', group: 'place', title: '', position: 1, total: 1, left: 0 };
+    }
     const units = checkUnits(run);
     const at = units.findIndex((unit) => !run.units_done.includes(unit.id));
     if (at >= 0) {
       const { id, module } = units[at];
       const group = id.split('-').slice(0, 2).join('-');
       const left = units[at].refs.filter((ref) => !run.results[ref]).length;
-      return { kind: 'check', unit: id, group, title: module.name, position: at + 1, total: units.length, left };
+      const title = module.name || t(`${KEY}.changedCode`);
+      return { kind: 'check', unit: id, group, title, position: at + 1, total: units.length, left };
     }
-    if (!run.decisions) return { kind: 'decide' };
+    if (waitsForUser(run)) return { kind: 'decide' };
     const chapters = chaptersFor(run, await openTemplate());
     const piece = (kind: 'write' | 'review', index: number): ManualStep => {
       const unit = kind === 'write' ? chapters[index].unit : reviewUnit(chapters[index].unit);
@@ -909,7 +1096,7 @@ export function createManualService(deps: ManualDependencies) {
     decided: (workspace: string, given: ManualDecisions): Promise<void> =>
       inTurn(workspace, async () => {
         const run = await current(workspace);
-        if (checkUnits(run).some((unit) => !run.units_done.includes(unit.id))) throw new Error('manualRun.notChecked');
+        if (!isChecked(run)) throw new Error('manualRun.notChecked');
         const known = differenceMap(run);
         const decisions = Object.fromEntries(
           Object.entries(given.decisions).filter(
@@ -919,6 +1106,19 @@ export function createManualService(deps: ManualDependencies) {
         );
         await applyDecisions(workspace, run, { decisions, chapters: given.chapters });
       }),
+    /** What an update would look at again; nothing is changed. */
+    changes: (workspace: string, input: UpdateInput): Promise<ManualChanges> =>
+      inTurn(workspace, async () => (await prepareUpdate(workspace, input)).next.update!.changes),
+    /** Brings the manual to the list and code as they are now. What still holds stays. */
+    update: (workspace: string, input: UpdateInput): Promise<void> =>
+      inTurn(workspace, async () => {
+        await applyUpdate(workspace, input);
+      }),
+    /** What the evidence can be checked against. */
+    builds: async (workspace: string): Promise<ManualBuilds> => {
+      const [current, choices] = await Promise.all([deps.build(workspace), deps.builds?.(workspace) ?? []]);
+      return { current, choices };
+    },
     /** What the start dialog needs to know about a list. */
     listInfo: async (file: string, sheet?: string): Promise<ManualListInfo> =>
       listInfoOf(await readRequirementList(file, sheet)),

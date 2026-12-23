@@ -8,18 +8,30 @@
 
 import type { ManualListInfo, ManualQuestions, ManualView } from '@/common/types/todo/manualRun';
 import { checkUnits } from '../checking';
-import { differences, evidenceText, undecided, writtenModules } from '../confirmation';
+import {
+  differenceMap,
+  differences,
+  evidenceText,
+  newDifferences,
+  undecided,
+  waitsForUser,
+  writtenModules,
+} from '../confirmation';
 import { LABEL_LEVELS } from '../office/sources';
 import type { WordFile } from '../office/template';
 import { chapterLabel, namelessOf, notCovered } from '../texts';
 import type { ManualRun, RequirementList } from '../types';
+import { changedSince } from '../writing';
 
 export function viewOf(run: ManualRun): ManualView {
   const units = checkUnits(run);
   const chapters = writtenModules(run);
-  const settled = chapters.filter(({ chapter }) => {
-    const text = run.written[chapter];
-    return text && !text.changed?.length && !Array.isArray(text.review);
+  const known = differenceMap(run);
+  const settled = chapters.filter((module) => {
+    const text = run.written[module.chapter];
+    return (
+      text && !text.gone?.length && !Array.isArray(text.review) && changedSince(run, module, text, known).length === 0
+    );
   });
   const verdicts: Record<string, number> = {};
   for (const { verdict } of Object.values(run.results)) verdicts[verdict] = (verdicts[verdict] ?? 0) + 1;
@@ -28,15 +40,20 @@ export function viewOf(run: ManualRun): ManualView {
     output: run.plan.output,
     list: run.plan.list,
     types: run.plan.types,
+    placed: !run.update || run.update.placed,
     checked: { done: units.filter((unit) => run.units_done.includes(unit.id)).length, total: units.length },
     written: { done: settled.length, total: chapters.length },
     verdicts,
     differences: differences(run).length,
     undecided: undecided(run).length,
-    decided: run.decisions !== null,
+    decided: !waitsForUser(run),
     not_covered: notCovered(run),
     nameless: namelessOf(run),
     confirm: run.confirm,
+    build: run.plan.build ?? null,
+    sheet: run.plan.sheet ?? null,
+    update: run.update?.changes ?? null,
+    cover: run.plan.cover,
     built: run.built ?? null,
   };
 }
@@ -44,14 +61,19 @@ export function viewOf(run: ManualRun): ManualView {
 export function questionsOf(run: ManualRun, word: WordFile): ManualQuestions {
   const modules = new Map(run.plan.modules.map((module) => [module.chapter, module.name]));
   const byHand = new Set(run.plan.by_hand);
+  const fresh = newDifferences(run);
+  const urgency = ({ ref, suggested }: { ref: string; suggested: unknown }) =>
+    (fresh.has(ref) ? 0 : 2) + Number(suggested !== null);
   return {
     differences: differences(run)
-      .toSorted((a, b) => Number(a.suggested !== null) - Number(b.suggested !== null))
+      .toSorted((a, b) => urgency(a) - urgency(b))
       .map(({ evidence, ...difference }) => ({
         ...difference,
         evidence: evidenceText(evidence),
         decision: run.decisions?.[difference.ref] ?? null,
+        isNew: fresh.has(difference.ref),
       })),
+    emptied: word.chapters.filter(({ id }) => run.update?.emptied.includes(id)).map(chapterLabel),
     chapters: word.chapters
       .filter((chapter) => chapter.level <= LABEL_LEVELS || modules.has(chapter.id))
       .map((chapter) => ({
