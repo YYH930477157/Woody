@@ -9,13 +9,18 @@ const SOURCE = '[^\\s:]+\\.(?:c|cc|cpp|cxx|h|hh|hpp|hxx|inc|inl)';
 const TOOL = {
   name: 'compile_status',
   description:
-    "What the project's configured build really compiles, from its own compiler: whether a C/C++ file is part of the build and which #if branches are left out (file_path), whether one line is compiled (file_path with line), or a macro's effective value and where it is defined (macro, with file_path for the value that file sees). Ask before stating that a feature is present, or what a default is, in code with #if or macros. Compiled does not mean that it is called.",
+    "What the project's configured build really compiles (CMake, or a Keil or IAR project): whether a C/C++ file is part of the build and which #if branches are left out (file_path), whether one line is compiled (file_path with line), or a macro's effective value and where it is defined (macro, with file_path for the value that file sees). Ask before stating that a feature is present, or what a default is, in code with #if or macros. For a line it also tells when the linker left its function out of the program. Compiled does not mean that it is called.",
   inputSchema: {
     type: 'object',
     properties: {
       file_path: { type: 'string', description: 'Repository-relative source or header file' },
       line: { type: 'integer', minimum: 1, description: 'A line of file_path' },
       macro: { type: 'string', description: 'Exact macro name' },
+      build: {
+        type: 'string',
+        description:
+          'Only for Keil and IAR projects with several targets: the target, as this tool or manual_run names it',
+      },
     },
     additionalProperties: false,
   },
@@ -27,6 +32,8 @@ const REASONS = {
     'Unknown: this project has no build configured in Woody for the chosen variant. Ask the user to choose the variant and press Configure in the CMake panel. Until then do not state that code is or is not compiled.',
   'compiled.otherCompiler':
     'Unknown: the build was configured with another compiler than the one chosen in the CMake panel. Ask the user to press Configure again.',
+  'compiled.projectUnreadable': 'Unknown: the Keil or IAR project file cannot be read.',
+  'compiled.sourceMissing': 'Unknown: this source file is named in the project but is not on this computer.',
   'compiled.outside': 'Give a path inside the project.',
   'compiled.question': 'Give file_path, file_path with line, or macro.',
 };
@@ -34,8 +41,10 @@ const REASONS = {
 const explain = (message) => {
   const known = Object.keys(REASONS).find((key) => message.startsWith(key));
   if (known) return REASONS[known];
+  if (message.startsWith('compiled.chooseBuild'))
+    return `Unknown until one is chosen: this project has several targets. Ask the user which one is meant, unless the task says so, and give it as build: ${message.slice(message.indexOf(':') + 1).trim()}`;
   if (/^cmake\.(?:projectMissing|invalidProject)/.test(message))
-    return 'Unknown: this project has no CMakeLists.txt, so Woody cannot tell what its build compiles.';
+    return 'Unknown: this project has no CMakeLists.txt and no Keil or IAR project file, so Woody cannot tell what its build compiles.';
   if (message.startsWith('cmake.ambiguousProject'))
     return `Unknown: this folder has several CMake projects (${message.slice(message.indexOf(':') + 1).trim()}). Ask the user to choose one in the CMake panel and press Configure.`;
   return `Unknown: ${message}`;
@@ -64,6 +73,7 @@ async function compileStatus(repo, args, send = ask) {
       ...(args.file_path === undefined ? {} : { file: args.file_path }),
       ...(args.line === undefined ? {} : { line: args.line }),
       ...(args.macro === undefined ? {} : { macro: args.macro }),
+      ...(args.build === undefined ? {} : { build: args.build }),
     });
     return { content: [{ type: 'text', text: reply.text }] };
   } catch (error) {
@@ -119,6 +129,9 @@ async function markCompiled(repo, tool, result, send = ask) {
   const at = ({ name, file, line }) => `${name} ${file}:${line}`;
   const having = (state) =>
     places.map((place, index) => ({ place, line: reply.lines[index] })).filter((entry) => entry.line?.state === state);
+  const leftOut = having('compiled')
+    .filter(({ line }) => line.leftOut)
+    .map(({ place }) => `- ${at(place)}`);
   const skipped = having('skipped').map(({ place, line }) => `- ${at(place)} (#if ${line.condition})`);
   const unused = having('unused').map(({ place }) => `- ${at(place)}`);
   const unknown = having('unknown').map(({ place }) => at(place));
@@ -128,6 +141,7 @@ async function markCompiled(repo, tool, result, send = ask) {
       ? ['NOT compiled, left out by #if (look for the branch that is compiled in the same file):', ...skipped]
       : []),
     ...(unused.length ? ['In files that are not part of this build:', ...unused] : []),
+    ...(leftOut.length ? ['Compiled, but not in the built program, as nothing uses them:', ...leftOut] : []),
     ...(unknown.length ? [`Not known yet, ask compile_status: ${unknown.join(', ')}`] : []),
   ].join('\n');
   return { ...result, content: [...result.content, { type: 'text', text }] };

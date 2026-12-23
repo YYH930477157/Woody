@@ -93,6 +93,15 @@ describe('compile_status', () => {
     expect(result.content[0].text).toMatch(/^Unknown: .*press Configure/);
   });
 
+  it('names the targets of a Keil or IAR project to choose from, and passes the chosen one on', async () => {
+    const send = vi.fn<Send>(async () => {
+      throw new Error('compiled.chooseBuild: Keil a.uvprojx: One | Keil a.uvprojx: Two');
+    });
+    const result = await compileStatus('D:/demo', { macro: 'DEPTH', build: 'One' }, send);
+    expect(send.mock.calls[0][0]).toMatchObject({ macro: 'DEPTH', build: 'One' });
+    expect(result.content[0].text).toMatch(/Ask the user which one .*Keil a.uvprojx: One \| Keil a.uvprojx: Two$/);
+  });
+
   it('reports the error of the service, and that Woody is not reachable', async () => {
     const env = { AIONUI_CMAKE_PORT: '1234', AIONUI_CMAKE_TOKEN: 'secret' };
     const request = vi.fn(async () => new Response('{"error":"compiled.outside"}', { status: 400 }));

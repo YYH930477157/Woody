@@ -29,18 +29,41 @@ type Node = {
   children: Node[][];
 };
 
-const DIRECTIVE = /^\s*#\s*([a-z]+)\b(.*)$/;
+export const DIRECTIVE = /^\s*#\s*([a-z_]+)\b(.*)$/;
 
-/** The source with comments and string contents blanked, line breaks kept. */
-export function blankComments(source: string): string {
-  return source.replace(
-    /\/\*[\s\S]*?(?:\*\/|$)|\/\/(?:[^\\\n]|\\[\s\S])*|"(?:[^"\\\n]|\\[\s\S])*"|'(?:[^'\\\n]|\\[\s\S])*'/g,
-    (found) => (found.startsWith('/') ? found.replace(/[^\n]/g, ' ') : `"${found.slice(1, -1).replace(/[^\n]/g, '_')}"`)
-  );
+const COMMENT_OR_STRING =
+  /\/\*[\s\S]*?(?:\*\/|$)|\/\/(?:[^\\\n]|\\[\s\S])*|"(?:[^"\\\n]|\\[\s\S])*"|'(?:[^'\\\n]|\\[\s\S])*'/g;
+/** Whether the line before `offset` is a directive, continued lines included. */
+function inDirective(source: string, offset: number): boolean {
+  let start = source.lastIndexOf('\n', offset - 1) + 1;
+  while (start > 0) {
+    const before = source.lastIndexOf('\n', start - 2) + 1;
+    if (!/\\\s*$/.test(source.slice(before, start - 1))) break;
+    start = before;
+  }
+  return /^\s*#/.test(source.slice(start, offset));
 }
 
+/** Spaces for a comment. One over several lines does not end a directive: what follows it still belongs there. */
+function blank(comment: string, source: string, offset: number): string {
+  const spaces = comment.replace(/[^\n]/g, ' ');
+  return spaces.includes('\n') && inDirective(source, offset) ? spaces.replace(/\n/g, '\\\n') : spaces;
+}
+
+/** The source with comments blanked; every other character stays in its place. */
+export const stripComments = (source: string): string =>
+  source.replace(COMMENT_OR_STRING, (found, offset: number) =>
+    found.startsWith('/') ? blank(found, source, offset) : found
+  );
+
+/** The source with comments and string contents blanked, line breaks kept. */
+export const blankComments = (source: string): string =>
+  source.replace(COMMENT_OR_STRING, (found, offset: number) =>
+    found.startsWith('/') ? blank(found, source, offset) : `"${found.slice(1, -1).replace(/[^\n]/g, '_')}"`
+  );
+
 /** Each logical line (continuations joined) with the numbers of its first and last lines. */
-function logicalLines(text: string): { n: number; last: number; text: string }[] {
+export function logicalLines(text: string): { n: number; last: number; text: string }[] {
   const lines = text.split(/\r?\n/);
   const out: { n: number; last: number; text: string }[] = [];
   for (let index = 0; index < lines.length; index++) {
@@ -92,13 +115,14 @@ const leavesOutput = (line: string): boolean => /[;{}=]|,\s*$|^\s*#\s*(?:define|
 
 /**
  * The branches of `source` in line order, with their state: `kept` holds the line numbers that
- * left something in the preprocessor's output, over every compilation looked at.
+ * left something in the preprocessor's output, over every compilation looked at, or the line that
+ * begins a branch known to be compiled.
  */
 export function branchStates(source: string, kept: ReadonlySet<number>): Branch[] {
   const lines = blankComments(source).split(/\r?\n/);
   const out: Branch[] = [];
   const isKept = (node: Node): boolean =>
-    node.code.some((n) => kept.has(n)) || node.children.some((group) => group.some(isKept));
+    kept.has(node.start) || node.code.some((n) => kept.has(n)) || node.children.some((group) => group.some(isKept));
   const holdsCode = (node: Node): boolean =>
     node.code.some((n) => leavesOutput(lines[n - 1] ?? '')) || node.children.some((group) => group.some(holdsCode));
   const visit = (groups: Node[][], parent: BranchState) => {

@@ -9,8 +9,9 @@
 import path from 'node:path';
 import type { CompiledCode, FileStatus, MacroStatus } from './index';
 import { branchAt, type Branch } from './conditions';
+import type { LinkState } from './linked';
 
-export type CompileQuestion = { projectPath: string; file?: string; line?: number; macro?: string };
+export type CompileQuestion = { projectPath: string; file?: string; line?: number; macro?: string; build?: string };
 
 const BRANCHES_SHOWN = 80;
 const USES_SHOWN = 20;
@@ -71,6 +72,8 @@ function describeFile(folder: string, file: string, line: number | undefined, st
 function describeMacro(folder: string, name: string, status: MacroStatus | null): string {
   if (!status) return `${name}: no compiled file could be read, so its value is unknown.`;
   const unit = shown(folder, status.unit);
+  if (!status.definition && status.isOpen)
+    return `${name}: whether it is defined, or as what, cannot be told: a header is not on this computer, or only the compiler knows. Do not assume a value.`;
   if (!status.definition && !status.complete)
     return `${name} was not found in the compiled files looked at so far; its value is unknown. Ask again, or give file_path.`;
   if (!status.definition) return `${name} is not defined in this build (last looked at ${unit}).`;
@@ -86,6 +89,13 @@ function describeMacro(folder: string, name: string, status: MacroStatus | null)
   ].join('\n');
 }
 
+const LINK_TEXT: Record<LinkState, (name: string) => string> = {
+  linked: (name) => `${name} is in the program that was built.`,
+  left_out: (name) =>
+    `But ${name} is NOT in the program that was built: nothing that is in it uses ${name}, so the linker left it out.`,
+  unknown: () => '',
+};
+
 /** Answers for a file, one of its lines, a macro, or a macro as one file sees it. */
 export async function compileStatus(compiled: CompiledCode, question: CompileQuestion): Promise<{ text: string }> {
   const { projectPath, line, macro } = question;
@@ -93,6 +103,13 @@ export async function compileStatus(compiled: CompiledCode, question: CompileQue
   if (!file && !macro) throw new Error('compiled.question');
   const parts = [`Configured build: ${compiled.label || 'default'}.`];
   if (macro) parts.push(describeMacro(projectPath, macro, await compiled.macro(macro, file)));
-  else if (file) parts.push(describeFile(projectPath, file, line, await compiled.file(file)));
+  else if (file) {
+    const status = await compiled.file(file);
+    parts.push(describeFile(projectPath, file, line, status));
+    if (line !== undefined && status.state === 'compiled' && branchAt(status.branches, line)?.state !== 'skipped') {
+      const { state, name = '' } = await compiled.linked(file, line);
+      parts.push(...[LINK_TEXT[state](name)].filter(Boolean));
+    }
+  }
   return { text: parts.join('\n') };
 }

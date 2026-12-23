@@ -39,6 +39,8 @@ const requestSchema = z.discriminatedUnion('action', [
         .string()
         .regex(/^[A-Za-z_]\w{0,255}$/)
         .optional(),
+      /** The label of a Keil or IAR target; the configured build when left out. */
+      build: z.string().min(1).max(1024).optional(),
     })
     .strict(),
   z
@@ -157,7 +159,7 @@ export async function startCmakeRpc(
             break;
           case 'compileStatus': {
             const projectPath = await realpath(input.projectPath);
-            result = await compileStatus(await service.compiledCode(projectPath), {
+            result = await compileStatus(await service.compiledCode(projectPath, input.build), {
               projectPath,
               file: input.file,
               line: input.line,

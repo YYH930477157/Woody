@@ -16,11 +16,18 @@ export type CompileUnit = { file: string; directory: string; compiler: string; a
 export type MacroDefinition = { value: string; file: string | null; line: number };
 
 export type UnitResult = {
-  /** Lines of each file (absolute path) that left something in the output. */
+  /** Lines of each file (absolute path) that left something in the output, or begin a compiled branch. */
   kept: Map<string, Set<number>>;
   /** Macros in force at the end of the unit. */
   macros: Map<string, MacroDefinition>;
+  /** Lines of `#if`, `#elif` and `#else` whose outcome only the compiler could tell. */
+  unsure?: Map<string, Set<number>>;
+  /** Whether a name that is not among the macros is surely not defined; always so when a compiler was asked. */
+  isUndefined?: (name: string) => boolean;
 };
+
+/** Among the unsure lines of a file: nobody can tell whether the file is included at all. */
+export const WHOLE_FILE = 0;
 
 /** Splits a Windows command line the way programs do (CommandLineToArgvW rules). */
 export function splitCommandLine(command: string): string[] {

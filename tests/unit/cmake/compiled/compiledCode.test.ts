@@ -50,7 +50,10 @@ const commands = (files: string[], program = compiler()) =>
   );
 
 const compiled = () =>
-  createCompiledCode({ buildDirectory: at('build'), compilers: [compiler()], env: {}, label: 'product=a1' }, runner);
+  createCompiledCode(
+    { buildDirectory: at('build'), compilers: [compiler()], env: {}, label: 'product=a1', root },
+    runner
+  );
 
 beforeEach(async () => {
   root = await fs.mkdtemp(path.join(os.tmpdir(), 'compiled-code-'));
@@ -90,6 +93,17 @@ afterEach(async () => {
 });
 
 describe('asking the compiler what the build compiles', () => {
+  it('reads what the build is given, also from a response file', async () => {
+    const [entry] = JSON.parse(await fs.readFile(at('build/compile_commands.json'), 'utf8'));
+    await fs.writeFile(at('build/more.rsp'), '-I../inc -DSMALL -include ../inc/config.h');
+    entry.arguments.push('@more.rsp');
+    await fs.writeFile(at('build/compile_commands.json'), JSON.stringify([entry]));
+    const { defines, sources, includes } = await compiled().inputs();
+    expect(defines).toEqual({ PRODUCT: '1', SMALL: '1' });
+    expect(sources.map((file) => path.relative(root, file).replace(/\\/g, '/'))).toEqual(['src/log.c', 'inc/config.h']);
+    expect(includes.map((file) => path.relative(root, file))).toEqual(['inc']);
+  });
+
   it('tells the branches of a source file and of a header it includes', async () => {
     const code = compiled();
     const source = await code.file(at('src/log.c'));

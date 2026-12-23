@@ -103,9 +103,12 @@ describe('shared CMake AI access', () => {
       file: vi.fn(async () => ({ state: 'unused' })),
       lines: vi.fn(async () => [{ state: 'compiled' }]),
     };
-    Object.assign(service, { compiledCode: vi.fn(async () => compiled) });
+    const compiledCode = vi.fn(async (_folder: string, _build?: string) => compiled);
+    Object.assign(service, { compiledCode });
     const ask = async (body: object) => (await call({ projectPath, ...body })).json();
     expect((await ask({ action: 'compileStatus', file: 'src/a.c' })).result.text).toContain('NOT part of this build');
+    await ask({ action: 'compileStatus', file: 'src/a.c', build: 'Keil demo.uvprojx: One' });
+    expect(compiledCode.mock.lastCall![1]).toBe('Keil demo.uvprojx: One');
     expect(await ask({ action: 'compiledLines', places: [{ file: 'src/a.c', line: 3 }] })).toEqual({
       result: { label: 'product=a1', lines: [{ state: 'compiled' }] },
     });

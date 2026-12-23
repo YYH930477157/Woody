@@ -108,6 +108,25 @@ describe('the build that compiles a folder', () => {
     expect(await instance.compiledCode(chosen)).toBe(compiled);
   });
 
+  it('takes the only target of a Keil project, and asks which when there are several', async () => {
+    const instance = await service();
+    const { sources } = await layout();
+    const target = (name: string) =>
+      `<Target><TargetName>${name}</TargetName><TargetOption><TargetCommonOption/></TargetOption></Target>`;
+    const project = (...names: string[]) =>
+      fs.writeFile(
+        path.join(sources, 'demo.uvprojx'),
+        `<Project><Targets>${names.map(target).join('')}</Targets></Project>`
+      );
+    await project('One');
+    expect((await instance.compiledCode(sources)).label).toBe('Keil demo.uvprojx: One');
+    await project('One', 'Two');
+    await expect(instance.compiledCode(sources)).rejects.toThrow('compiled.chooseBuild: Keil demo.uvprojx: One | Keil');
+    expect((await instance.compiledCode(sources, 'Keil demo.uvprojx: Two')).label).toBe('Keil demo.uvprojx: Two');
+    expect(await instance.compiledBuilds(sources)).toEqual(['Keil demo.uvprojx: One', 'Keil demo.uvprojx: Two']);
+    await expect(instance.compiledCode(sources, 'Keil demo.uvprojx: Gone')).rejects.toThrow('compiled.chooseBuild');
+  });
+
   it('is not guessed when nothing was chosen', async () => {
     const instance = await service();
     const { chosen, sources } = await layout();

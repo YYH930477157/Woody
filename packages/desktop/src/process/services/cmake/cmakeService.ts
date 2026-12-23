@@ -45,7 +45,8 @@ import {
   type CheckedCompiler,
   type ToolCheckRecord,
 } from './workspace/checkHistory';
-import { createCompiledCode, type CompiledCode } from './workspace/compiled';
+import { createCompiledCode, createEmbeddedCode, type CompiledCode } from './workspace/compiled';
+import { embeddedTargets } from './workspace/compiled/projects';
 
 type Dependencies = {
   runner?: ProcessRunner;
@@ -387,10 +388,40 @@ export class CmakeService {
   }
 
   /**
-   * What the configured build compiles, for the code in `folder`. The build has to be configured
-   * for the current settings; reading it changes nothing.
+   * The targets of the Keil and IAR projects in `folder`, by the labels {@link compiledCode} takes.
    */
-  async compiledCode(folder: string): Promise<CompiledCode> {
+  async compiledBuilds(folder: string): Promise<string[]> {
+    return (await embeddedTargets(await fs.realpath(folder))).map(({ label }) => label);
+  }
+
+  /**
+   * What a build compiles, for the code in `folder`: the one asked for by its label, else the CMake
+   * build that is configured, else the only target of a Keil or IAR project.
+   */
+  async compiledCode(folder: string, build?: string): Promise<CompiledCode> {
+    const wanted = build && /^(?:Keil|IAR) /.test(build) ? build : undefined;
+    const configured = wanted
+      ? { failure: undefined }
+      : await this.configuredCode(folder).then(
+          (code) => ({ code }),
+          (failure: unknown) => ({ failure })
+        );
+    if ('code' in configured) return configured.code;
+    const root = await fs.realpath(folder);
+    const targets = await embeddedTargets(root);
+    const target = wanted ? targets.find(({ label }) => label === wanted) : targets.length === 1 ? targets[0] : null;
+    if (!target) {
+      if (targets.length > 0) throw new Error(`compiled.chooseBuild: ${targets.map(({ label }) => label).join(' | ')}`);
+      throw configured.failure ?? new Error('compiled.targetMissing');
+    }
+    const key = `${target.file}\n${target.name}\n${root}`;
+    const compiled = this.compiled.get(key) ?? createEmbeddedCode(target, root);
+    this.compiled.set(key, compiled);
+    return compiled;
+  }
+
+  /** The CMake build has to be configured for the current settings; reading it changes nothing. */
+  private async configuredCode(folder: string): Promise<CompiledCode> {
     let failure: unknown = new Error('compiled.notConfigured');
     for (const [index, root] of (await this.projectsFor(folder)).entries()) {
       try {
@@ -418,6 +449,7 @@ export class CmakeService {
           variants.env,
           compilers.map((file) => path.dirname(file))
         ),
+        root,
         label: Object.entries(project.selection)
           .map(([name, choice]) => `${name}=${choice}`)
           .join(', '),
