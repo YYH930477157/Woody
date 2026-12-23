@@ -259,6 +259,31 @@ describe('ArchitectureWorkbench', () => {
     );
   });
 
+  it('says that the calls could not be read instead of claiming there are none', async () => {
+    api.inspect.mockResolvedValue({
+      ...sampleInspection,
+      graph: { nodes: sampleInspection.graph.nodes, edges: [], callsError: 'query failed' },
+    });
+    render(<ArchitectureWorkbench repoPath='D:/meter' />);
+    await screen.findByTestId('arch-health-view');
+    fireEvent.click(screen.getByText('conversation.codebaseMemory.workbench.tabs.deps'));
+
+    expect(await screen.findByTestId('arch-calls-error')).toBeInTheDocument();
+    expect(screen.queryByText('conversation.codebaseMemory.workbench.deps.noCrossModuleEdges')).not.toBeInTheDocument();
+  });
+
+  it('labels the start-up path in the interface language', async () => {
+    api.inspect.mockResolvedValue({
+      ...sampleInspection,
+      tasks: [{ id: 'boot', name: 'main', boot: true, file: '', line: 1, site: 'main', waits: [], tables: [] }],
+    });
+    render(<ArchitectureWorkbench repoPath='D:/meter' />);
+    await screen.findByTestId('arch-health-view');
+    fireEvent.click(screen.getByText('conversation.codebaseMemory.workbench.tabs.flow'));
+
+    expect(await screen.findByText('conversation.codebaseMemory.workbench.flow.bootPath')).toBeInTheDocument();
+  });
+
   it('traces callers and callees in the symbol inspector when clicking a task flow entry', async () => {
     render(<ArchitectureWorkbench repoPath='D:/meter' />);
     await screen.findByTestId('arch-health-view');

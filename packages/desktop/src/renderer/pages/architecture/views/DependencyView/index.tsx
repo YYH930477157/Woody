@@ -84,6 +84,13 @@ export const DependencyView: React.FC<DependencyViewProps> = ({
         </div>
 
         <div className={styles.edgeBar} data-testid='arch-edge-detail'>
+          {inspection.graph.callsError && (
+            <div className='text-12px text-warning mb-4px' data-testid='arch-calls-error'>
+              {t('conversation.codebaseMemory.workbench.deps.callsUnavailable', {
+                reason: inspection.graph.callsError,
+              })}
+            </div>
+          )}
           {selectedEdge ? (
             <>
               <div className='flex items-center justify-between gap-8px mb-4px'>
@@ -117,7 +124,7 @@ export const DependencyView: React.FC<DependencyViewProps> = ({
                 </div>
               ))}
             </>
-          ) : (
+          ) : inspection.graph.callsError ? null : (
             <div className='text-12px text-t-tertiary'>
               {t('conversation.codebaseMemory.workbench.deps.noCrossModuleEdges')}
             </div>

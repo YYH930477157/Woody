@@ -269,6 +269,9 @@ function splitTopLevel(code, start, end) {
 
 const collapse = (text) => text.replace(/\s+/g, ' ').trim();
 
+/** A table entry's comment when it says something about the order, else an empty string. */
+const orderNote = (entry) => (entry.comment && ORDER_WORDS.test(entry.comment) ? collapse(entry.comment) : '');
+
 /** One source file, scanned once. */
 function prepare(file, text) {
   const { code, literals, comments } = scan(text);
@@ -399,12 +402,14 @@ async function analyze({ functions, sourceFiles = [], readSource, callersOf }) {
           if (entry.dispatches.some((item) => item.table === match[1])) continue;
           entry.dispatches.push({ table: match[1], line: lineOf(starts, from + match.index) });
         }
+      const seenFields = new Set();
       for (const pattern of FIELD_CALLS)
         for (const match of body.matchAll(pattern)) {
           if (!live(from + match.index)) continue;
           const [, base, field] = match;
           const line = lineOf(starts, from + match.index);
-          if (fieldCalls.some((call) => call.def === def && call.field === field && call.base === base)) continue;
+          if (seenFields.has(`${base}.${field}`)) continue;
+          seenFields.add(`${base}.${field}`);
           if (!fileTypes.has(base)) fileTypes.set(base, declaredType(base, plain));
           fieldCalls.push({ def, field, base, line, type: declaredType(base, body) || fileTypes.get(base) });
         }
@@ -1414,10 +1419,8 @@ function render(model, labels, { language, date, mode }) {
   for (const table of model.tables)
     for (const variant of table.variants)
       for (const entry of variant.entries)
-        if (entry.comment && ORDER_WORDS.test(entry.comment))
-          constraints.push(
-            `- ${code(table.name)} #${entry.position} ${code(entry.names[0])}: ${collapse(entry.comment)}`
-          );
+        if (orderNote(entry))
+          constraints.push(`- ${code(table.name)} #${entry.position} ${code(entry.names[0])}: ${orderNote(entry)}`);
   out.push(`## ${t.order}`, '');
   if (constraints.length) out.push(t.orderIntro, '', ...new Set(constraints), '');
   else out.push(none, '');
@@ -1503,6 +1506,7 @@ module.exports = {
   matchClose,
   splitTopLevel,
   fill,
+  orderNote,
   FOREIGN_SEGMENTS,
   KEYWORDS,
   MARK,

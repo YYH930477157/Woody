@@ -2001,6 +2001,14 @@ function digest(data) {
   };
 }
 
+/** The globals defined outside the module that it writes or takes the address of, with their files. */
+function globalWrites(data) {
+  return (data.externalGlobals || []).flatMap((item) => {
+    const site = item.sites.find((entry) => entry.kind !== 'read');
+    return site ? [{ name: item.name, file: item.file, by: site.function || '', site: at(site.file, site.line) }] : [];
+  });
+}
+
 function ownerLabelPlain(owner, data, module) {
   if (owner === 'shared') return 'shared';
   if (owner === undefined) return module ? `${module} (unowned)` : 'unowned';
@@ -2135,6 +2143,7 @@ module.exports = {
   collect,
   renderBrief,
   digest,
+  globalWrites,
   driftSignature,
   isCurrentDriftSignature,
   mergeCard,

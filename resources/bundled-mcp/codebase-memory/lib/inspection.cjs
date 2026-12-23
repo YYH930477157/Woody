@@ -6,6 +6,9 @@
  * compact, verification-ready payloads without spawning processes or reading disks.
  */
 
+const { orderNote } = require('./architecture.cjs');
+const { ownerOf } = require('./modules.cjs');
+
 const MAX_GRAPH_UNOWNED_NODES = 4;
 const MAX_EDGE_SAMPLES = 12;
 const MAX_SNIPPET_LINES = 140;
@@ -22,39 +25,14 @@ function dirOf(file) {
   return idx > 0 ? file.slice(0, idx) : '';
 }
 
-function matchPattern(file, pattern) {
-  const normFile = normalizeRel(file);
-  const normPat = normalizeRel(pattern);
-  if (!normPat) return false;
-  if (normPat.endsWith('/')) return normFile.startsWith(normPat);
-  if (!normPat.includes('*')) return normFile === normPat;
-  const fSegs = normFile.split('/');
-  const pSegs = normPat.split('/');
-  if (fSegs.length !== pSegs.length) return false;
-  for (let i = 0; i < pSegs.length; i++) {
-    const seg = pSegs[i];
-    if (!seg.includes('*')) {
-      if (fSegs[i] !== seg) return false;
-    } else {
-      const rx = new RegExp(`^${seg.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '[^/]*')}$`);
-      if (!rx.test(fSegs[i])) return false;
-    }
-  }
-  return true;
+/** The expert that owns a file, by the rule the briefs and the team use (the longest entry wins). */
+function ownerIdsForFile(file, experts, shared) {
+  const owner = ownerOf(normalizeRel(file), experts || [], shared || []);
+  return owner === undefined || owner === 'shared' ? [] : [owner];
 }
 
-function ownerIdsForFile(file, experts) {
-  const owners = [];
-  for (const expert of experts || []) {
-    if ((expert.paths || []).some((pattern) => matchPattern(file, pattern))) {
-      owners.push(expert.id);
-    }
-  }
-  return owners;
-}
-
-function isSharedFile(file, shared) {
-  return (shared || []).some((pattern) => matchPattern(file, pattern));
+function isSharedFile(file, experts, shared) {
+  return ownerOf(normalizeRel(file), experts || [], shared || []) === 'shared';
 }
 
 function sliceSourceSnippet(text, highlightRanges = [], centerLine = null, maxLines = MAX_SNIPPET_LINES) {
@@ -99,6 +77,7 @@ function buildInspection({
   skippedFolders = [],
   model,
   callEdges = [],
+  callsError,
   experts = [],
   shared = [],
   expertsError,
@@ -158,8 +137,8 @@ function buildInspection({
       status,
       ...(drift ? { drift } : {}),
       functionsCount: symbols.length,
-      expertIds: ownerIdsForFile(filePath, activeExperts),
-      shared: isSharedFile(filePath, activeShared),
+      expertIds: ownerIdsForFile(filePath, activeExperts, activeShared),
+      shared: isSharedFile(filePath, activeExperts, activeShared),
       ...(partialRanges.length ? { partialRanges } : {}),
       symbols: symbols.slice(0, 80),
     };
@@ -176,8 +155,8 @@ function buildInspection({
       status: 'skipped',
       drift: 'A',
       functionsCount: 0,
-      expertIds: ownerIdsForFile(relFile, activeExperts),
-      shared: isSharedFile(relFile, activeShared),
+      expertIds: ownerIdsForFile(relFile, activeExperts, activeShared),
+      shared: isSharedFile(relFile, activeExperts, activeShared),
       skipReason: 'ignored',
       symbols: [],
     });
@@ -211,7 +190,7 @@ function buildInspection({
       line: Number(task.entry.start) || 1,
       site: task.site || `${task.entry.file}:${task.entry.start}`,
       waits: Array.isArray(task.waits) ? task.waits : [],
-      ...(task.condition ? { condition: task.condition } : {}),
+      ...(task.condition?.length ? { condition: task.condition.join(' && ') } : {}),
       tables: [],
     };
     tasks.push(item);
@@ -244,14 +223,17 @@ function buildInspection({
 
     const entries = (variant.entries || []).map((entry, idx) => {
       const targetFile = entry.def?.file ? normalizeRel(entry.def.file) : undefined;
+      const conditions = [...(variant.conditions || []), ...(entry.conditions || [])];
+      const note = orderNote(entry);
       return {
         seq: idx + 1,
-        fn: entry.name || entry.def?.name || 'unknown',
+        // An entry the index does not hold still has the name written in the table.
+        fn: entry.def?.name || entry.names[0],
         ...(targetFile ? { file: targetFile } : {}),
         ...(entry.def?.start ? { line: Number(entry.def.start) } : {}),
-        expertIds: targetFile ? ownerIdsForFile(targetFile, activeExperts) : [],
-        ...(entry.condition ? { cond: entry.condition } : {}),
-        ...(entry.orderNote ? { note: entry.orderNote } : {}),
+        expertIds: targetFile ? ownerIdsForFile(targetFile, activeExperts, activeShared) : [],
+        ...(conditions.length ? { cond: conditions.join(' && ') } : {}),
+        ...(note ? { note } : {}),
       };
     });
 
@@ -267,11 +249,12 @@ function buildInspection({
   if (syntheticRootTables.size > 0) {
     tasks.unshift({
       id: 'main',
-      name: 'main (启动链)',
+      name: 'main',
+      boot: true,
       file: '',
       line: 1,
       site: 'main',
-      waits: ['Boot / Init'],
+      waits: [],
       tables: [...syntheticRootTables],
     });
   }
@@ -300,13 +283,19 @@ function buildInspection({
   const topUnowned = unownedDirs.slice(0, MAX_GRAPH_UNOWNED_NODES);
   const topUnownedKeys = new Set(topUnowned.map((d) => d.path));
 
-  const groupIdForFile = (filePath) => {
-    const owners = ownerIdsForFile(filePath, activeExperts);
-    if (owners.length > 0) return `expert:${owners[0]}`;
-    if (isSharedFile(filePath, activeShared)) return 'shared';
+  const findGroup = (filePath) => {
+    const [owner] = ownerIdsForFile(filePath, activeExperts, activeShared);
+    if (owner) return `expert:${owner}`;
+    if (isSharedFile(filePath, activeExperts, activeShared)) return 'shared';
     const dirKey = dirOf(filePath) ? `${dirOf(filePath)}/` : filePath;
     if (topUnownedKeys.has(dirKey)) return `unowned:${dirKey}`;
     return 'unowned:other';
+  };
+  // Asked for both ends of every call: a firmware project has tens of thousands of them.
+  const groups = new Map();
+  const groupIdForFile = (filePath) => {
+    if (!groups.has(filePath)) groups.set(filePath, findGroup(filePath));
+    return groups.get(filePath);
   };
 
   const nodeStats = new Map();
@@ -363,19 +352,11 @@ function buildInspection({
     addEdge(fromNode, toNode, 'call', `${caller} (${cFrom}:${callerLine}) → ${callee} (${cTo}:${calleeLine})`);
   }
 
-  // Add cross-module global write edges from moduleCards digests when available
+  // Globals an expert's module writes, found while its brief was written, lead to the module that defines them.
   for (const ex of activeExperts) {
-    const rec = cardRecords[ex.id];
-    const writesExt = rec?.digest?.writesExternal || [];
-    for (const item of writesExt) {
-      if (typeof item !== 'string') continue;
-      // Match target expert by id/name mention or route to shared/other
-      const targetEx = activeExperts.find(
-        (other) => other.id !== ex.id && (item.includes(other.id) || item.includes(other.name))
-      );
-      if (targetEx) {
-        addEdge(`expert:${ex.id}`, `expert:${targetEx.id}`, 'global', `${ex.name} writes external global: ${item}`);
-      }
+    for (const item of cardRecords[ex.id]?.globalWrites || []) {
+      const sample = `${item.by || item.name} (${item.site}) → ${item.name} (${item.file})`;
+      addEdge(`expert:${ex.id}`, groupIdForFile(item.file), 'global', sample);
     }
   }
 
@@ -398,7 +379,7 @@ function buildInspection({
     skippedFolders,
     tasks,
     tables,
-    graph: { nodes, edges },
+    graph: { nodes, edges, ...(callsError ? { callsError } : {}) },
     unownedDirs,
     ...(expertsError ? { expertsError } : {}),
     experts: activeExperts,
@@ -411,7 +392,6 @@ module.exports = {
   buildInspection,
   dirOf,
   isSharedFile,
-  matchPattern,
   normalizeRel,
   ownerIdsForFile,
   sliceSourceSnippet,

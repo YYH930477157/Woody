@@ -24,7 +24,11 @@ const tool = args[args.indexOf('--json') + 1];
 let result = { nodes: 1 };
 if (tool === 'query_graph') {
   const graph = JSON.parse(fs.readFileSync('graph.json', 'utf8'));
-  const query = JSON.parse(args[args.length - 1]).query;
+  const { query, max_rows: size, offset = 0 } = JSON.parse(args[args.length - 1]);
+  if (graph.failCalls && query.includes('a.start_line')) {
+    console.log(JSON.stringify({ isError: true, content: [{ type: 'text', text: 'expected value at pos 78' }] }));
+    process.exit(0);
+  }
   const rows = query.includes('a.start_line')
     ? graph.edges || []
     : query.includes('DISTINCT b.name')
@@ -36,7 +40,7 @@ if (tool === 'query_graph') {
         : query.includes('(f:File)')
           ? (graph.files || []).map((file) => [file])
           : graph.functions;
-  result = { rows, has_more: false };
+  result = { rows: rows.slice(offset, offset + size), has_more: offset + size < rows.length };
 }
 if (tool === 'check_index_coverage' && fs.existsSync('coverage.json'))
   result = JSON.parse(fs.readFileSync('coverage.json', 'utf8'));
@@ -125,6 +129,80 @@ async function indexed(service: ReturnType<typeof runtime>, language?: string) {
   }
   return result;
 }
+
+describe('workbench inspection in the project runtime', () => {
+  const setGraph = (extra: Record<string, unknown>) =>
+    write(
+      'graph.json',
+      JSON.stringify({ ...JSON.parse(fs.readFileSync(path.join(repo, 'graph.json'), 'utf8')), ...extra })
+    );
+  const twoExperts = () =>
+    write(
+      '.woody/experts.json',
+      JSON.stringify({
+        version: 1,
+        experts: [
+          { id: 'sensor', name: 'Sensor expert', summary: 'Reads the sensor.', paths: ['app/sensor.c'] },
+          { id: 'tick', name: 'Tick expert', summary: 'Counts ticks.', paths: ['app/tick.c'] },
+        ],
+        shared: ['app/task.c'],
+      })
+    );
+  async function indexedService() {
+    const service = runtime();
+    await service.save(repo, { version: 1, enabled: true, mode: 'full' });
+    await indexed(service, 'en-US');
+    return service;
+  }
+
+  it('counts every call between two modules, beyond one page of the index, and none inside a file', async () => {
+    twoExperts();
+    const service = await indexedService();
+    setGraph({
+      edges: [
+        ...Array.from({ length: 4500 }, () => ['SENSOR_Second', 'app/sensor.c', '1', 'TICK_Second', 'app/tick.c', '1']),
+        ['vMainTask', 'app/task.c', '6', 'appInit', 'app/task.c', '10'],
+      ],
+    });
+    const { graph } = await service.inspect(repo);
+    expect(graph.edges).toEqual([
+      expect.objectContaining({ from: 'expert:sensor', to: 'expert:tick', kind: 'call', count: 4500 }),
+    ]);
+    expect(graph.callsError).toBeUndefined();
+  });
+
+  it('keeps the rest of the workbench and says why when the calls cannot be read', async () => {
+    const service = await indexedService();
+    setGraph({ failCalls: true });
+    const result = await service.inspect(repo);
+    expect(result.graph.callsError).toContain('expected value at pos 78');
+    expect(result.summary.indexedFiles).toBeGreaterThan(0);
+  });
+
+  it("leads a write to another module's global to the expert whose file defines it", async () => {
+    write('app/tick.c', 'int g_tickCount;\nvoid TICK_Second(void)\n{\n    g_tickCount++;\n}\n');
+    write('app/sensor.c', 'extern int g_tickCount;\nvoid SENSOR_Second(void)\n{\n    g_tickCount = 0;\n}\n');
+    setGraph({
+      functions: [
+        ['vMainTask', 'app/task.c', '6', '9'],
+        ['appInit', 'app/task.c', '10', '13'],
+        ['SENSOR_Second', 'app/sensor.c', '2', '5'],
+        ['TICK_Second', 'app/tick.c', '2', '5'],
+      ],
+    });
+    twoExperts();
+    const service = await indexedService();
+    const { graph } = await service.inspect(repo);
+    expect(graph.edges).toEqual([
+      expect.objectContaining({
+        from: 'expert:sensor',
+        to: 'expert:tick',
+        kind: 'global',
+        samples: ['SENSOR_Second (app/sensor.c:4) → g_tickCount (app/tick.c)'],
+      }),
+    ]);
+  });
+});
 
 describe('architecture file in the project runtime', () => {
   it('is written by the first index, then kept up to date by every index without touching the team rules', async () => {

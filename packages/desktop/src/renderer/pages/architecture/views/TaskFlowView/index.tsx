@@ -147,6 +147,11 @@ export const TaskFlowView: React.FC<TaskFlowViewProps> = ({ inspection, onInspec
                 }}
               >
                 <div className='font-600 text-12px font-mono text-t-primary truncate'>{task.name}</div>
+                {task.boot && (
+                  <div className='text-11px text-t-secondary mt-3px truncate'>
+                    {t('conversation.codebaseMemory.workbench.flow.bootPath')}
+                  </div>
+                )}
                 {task.waits.length > 0 && (
                   <div className='text-11px font-mono text-t-secondary mt-3px truncate'>{task.waits.join(', ')}</div>
                 )}

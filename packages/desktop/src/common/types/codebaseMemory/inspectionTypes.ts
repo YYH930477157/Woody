@@ -35,6 +35,8 @@ export type InspectionTask = {
   site: string;
   waits: string[];
   condition?: string;
+  /** Not an RTOS task: the start-up path from `main`. */
+  boot?: boolean;
   tables: string[];
 };
 
@@ -100,6 +102,8 @@ export type CodebaseMemoryInspection = {
   graph: {
     nodes: InspectionGraphNode[];
     edges: InspectionGraphEdge[];
+    /** Why the call edges are missing, when the index could not list the calls. */
+    callsError?: string;
   };
   unownedDirs: InspectionUnownedDir[];
   expertsError?: string;

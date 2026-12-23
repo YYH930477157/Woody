@@ -279,6 +279,26 @@ describe('source-only index overlay', () => {
       }
     });
 
+    it('excludes and includes folders with Chinese names', () => {
+      const root = makeRoot();
+      for (const dir of ['上位机', '备份/drv', 'app']) fs.mkdirSync(path.join(root, dir), { recursive: true });
+      const overlay = prepareSourceOnlyOverlay(
+        root,
+        {},
+        { cFamily: true, mode: 'full', excludePaths: ['上位机'], includePaths: ['备份/drv'] }
+      );
+      try {
+        git(root, 'init', '-q');
+        const args = ['-c', `core.excludesFile=${path.join(root, '.cbmignore')}`, 'check-ignore', '--no-index'];
+        expect(() => git(root, ...args, '上位机/pc.c')).not.toThrow();
+        expect(() => git(root, ...args, '备份/drv/uart.c')).toThrow();
+        expect(() => git(root, ...args, 'app/meter.c')).toThrow();
+      } finally {
+        overlay.cleanup();
+      }
+      expect(fs.existsSync(path.join(root, '.cbmignore'))).toBe(false);
+    });
+
     it('allows including driver and library folders when excludeLibraries is explicitly disabled', () => {
       const root = makeRoot();
       const overlay = prepareSourceOnlyOverlay(root, {}, { cFamily: true, mode: 'full', excludeLibraries: false });

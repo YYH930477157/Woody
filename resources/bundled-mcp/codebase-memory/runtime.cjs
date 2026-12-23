@@ -754,6 +754,11 @@ const FUNCTIONS_QUERY = 'MATCH (f:Function) RETURN f.name, f.file_path, f.start_
 const FILES_QUERY = 'MATCH (f:File) RETURN f.file_path';
 const VARIABLES_QUERY = 'MATCH (v:Variable) RETURN v.name, v.file_path';
 const QUERY_PAGE = 10000;
+/** Call edges carry two names and two paths, so a page of them stays well below the output limit. */
+const CALLS_PAGE = 4000;
+/** Every call between two functions; the indexer's Cypher cannot compare two properties, so callers filter. */
+const CALLS_QUERY =
+  'MATCH (a:Function)-[:CALLS|CALL_REFERENCE]->(b:Function) RETURN a.name, a.file_path, a.start_line, b.name, b.file_path, b.start_line';
 const EXPERTS_MAX_BYTES = 64 * 1024;
 /** The same rule as the team dialog's: lowercase ASCII words joined by "-". */
 const EXPERT_ID = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -1702,13 +1707,13 @@ function createRuntime(options) {
    * Every row of a Cypher query, page by page. query_graph is not offered to the model;
    * Woody uses it to read the whole function list in one call instead of hundreds.
    */
-  async function queryRows(project, query) {
+  async function queryRows(project, query, pageSize = QUERY_PAGE) {
     const rows = [];
     for (let offset = 0; ; ) {
       const result = await native(project, 'query_graph', {
         project: project.name,
         query,
-        max_rows: QUERY_PAGE,
+        max_rows: pageSize,
         offset,
         format: 'json',
         max_output_tokens: 1000000,
@@ -2130,6 +2135,7 @@ function createRuntime(options) {
           owned,
           generatedAt: Date.now(),
           digest: missingSections.length ? { ...cardDigest, missingSections } : cardDigest,
+          globalWrites: modules.globalWrites(data),
         };
       } catch (error) {
         const keep = samePaths(before, expert) ? before : undefined;
@@ -2686,13 +2692,12 @@ function createRuntime(options) {
         }
       }
       let callEdges = [];
+      let callsError;
       try {
-        callEdges = await queryRows(
-          project,
-          'MATCH (a:Function)-[:CALLS|CALL_REFERENCE]->(b:Function) WHERE a.file_path <> b.file_path RETURN a.name, a.file_path, a.start_line, b.name, b.file_path, b.start_line LIMIT 600'
-        );
-      } catch {
-        callEdges = [];
+        callEdges = (await queryRows(project, CALLS_QUERY, CALLS_PAGE)).filter((row) => row[1] !== row[4]);
+      } catch (error) {
+        // The rest of the workbench still helps, but a graph without calls must say why.
+        callsError = error.message.slice(0, 300);
       }
       return inspection.buildInspection({
         repoPath: project.root,
@@ -2704,6 +2709,7 @@ function createRuntime(options) {
         skippedFolders: status.skippedSources || [],
         model: analysis.model,
         callEdges,
+        callsError,
         experts: saved?.experts || [],
         shared: saved?.shared || [],
         expertsError,
@@ -2724,6 +2730,7 @@ function createRuntime(options) {
         saved = undefined;
       }
       const activeExperts = saved?.experts || [];
+      const ownersOf = (file) => inspection.ownerIdsForFile(file, activeExperts, saved?.shared);
       const rows = await symbolRows(project, status);
       const allDefs = [];
       for (const [name, file, start, end] of rows) {
@@ -2757,7 +2764,7 @@ function createRuntime(options) {
         file: m.file,
         line: m.line,
         kind: 'Function',
-        expertIds: inspection.ownerIdsForFile(m.file, activeExperts),
+        expertIds: ownersOf(m.file),
         status: statusFor(m.file),
       }));
       const chosen = topMatches[0];
@@ -2789,7 +2796,7 @@ function createRuntime(options) {
           file: norm,
           line: Number(line) || 1,
           kind: String(kind || 'CALLS'),
-          expertIds: inspection.ownerIdsForFile(norm, activeExperts),
+          expertIds: ownersOf(norm),
         };
       };
       const reader = sourceReader(project.root);
@@ -2809,7 +2816,7 @@ function createRuntime(options) {
           line: chosen.line,
           endLine: chosen.endLine,
           kind: 'Function',
-          expertIds: inspection.ownerIdsForFile(chosen.file, activeExperts),
+          expertIds: ownersOf(chosen.file),
           status: statusFor(chosen.file),
           callers: callerRows.filter((r) => typeof r[1] === 'string' && /^[^<:/\\][^:]*$/.test(r[1])).map(mapRef),
           callees: calleeRows.filter((r) => typeof r[1] === 'string' && /^[^<:/\\][^:]*$/.test(r[1])).map(mapRef),

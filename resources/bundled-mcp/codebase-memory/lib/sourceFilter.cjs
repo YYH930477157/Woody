@@ -531,7 +531,8 @@ function createLayer(filename, block, prepend) {
   if (!original.writable) return null;
   const restore = removeMarkerBlocks(original.bytes);
   const eol = restore.includes(Buffer.from('\r\n')) ? '\r\n' : '\n';
-  const marker = Buffer.from(`${block.replace(/\n/g, eol)}${eol}`, 'ascii');
+  // UTF-8, as the indexer compares paths: excluded and included folders can have Chinese names.
+  const marker = Buffer.from(`${block.replace(/\n/g, eol)}${eol}`, 'utf8');
   // Default exclusions precede user rules so explicit includes remain effective.
   // Keep a UTF-8 BOM at the start where the native parser expects it.
   const bomLength = restore.subarray(0, 3).equals(Buffer.from([0xef, 0xbb, 0xbf])) ? 3 : 0;

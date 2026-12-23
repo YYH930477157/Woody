@@ -964,6 +964,9 @@ describe('expert brief', () => {
     expect(text).toContain('`g_MeasureVolt` (app/measure.c:1, Measure expert): read in `ALARM_Check` (app/alarm.c:14)');
     expect(text).not.toContain('ALARM_Second` (app/alarm.c:9)');
     expect(modules.digest(data).writesExternal).toEqual(['g_StatusWord']);
+    expect(modules.globalWrites(data)).toEqual([
+      { name: 'g_StatusWord', file: 'app/measure.c', by: 'ALARM_Check', site: 'app/alarm.c:14' },
+    ]);
     // Header types, enums, inline helpers, and X-Macro tables.
     expect(text).toContain('Structs / unions: `tAlarmPara` (app/alarm.h:1)');
     expect(text).toContain('Enums: `tAlarmCode` (app/alarm.h:2)');
