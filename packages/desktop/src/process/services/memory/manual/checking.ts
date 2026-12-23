@@ -141,6 +141,13 @@ const resultSchema = z.object({
   searched: z.array(z.string().trim().min(1).max(200)).max(30).default([]),
   note: z.string().trim().max(2000).default(''),
 });
+/** Models give what a table row says as {column: text}, in value as well as in cells. */
+const withCells = (entry: unknown): unknown => {
+  const { value, cells, ...rest } = (entry ?? {}) as Record<string, unknown>;
+  return value && typeof value === 'object' && !Array.isArray(value) && cells === undefined
+    ? { ...rest, cells: value }
+    : entry;
+};
 const extraSchema = z.object({
   /** An earlier extra feature that is still there; what is left out stays as it was. */
   id: z.string().trim().max(20).optional(),
@@ -268,7 +275,7 @@ export async function acceptCheck(
 
   const saved: string[] = [];
   for (const [index, entry] of parsed.data.results.entries()) {
-    const result = resultSchema.safeParse(entry);
+    const result = resultSchema.safeParse(withCells(entry));
     if (!result.success) {
       problems.push(`results[${index}]: ${issueText(result.error)}`);
       continue;
@@ -346,8 +353,15 @@ export async function acceptCheck(
       continue;
     }
     const id = extra.data.id?.toUpperCase();
-    const earlier = id === undefined ? undefined : unit.extras.find((entry) => entry.id === id);
-    const title = extra.data.title || (earlier?.title ?? '');
+    const named = extra.data.title;
+    // Reported again in another unit: the feature keeps its id, and the user's decision with it.
+    const earlier =
+      id === undefined
+        ? run.update?.extras.find(
+            (entry) => same(entry.title, named) && same(entry.module, extra.data.module ?? unit.module.name)
+          )
+        : unit.extras.find((entry) => entry.id === id);
+    const title = named || (earlier?.title ?? '');
     const text = extra.data.text || (earlier?.text ?? '');
     const ref = extra.data.ref?.toUpperCase() ?? earlier?.ref;
     const row = extra.data.row ? { ...extra.data.row, after: extra.data.row.after.toUpperCase() } : earlier?.row;

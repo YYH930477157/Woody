@@ -53,7 +53,7 @@ export function viewOf(run: ManualRun): ManualView {
     build: run.plan.build ?? null,
     sheet: run.plan.sheet ?? null,
     update: run.update?.changes ?? null,
-    cover: run.plan.cover,
+    cover: [...run.plan.cover, ...(run.built?.cover_left ?? []).map((text) => ({ from: text, to: text }))],
     built: run.built ?? null,
   };
 }

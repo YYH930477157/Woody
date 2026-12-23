@@ -14,7 +14,15 @@ import { readSheets } from '../docLibrary/excel';
 import { itemsOf, rowsFor, tableOf } from './checking';
 import { workbookEntries, type OutputSheet } from './office/workbook';
 import { writeZip } from './office/zip';
-import { CHOICES, type Choice, type Decision, type Evidence, type ManualModule, type ManualRun } from './types';
+import {
+  CHOICES,
+  type CheckResult,
+  type Choice,
+  type Decision,
+  type Evidence,
+  type ManualModule,
+  type ManualRun,
+} from './types';
 
 export type Translate = (key: string, values?: Record<string, string | number>) => string;
 
@@ -54,6 +62,17 @@ const choicesFor = (kind: DifferenceKind, known: boolean): Choice[] => {
         : null;
   return CHOICES.filter((choice) => choice !== without);
 };
+
+/** What the code does, for the manual; the note of an answer is only for the user who decides. */
+const codeText = ({ value, cells }: CheckResult): string =>
+  [
+    value,
+    Object.entries(cells ?? {})
+      .map(([column, text]) => `${column}: ${text}`)
+      .join('; '),
+  ]
+    .filter(Boolean)
+    .join('\n');
 
 export type ChapterChoice = { id: string; label: string; module: string | null; byHand: boolean };
 
@@ -116,10 +135,7 @@ export function differences(run: ManualRun): Difference[] {
       ...refsOf(run, module).flatMap((ref) => {
         const result = run.results[ref];
         if (!result) return [];
-        const cells = Object.entries(result.cells ?? {}).map(([column, value]) => `${column}: ${value}`);
-        const actual = [result.value, cells.join('; '), result.note, result.searched.join(', ')]
-          .filter(Boolean)
-          .join('\n');
+        const actual = [codeText(result), result.note, result.searched.join(', ')].filter(Boolean).join('\n');
         if (result.verdict === 'absent') return [];
         if (result.verdict === 'match') {
           return unclear.has(ref) ? [entry(ref, 'unclear', actual, result.evidence, null)] : [];
@@ -172,6 +188,7 @@ export function outcomeOf(run: ManualRun, ref: string, known: ReadonlyMap<string
   if (!difference)
     return run.results[ref]?.verdict === 'absent' ? { write: false, reason: 'absent' } : { write: true, text };
   const result = run.results[ref];
+  const code = (result ? codeText(result) : difference.actual) || text;
   const decision = run.decisions?.[ref] ?? (difference.suggested ? { choice: difference.suggested, value: '' } : null);
   switch (decision?.choice) {
     case 'omit':
@@ -181,10 +198,10 @@ export function outcomeOf(run: ManualRun, ref: string, known: ReadonlyMap<string
     case 'value':
       return { write: true, text: decision.value };
     case 'code':
-      return { write: true, text: difference.actual || text, ...(result?.cells ? { cells: result.cells } : {}) };
+      return { write: true, text: code, ...(result?.cells ? { cells: result.cells } : {}) };
     default:
       return difference.kind === 'differs'
-        ? { write: true, text, conflict: { requirement: text, code: difference.actual } }
+        ? { write: true, text, conflict: { requirement: text, code } }
         : { write: false, reason: difference.kind };
   }
 }

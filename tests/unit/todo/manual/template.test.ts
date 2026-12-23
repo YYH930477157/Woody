@@ -17,6 +17,7 @@ import {
   ANSWERS,
   DISPLAY_CHAPTER,
   EVENTS_CHAPTER,
+  OPEN_DISPLAY_CHAPTER,
   decideInWorkbook,
   makeProject,
   planFor,
@@ -50,6 +51,43 @@ describe('what a manual takes over from the template', () => {
     for (const part of ['- Old Product\n', '- Version 0.9\n', '- Old Product User Manual\n'])
       expect(cover).toContain(part);
     expect(cover).not.toContain('Contents');
+  });
+
+  it('asks once for the cover texts, and does not start without an answer', async () => {
+    const { cover: _cover, ...plan } = planFor(root);
+    const without = await project.call({ op: 'start', list: 'list.xlsx', data: plan });
+    expect(without).toMatchObject({
+      error: true,
+      text: expect.stringContaining('cover: the template has "Old Product"'),
+    });
+    const meant = await project.call({ op: 'start', list: 'list.xlsx', data: { ...plan, cover: [] } });
+    expect(meant.text).toMatch(/^Started\./);
+  });
+
+  it.each([
+    { cover: [], named: ['Old Product', 'Version 0.9', 'Old Product User Manual'] },
+    // The product was replaced; a version nobody knew is still the old one.
+    { cover: [{ from: 'Old Product', to: 'New Product' }], named: ['Version 0.9'] },
+    {
+      cover: [
+        { from: 'Old Product', to: 'New Product' },
+        { from: 'Version 0.9', to: 'Version 0.9' },
+      ],
+      named: [],
+    },
+  ])('tells which cover texts are still those of the template: $named', async ({ cover, named }) => {
+    await project.call({ op: 'start', list: 'list.xlsx', data: { ...planFor(root), cover } });
+    await submitAll(project);
+    await project.call({ op: 'next' });
+    await project.call({ op: 'decide', skip: true });
+    await project.call({ op: 'submit', unit: 'write-1', data: OPEN_DISPLAY_CHAPTER });
+    await project.call({ op: 'submit', unit: 'write-2', data: EVENTS_CHAPTER });
+    const { text } = await project.call({ op: 'next' });
+    const note = /封面和页眉页脚里这些文字还是模板的.*：(.*)/.exec(text)?.[1];
+    expect(note?.split('; ') ?? []).toEqual(named);
+    // The user can give them in the dialog of an update.
+    const view = await project.service.view(root);
+    expect(view!.cover).toEqual([...cover, ...named.map((from) => ({ from, to: from }))]);
   });
 
   it('corrects numbers of tables in chapters that stay, and tells what else to look at', async () => {

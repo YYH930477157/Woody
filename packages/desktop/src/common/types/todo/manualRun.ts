@@ -61,6 +61,8 @@ export type ManualBuilt = {
   /** What the user has to look at, and what the check found. */
   notes: string[];
   problems: string[];
+  /** Cover and page header texts that are still those of the template. */
+  cover_left?: string[];
 };
 
 /** `everywhere` also replaces it in the chapters that stay. */
@@ -108,7 +110,7 @@ export type ManualView = {
   sheet: string | null;
   /** The update in work, or the last one. */
   update: ManualChanges | null;
-  /** Texts on the cover and in page headers that are replaced. */
+  /** Texts on the cover and in page headers with what they become; the same text for one that is still the template's. */
   cover: ManualCover[];
   built: ManualBuilt | null;
 };

@@ -125,6 +125,41 @@ function earlierText(run: ManualRun, ref: string): string {
   ].join('');
 }
 
+const REPORTED_SHOWN = 60;
+const CHANGES_SHOWN = 60;
+
+/** Features beyond the list that are known already, so that no unit reports one a second time. */
+function reportedText(run: ManualRun, module?: string): string[] {
+  const known = [...run.extras, ...(run.update?.extras ?? [])].filter(
+    (extra, at, all) =>
+      (module === undefined || extra.module === module) && all.findIndex(({ id }) => id === extra.id) === at
+  );
+  return known.length
+    ? [
+        `Already reported beyond the list, leave these out of extra: ${known
+          .slice(0, REPORTED_SHOWN)
+          .map(({ id, title }) => `${id} ${clip(oneLine(title), 80)}`)
+          .join('; ')}`,
+      ]
+    : [];
+}
+
+/** What the list says now and did not say when the features beyond it were reported. */
+function listChangesText(run: ManualRun): string[] {
+  const refs = Object.entries(run.update?.recheck ?? {}).flatMap(([ref, reason]) =>
+    reason === 'new' || reason === 'list' ? [ref] : []
+  );
+  if (refs.length === 0) return ['No entry of the list is new or changed, so it still lacks them.'];
+  return [
+    'New or changed in the list since; nothing else in it can have them now:',
+    ...refs.slice(0, CHANGES_SHOWN).map((ref) => {
+      const { title, text } = requirementText(run, ref);
+      return `${ref} ${clip(oneLine([title, text].filter(Boolean).join(': ')), CELL_SHOWN)}`;
+    }),
+    ...(refs.length > CHANGES_SHOWN ? [`and ${refs.length - CHANGES_SHOWN} more: look in ${run.plan.list}`] : []),
+  ];
+}
+
 /** Units that only an update has: features beyond the list from before, and changed code. */
 function updateText(run: ManualRun, unit: CheckUnit): string[] {
   if (unit.extras.length) {
@@ -142,6 +177,8 @@ function updateText(run: ManualRun, unit: CheckUnit): string[] {
           .filter(Boolean)
           .join(' | ')
       ),
+      '',
+      ...listChangesText(run),
     ];
   }
   const unsupported = run.list.items.filter((item) => item.supported === false && !item.struck);
@@ -149,6 +186,7 @@ function updateText(run: ManualRun, unit: CheckUnit): string[] {
     'This code is new or changed since the manual was written. Look only for what a user of the product would notice and the list does not have; the entries of the list are checked in other units. For a macro, look at what it switches or sets. Submit {"extra": []} when there is nothing.',
     `{"extra": [{"module": "<one of: ${run.plan.modules.map(({ name }) => name).join(', ')}>", "title": "...", "text": "<for the reader of the manual>", "evidence": [{"file": "src/a.c", "line": 12, "seen": "<text on that line>"}]}]}`,
     'When it is one of the entries the list calls not supported, also give its "ref".',
+    ...reportedText(run),
     '',
     ...unit.places.map(
       ({ file, start, end, name, kind, isNew }) => `${file}:${start}-${end} ${kind} ${name}${isNew ? ' (new)' : ''}`
@@ -205,7 +243,7 @@ export function checkText(run: ManualRun, unit: CheckUnit, build: string | null,
     '{"results": [{"refs": ["R12"], "verdict": "match", "evidence": [{"file": "src/a.c", "line": 12, "seen": "<text on that line>"}]}], "extra": []}',
     'refs takes ranges ("T3:4-40") when one verdict and the same evidence hold for all of them. Verdicts:',
     '- match: the code does what the entry says. Give evidence.',
-    '- differs: it does something else. Give evidence and value (what it does); for a table row cells {"<column>": "<value in the code>"} for each column that differs.',
+    '- differs: it does something else. Give evidence and value: what it does, in full, as the manual would say it. Remarks for the user, such as what you could not verify, go in note. For a table row cells {"<column>": "<value in the code>"} for each column that differs.',
     '- absent: the entry says that the product does NOT have something ("not supported", "none"), and the build does not have it. Give evidence of what switches it off, or searched.',
     '- not_built: the entry asks for it and the code is there, but this build leaves it out. Give evidence.',
     '- missing: not found. Give searched (at least two names or texts).',
@@ -216,6 +254,7 @@ export function checkText(run: ManualRun, unit: CheckUnit, build: string | null,
         ]
       : []),
     'extra: what the build has, a user would notice, and the list does not mention: {"title", "text" (for the reader of the manual), "evidence"}. When it is a row that a detail table lacks, also "row": {"after": "<ref of the row it belongs after>", "cells": {"<column>": "<value>"}} with every column a reader needs.',
+    ...reportedText(run, unit.module.name),
     'seen is compared with the file, and the line must be compiled in this build. compile_status tells what is compiled and what a macro is worth.',
   ].join('\n');
 }
@@ -311,7 +350,8 @@ export function writeText(
   module: ManualModule,
   template: string,
   facts: string,
-  position: string
+  position: string,
+  mark: string
 ): string {
   const deeper = '#'.repeat(chapter.level + 1);
   return [
@@ -329,6 +369,7 @@ export function writeText(
     '- {{figure:1}} alone on a line keeps picture 1 of the template chapter, and {{keep_table:1}} its whole table 1, for example a table of icons with pictures. Keep one only when it is right for this product.',
     '- "merge": true on a column joins equal cells below each other, for example the names of groups.',
     '- Readers are users of the product: no function names, file names, macros or keys. Do not state what no entry and no code you read says.',
+    `- What the entries above say is decided: state it as plain fact. Say nothing about the requirement list, the code, what was checked, or that something is to be confirmed. Only an entry that is NOT DECIDED is marked ${mark}.`,
     '- covers lists the entries the text presents (rows of filled tables count by themselves). left_out is for entries a user does not need, with the reason.',
   ].join('\n');
 }
@@ -375,7 +416,7 @@ export function reviewText(unit: string, chapter: Chapter, markdown: string, fac
     'What it is based on:',
     facts,
     '',
-    'Look for sentences that a user of the product would be misled by: a value, unit, condition or order that the entries do not say or say otherwise; an entry told wrongly or in half; a contradiction in the chapter; a function name, file name or macro; a sentence that cannot be understood. Look into the code when an entry and the text can both be read in more than one way. Style is not your concern.',
+    'Look for sentences that a user of the product would be misled by: a value, unit, condition or order that the entries do not say or say otherwise; an entry told wrongly or in half; a contradiction in the chapter; a function name, file name or macro; a remark that is not for the reader, about the requirement list, the code, or what was checked or is to be confirmed (an entry that is NOT DECIDED is marked on purpose); a sentence that cannot be understood. Look into the code when an entry and the text can both be read in more than one way. Style is not your concern.',
     '',
     `Submit with unit "${unit}" and data (an empty list when all is right):`,
     '{"problems": [{"quote": "<the words from the chapter, exactly>", "why": "<what is wrong, and what the entry or the code says, with its ref or file:line>"}]}',

@@ -4731,6 +4731,7 @@ export type I18nKey =
   | 'team.workbench.docs.manualRun.leftOut'
   | 'team.workbench.docs.manualRun.notWritten'
   | 'team.workbench.docs.manualRun.note.by_hand'
+  | 'team.workbench.docs.manualRun.note.cover_left'
   | 'team.workbench.docs.manualRun.note.highlighted'
   | 'team.workbench.docs.manualRun.note.lost'
   | 'team.workbench.docs.manualRun.note.nameless'

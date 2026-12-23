@@ -227,6 +227,9 @@ export function leaksIn(run: ManualRun, text: string, template: string): string[
   return problems;
 }
 
+/** Remarks for editors that do not belong in a finished text; "to confirm" alone is common in menus. */
+const DOUBT = /待确认|待核实|\bTB[CD]\b|\bto be (?:confirmed|verified)\b|^\W*to confirm\W*:.{0,40}/im;
+
 export type ReadyChapter = { content: Content[]; tables: Record<string, FilledTable>; covered: string[] };
 
 /** The chapter with its tables filled, and what is wrong with it. */
@@ -307,6 +310,12 @@ export function prepareChapter(
   });
   if (open.length && !text.markdown.includes(t(`${KEY}.open`))) {
     problems.push(`${open.join(', ')}: not decided yet; write both values and mark them ${t(`${KEY}.open`)}`);
+  }
+  const doubt = open.length ? undefined : DOUBT.exec(text.markdown.replaceAll(t(`${KEY}.open`), ''))?.[0];
+  if (doubt) {
+    problems.push(
+      `"${doubt.trim()}": the entries are decided, so state them as plain facts without remarks for the editors. Only what really cannot be written yet is marked ${t(`${KEY}.open`)}; the manual is a draft then`
+    );
   }
   const words = [
     ...content.map(plainText),

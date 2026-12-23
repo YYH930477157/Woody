@@ -69,6 +69,18 @@ describe('a manual from list and code', () => {
     expect((await project.call({ op: 'next' })).text).toMatch(/NOT supported[\s\S]*R4 D-2 背光颜色/);
   });
 
+  it('takes what a table row says as columns also when it is given in value', async () => {
+    await start();
+    const evidence = [{ file: 'src/events.c', line: 3, seen: 'LOG_FRAUD, 41' }];
+    const answer = (value: unknown) => ({ results: [{ refs: ['T2:4'], verdict: 'differs', value, evidence }] });
+    const odd = await project.call({ op: 'submit', unit: 'check-2-2', data: answer({ 代号: '41' }) });
+    expect(odd).toMatchObject({ error: true, text: expect.stringContaining('T2:4: cells: no column 代号') });
+    const saved = await project.call({ op: 'submit', unit: 'check-2-2', data: answer({ 事件代码: '41' }) });
+    expect(saved.text).toContain('Saved 1 entries');
+    const run = JSON.parse(await fs.readFile(path.join(root, '.woody', 'manual', 'run.json'), 'utf8'));
+    expect(run.results['T2:4']).toMatchObject({ value: '', cells: { 事件代码: '41' } });
+  });
+
   it('keeps what holds and refuses evidence that is not there or not compiled', async () => {
     await start();
     const reply = await project.call({

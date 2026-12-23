@@ -36,10 +36,10 @@ import {
   waitsForUser,
   writtenModules,
 } from './confirmation';
-import { checkManual, leftFromTemplate } from './office/finalCheck';
+import { checkManual, coverLeft, leftFromTemplate } from './office/finalCheck';
 import { readRequirementList } from './list';
 import { chapterSources, LABEL_LEVELS } from './office/sources';
-import { chapterText, openWord, type Chapter, type WordFile } from './office/template';
+import { chapterText, coverTexts, openWord, type Chapter, type WordFile } from './office/template';
 import { writeTrace } from './office/trace';
 import { buildWord, type Built } from './office/word';
 import {
@@ -121,6 +121,8 @@ export type ManualStep =
 
 const KEY = 'team.workbench.docs.manualRun';
 const FACTS_INLINE_CHARS = 14_000;
+/** Cover texts named in one message. */
+const COVER_NAMED = 8;
 
 const coverSchema = z.array(
   z.object({
@@ -289,7 +291,7 @@ export function createManualService(deps: ManualDependencies) {
     ]);
     const run = order ? null : await load(workspace);
     const note = order
-      ? `\n\nThe user already chose the types (${order.types.join(', ') || 'none'}) and the output file: leave them out of data and do not ask.`
+      ? `\n\nThe user already chose the types (${order.types.join(', ') || 'none'}) and the output file (${path.basename(order.output)}): leave them out of data and do not ask.`
       : run
         ? `\n\nThis project already has a manual in work (${run.plan.output}): call next to go on with it, update to bring it to a new list or new code, or start with restart: true to give it up.`
         : '';
@@ -489,6 +491,16 @@ export function createManualService(deps: ManualDependencies) {
       ...types.filter((type) => !marks.has(type)).map((type) => `types: no table has a tick column "${type}"`),
       ...(build && !builds.includes(build) ? [`build: there is no "${build}"; give one of ${builds.join('; ')}`] : []),
       ...planProblems(plan, list, word),
+      ...((request.data as { cover?: unknown }).cover === undefined && coverTexts(word).length > 0
+        ? [
+            `cover: the template has ${coverTexts(word)
+              .slice(0, COVER_NAMED)
+              .map((text) => `"${text}"`)
+              .join(
+                ', '
+              )} there. Give those that name its product or model with what they become; leave out what you do not know, such as the version. [] when all of them stay`,
+          ]
+        : []),
     ];
     if (problems.length) return refuse(`The plan does not fit:\n${problemsText(problems)}`);
     const [label, inputs] = await Promise.all([deps.build(workspace, build), deps.inputs?.(workspace, build) ?? null]);
@@ -605,6 +617,7 @@ export function createManualService(deps: ManualDependencies) {
     );
     const problems = await checkManual(run, word, file, written, removed, t(`${KEY}.by_hand`));
     const tables = written.flatMap((entry) => Object.values(entry.tables));
+    const oldCover = coverLeft(run, word);
     const left = leftFromTemplate(run, word, [...written.map(({ chapter }) => chapter), ...removed]);
     const note = (name: string, found: readonly string[]) =>
       found.length ? [t(`${KEY}.note.${name}`, { list: found.join('; ') })] : [];
@@ -623,9 +636,10 @@ export function createManualService(deps: ManualDependencies) {
       ...note('highlighted', left.notes),
       ...note('lost', built.lost),
       ...note('not_found', built.notFound),
+      ...note('cover_left', oldCover.slice(0, COVER_NAMED)),
       ...(left.picture ? [t(`${KEY}.note.picture`)] : []),
     ];
-    run.built = { file, trace, draft: open > 0, notes, problems };
+    run.built = { file, trace, draft: open > 0, notes, problems, cover_left: oldCover };
     await save(workspace, run);
     return {
       error: problems.length > 0,
@@ -702,7 +716,15 @@ export function createManualService(deps: ManualDependencies) {
     run.handed = { ...run.handed, [piece.module.chapter]: markOf(factsOf(run, piece.module)) };
     await save(workspace, run);
     const position = `chapter ${chapters.indexOf(piece) + 1} of ${chapters.length}`;
-    const text = writeText(piece.unit, piece.chapter, piece.module, chapterText(word, piece.chapter), facts, position);
+    const text = writeText(
+      piece.unit,
+      piece.chapter,
+      piece.module,
+      chapterText(word, piece.chapter),
+      facts,
+      position,
+      t(`${KEY}.open`)
+    );
     return {
       text: piece.ready
         ? `This chapter was handed in, but no longer fits:\n${problemsText(piece.ready.problems)}\nWhat was handed in is in ${before}: correct it and submit all of it again. What a second reader says may be wrong: check it first, and keep what is right.\n\n${text}`

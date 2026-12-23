@@ -783,6 +783,7 @@
           "highlighted": "These chapters of the template hold highlighted text, probably notes for its editors: {{list}}",
           "lost": "Chapters that stay refer to tables or figures the manual no longer has: {{list}}",
           "not_found": "Not found on the cover or in the page headers, so not replaced: {{list}}",
+          "cover_left": "These texts on the cover and in the page headers and footers are still those of the template; press Update to change them: {{list}}",
           "picture": "The pictures on the cover are those of the template",
           "not_reviewed": "The review of these chapters did not succeed, please read them yourself: {{list}}",
           "nameless": "These entries of the requirement list have no module and are not in the manual: {{list}}",
@@ -812,7 +813,7 @@
           "place": "User manual: place new entries"
         },
         "message": {
-          "plan": "Please plan the user manual: look at the requirement list, the template chapters and the build with manual_run op: survey, then begin with op: start. I already chose the list, the types and the output file: leave them out and do not ask me. Give every module of the list to a chapter to write; name those the manual has no place for in not_covered, with the reason. End your turn once start succeeds.",
+          "plan": "Please plan the user manual: look at the requirement list, the template chapters and the build with manual_run op: survey, then begin with op: start. I already chose the list, the types and the output file: leave them out and do not ask me. Give every module of the list to a chapter to write; name those the manual has no place for in not_covered, with the reason. Replace the template's product and model names on the cover and in the page headers with those of this product in cover; leave out what you do not know, such as the version, and make nothing up. End your turn once start succeeds.",
           "check": "Please check {{unit}} of the user manual (module \"{{title}}\"): get it with manual_run op: next, look up every entry in the code and hand it in with op: submit until the tool says that the unit is done. For what cannot be found or decided, give the verdict that says so; do not ask me. Do not change code. Then end your turn.",
           "write": "Please write {{unit}} of the user manual (chapter \"{{title}}\"): get the facts and the form with manual_run op: next, write it and hand it in with op: submit until the tool says that it is saved. Do not ask me and do not change code. Then end your turn.",
           "review": "Please review a chapter of the user manual (\"{{title}}\"): get the text and what it is based on with manual_run op: next, unit: {{unit}}, compare them, and hand in the problems with op: submit, unit: {{unit}}; an empty list when there are none. Only read: write no files and change no code. Then end your turn.",

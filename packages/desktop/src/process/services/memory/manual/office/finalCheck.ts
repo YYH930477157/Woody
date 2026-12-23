@@ -8,7 +8,7 @@
 
 import { attr, descendants, hasPicture, textOf } from '@process/services/todo/docSample';
 import { withoutNumbers } from './references';
-import { blockOf, openWord, tableTexts, type Chapter, type WordFile } from './template';
+import { blockOf, coverTexts, openWord, tableTexts, type Chapter, type WordFile } from './template';
 import { mergedRows, type BuildChapter } from './word';
 import type { ManualRun, Replacement } from '../types';
 import { leaksIn } from '../writing';
@@ -100,13 +100,23 @@ export async function checkManual(
   return problems;
 }
 
+/**
+ * Texts of the cover and the page headers that are still those of the template. Once the plan has
+ * replacements, only what may be a version, a date or a model is named.
+ */
+export function coverLeft({ plan: { cover } }: ManualRun, template: WordFile): string[] {
+  return coverTexts(template).filter(
+    (text) => !cover.some(({ from }) => text.includes(from)) && (cover.length === 0 || /\d/.test(text))
+  );
+}
+
 /** What a person has to look at in the parts that stay as the template has them. */
 export function leftFromTemplate(
   run: ManualRun,
   template: WordFile,
   touched: readonly Chapter[]
 ): { oldNames: string[]; notes: string[]; picture: boolean } {
-  const names = run.plan.cover.filter((entry) => !entry.everywhere).map(({ from }) => from);
+  const names = run.plan.cover.filter(({ from, to, everywhere }) => !everywhere && from !== to).map(({ from }) => from);
   const oldNames: string[] = [];
   const notes: string[] = [];
   for (const chapter of template.chapters) {

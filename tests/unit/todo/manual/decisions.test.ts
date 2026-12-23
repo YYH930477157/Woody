@@ -46,6 +46,42 @@ describe('what the user decides about a manual', () => {
     expect(without.text).toContain('not covered: R7');
   });
 
+  describe('when the check left a remark for the user', () => {
+    const remark = 'The list says 5 seconds; not verified on a device';
+    const noted = structuredClone(ANSWERS) as Record<string, { results: Record<string, unknown>[] }>;
+    noted['check-1-1'].results[0].note = remark;
+    beforeEach(async () => {
+      await submitAll(project, noted);
+    });
+
+    it('shows it to the user, but writes only what the code does', async () => {
+      const file = await workbook();
+      const [asked] = (await project.service.questions(root)).differences.filter(({ ref }) => ref === 'R2');
+      expect(asked.actual).toContain(remark);
+      await decide(DECIDED, file);
+      const { text } = await project.call({ op: 'next' });
+      expect(text).toContain('Each screen shows for 8 seconds');
+      expect(text).not.toContain(remark);
+    });
+
+    it.each(['**To confirm:** The time is 8 seconds.', 'The time is 8 seconds (TBC).', '时间为 8 秒，待核实。'])(
+      'refuses a remark for editors in a decided chapter: %s',
+      async (line) => {
+        await decide(DECIDED);
+        const data = { ...DISPLAY_CHAPTER, markdown: `${DISPLAY_CHAPTER.markdown}\n\n${line}` };
+        const reply = await project.call({ op: 'submit', unit: 'write-1', data });
+        expect(reply).toMatchObject({ error: true, text: expect.stringContaining('state them as plain facts') });
+      }
+    );
+
+    it('has nothing against a key that confirms, or a place marked on purpose', async () => {
+      await decide(DECIDED);
+      const markdown = `${DISPLAY_CHAPTER.markdown}\n\nPress SET to confirm the choice.\n\n【待确认】`;
+      const reply = await project.call({ op: 'submit', unit: 'write-1', data: { ...DISPLAY_CHAPTER, markdown } });
+      expect(reply.error).toBeFalsy();
+    });
+  });
+
   it('asks again for a text that stands beside another choice', async () => {
     await submitAll(project);
     const reply = await decide({ ...DECIDED, R6: ['不写', 'Only with the sensor'] });

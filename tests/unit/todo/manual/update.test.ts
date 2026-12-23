@@ -10,8 +10,10 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { ManualDecision } from '@/common/types/todo/manualRun';
 import type { ManualRun } from '@process/services/memory/manual/types';
+import { checkUnits } from '@process/services/memory/manual/checking';
 import { openWord } from '@process/services/memory/manual/office/template';
 import { writeTrace } from '@process/services/memory/manual/office/trace';
+import { checkText } from '@process/services/memory/manual/texts';
 import { readSheets } from '@process/services/memory/docLibrary/excel';
 import {
   DISPLAY_CHAPTER,
@@ -432,6 +434,43 @@ describe('an update to new code', () => {
       ['E1', '列表或代码改了'],
       ['E2', '这次新发现'],
     ]);
+  });
+
+  it('does not take a feature beyond the list twice when another unit reports it too', async () => {
+    const project = await finished();
+    const listed = ['L2 电压', 'D-3', '是', '显示', '', '', '显示 L2 电压', ''];
+    await fs.writeFile(list(), listFile([...MAIN, listed], DISPLAY, EVENTS));
+    await project.service.update(root, input());
+    expect((await project.call({ op: 'next' })).text).toContain('leave these out of extra: E1 Voltage of L2\n');
+    const evidence = [{ file: 'src/display.c', line: 6, seen: '0x31' }];
+    const again = { title: 'voltage of L2', text: 'Phase 2 is shown', evidence };
+    await write(project, 'check-1-1', { results: [{ refs: ['R7'], verdict: 'match', evidence }], extra: [again] });
+    expect((await state()).extras).toMatchObject([{ id: 'E1', text: 'Phase 2 is shown' }]);
+    // What the user decided about is what counts, once its own unit confirms it.
+    await write(project, 'check-1-2', { extra: [{ id: 'E1', evidence }] });
+    expect(await state()).toMatchObject({ extras: [{ id: 'E1' }], decisions: { E1: DECISIONS.E1 } });
+    expect((await state()).extras).toHaveLength(1);
+  });
+
+  it('says what the list has now when it asks again about a feature beyond it', async () => {
+    const project = await finished();
+    const listed = ['L2 电压', 'D-3', '是', '显示', '', '', '显示 L2 电压', ''];
+    await fs.writeFile(list(), listFile([...MAIN, listed], DISPLAY, EVENTS));
+    await project.service.update(root, input());
+    const evidence = [{ file: 'src/display.c', line: 6, seen: '0x31' }];
+    await write(project, 'check-1-1', { results: [{ refs: ['R7'], verdict: 'match', evidence }] });
+    const { text } = await project.call({ op: 'next' });
+    expect(text).toMatch(/New or changed in the list since.*:\nR7 .*L2 电压/);
+    expect(text).not.toContain('R2 ');
+  });
+
+  it('says that the list is the same when only the code behind such a feature changed', async () => {
+    const project = await finished();
+    await source('src/display.c', (text) => text.replace('0x31', '0x32'));
+    await project.service.update(root, input());
+    const run = await state();
+    const unit = checkUnits(run).find(({ extras }) => extras.length > 0)!;
+    expect(checkText(run, unit, null, '')).toContain('No entry of the list is new or changed, so it still lacks them.');
   });
 
   it('carries on with an update that was not finished', async () => {
