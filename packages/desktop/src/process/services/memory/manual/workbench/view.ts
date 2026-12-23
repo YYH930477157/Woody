@@ -12,7 +12,10 @@ import {
   differenceMap,
   differences,
   evidenceText,
+  foundFor,
   newDifferences,
+  outcomeOf,
+  type Difference,
   undecided,
   waitsForUser,
   writtenModules,
@@ -58,10 +61,24 @@ export function viewOf(run: ManualRun): ManualView {
   };
 }
 
+/** The text the writer gets for each choice; empty for an entry that is left out. */
+function writesFor(run: ManualRun, { ref, choices }: Difference, known: ReadonlyMap<string, Difference>) {
+  return Object.fromEntries(
+    choices
+      .filter((choice) => choice !== 'value')
+      .map((choice) => {
+        const decided = { ...run, decisions: { ...run.decisions, [ref]: { choice, value: '' } } };
+        const outcome = outcomeOf(decided, ref, known);
+        return [choice, outcome.write ? outcome.text : ''];
+      })
+  );
+}
+
 export function questionsOf(run: ManualRun, word: WordFile): ManualQuestions {
   const modules = new Map(run.plan.modules.map((module) => [module.chapter, module.name]));
   const byHand = new Set(run.plan.by_hand);
   const fresh = newDifferences(run);
+  const known = differenceMap(run);
   const urgency = ({ ref, suggested }: { ref: string; suggested: unknown }) =>
     (fresh.has(ref) ? 0 : 2) + Number(suggested !== null);
   return {
@@ -70,6 +87,8 @@ export function questionsOf(run: ManualRun, word: WordFile): ManualQuestions {
       .map(({ evidence, ...difference }) => ({
         ...difference,
         evidence: evidenceText(evidence),
+        ...foundFor(run, difference.ref, difference.actual),
+        writes: writesFor(run, { evidence, ...difference }, known),
         decision: run.decisions?.[difference.ref] ?? null,
         isNew: fresh.has(difference.ref),
       })),

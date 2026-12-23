@@ -5,7 +5,20 @@
  */
 
 import React, { useMemo, useState } from 'react';
-import { Alert, Button, Drawer, Empty, Input, Message, Radio, Select, Spin, Tabs, Tag } from '@arco-design/web-react';
+import {
+  Alert,
+  Button,
+  Drawer,
+  Empty,
+  Input,
+  Message,
+  Radio,
+  Select,
+  Spin,
+  Tabs,
+  Tag,
+  Tooltip,
+} from '@arco-design/web-react';
 import { useTranslation } from 'react-i18next';
 import useSWR from 'swr';
 import { ipcBridge } from '@/common';
@@ -28,7 +41,8 @@ function DifferenceCard({
 }) {
   const { t } = useTranslation();
   const [evidence, setEvidence] = useState(false);
-  const { ref, module, title, requirement, actual, kind } = difference;
+  const { ref, module, title, requirement, code, note, kind } = difference;
+  const written = decision && decision.choice !== 'value' ? difference.writes[decision.choice] : undefined;
   const side = (label: string, text: string) => (
     <div className='flex-1 min-w-0 rd-6px bg-fill-1 px-8px py-6px'>
       <div className='text-12px text-t-tertiary'>{label}</div>
@@ -50,14 +64,19 @@ function DifferenceCard({
           </Tag>
         )}
         <span className='min-w-0 truncate text-13px font-500 text-t-primary'>{title}</span>
-        <span className='ms-auto shrink-0 text-12px text-t-tertiary'>
-          {module} · {ref}
-        </span>
+        <span className='ms-auto shrink-0 text-12px text-t-tertiary'>{module}</span>
       </div>
+      <div className='text-12px leading-18px text-t-secondary'>{t(`${RUN_K}.kindHint.${kind}`)}</div>
       <div className='flex gap-8px max-[720px]:flex-col'>
         {side(t(`${MANUAL_K}.decisions.requirement`), requirement)}
-        {side(t(`${MANUAL_K}.decisions.actual`), actual)}
+        {side(t(`${MANUAL_K}.decisions.actual`), code)}
       </div>
+      {note && (
+        <div className='text-12px leading-18px text-t-secondary whitespace-pre-wrap break-words'>
+          {t(`${MANUAL_K}.decisions.note`, { note })}
+        </div>
+      )}
+      <div className='text-12px font-500 text-t-primary'>{t(`${MANUAL_K}.decisions.question`)}</div>
       <div className='flex items-center gap-8px flex-wrap'>
         <Radio.Group
           size='small'
@@ -76,6 +95,14 @@ function DifferenceCard({
           </Button>
         )}
       </div>
+      {written !== undefined && (
+        <div
+          className='px-8px py-6px rd-6px bg-primary-1 text-12px leading-18px text-t-primary whitespace-pre-wrap break-words'
+          data-testid={`manual-writes-${ref}`}
+        >
+          {written ? t(`${MANUAL_K}.decisions.writes`, { text: written }) : t(`${MANUAL_K}.decisions.writesNothing`)}
+        </div>
+      )}
       {decision?.choice === 'value' && (
         <Input.TextArea
           value={decision.value}
@@ -87,7 +114,7 @@ function DifferenceCard({
       )}
       {evidence && (
         <pre className='m-0 px-8px py-6px rd-6px bg-fill-1 font-mono text-12px leading-18px text-t-secondary whitespace-pre-wrap break-all'>
-          {difference.evidence}
+          {`${t(`${MANUAL_K}.decisions.ref`, { ref })}\n${difference.evidence}`}
         </pre>
       )}
     </div>
@@ -259,18 +286,25 @@ export default function DecisionDrawer({
           <Button size='small' disabled={busy} data-testid='manual-import' onClick={() => void importWorkbook()}>
             {t(`${MANUAL_K}.decisions.importWorkbook`)}
           </Button>
+          <span className='ms-auto text-12px text-t-tertiary' data-testid='manual-open-count'>
+            {open.length > 0 && t(`${MANUAL_K}.decisions.left`, { count: open.length })}
+          </span>
+          {open.length > 0 && (
+            <Tooltip content={t(`${MANUAL_K}.decisions.submitDraftHint`)} mini>
+              <Button size='small' disabled={busy} data-testid='manual-draft' onClick={submit}>
+                {t(`${MANUAL_K}.decisions.submitDraft`)}
+              </Button>
+            </Tooltip>
+          )}
           <Button
             type='primary'
             size='small'
-            className='!ms-auto'
             loading={busy}
-            disabled={!data}
+            disabled={!data || open.length > 0}
             data-testid='manual-decide'
             onClick={submit}
           >
-            {open.length > 0
-              ? t(`${MANUAL_K}.decisions.submitDraft`, { count: open.length })
-              : t(`${MANUAL_K}.decisions.submit`)}
+            {t(`${MANUAL_K}.decisions.submit`)}
           </Button>
         </div>
       }
@@ -283,6 +317,7 @@ export default function DecisionDrawer({
         <Tabs defaultActiveTab='differences'>
           <Tabs.TabPane key='differences' title={t(`${MANUAL_K}.decisions.differences`)}>
             <div className='flex flex-col gap-10px'>
+              <div className='text-12px leading-18px text-t-secondary'>{t(`${MANUAL_K}.decisions.hint`)}</div>
               <div className='flex items-center gap-8px'>
                 <Radio.Group type='button' size='small' value={onlyOpen} onChange={setOnlyOpen}>
                   <Radio value={true}>

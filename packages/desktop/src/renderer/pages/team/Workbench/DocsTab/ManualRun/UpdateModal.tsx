@@ -10,7 +10,7 @@ import { useTranslation } from 'react-i18next';
 import useSWR from 'swr';
 import { ipcBridge } from '@/common';
 import type { ManualChanges, ManualView } from '@/common/types/todo/manualRun';
-import { BuildRow, ListRows, Row, useChosenBuild, useChosenList } from './fields';
+import { BuildRow, isOutput, ListRows, OutputRow, Row, useChosenBuild, useChosenList } from './fields';
 import { manualError, MANUAL_K } from './useManualRun';
 
 /** What is different from the last version, and what that means for the work. */
@@ -83,7 +83,7 @@ export default function UpdateModal({
     }
   };
 
-  const ready = Boolean(info && changes.data && !changes.error && /\.docx$/i.test(file.trim()));
+  const ready = Boolean(info && changes.data && !changes.error && isOutput(file));
   return (
     <Modal
       visible
@@ -140,9 +140,7 @@ export default function UpdateModal({
             ))}
           </Row>
         )}
-        <Row label={t(`${MANUAL_K}.start.output`)}>
-          <Input value={file} onChange={setFile} data-testid='manual-update-output' />
-        </Row>
+        <OutputRow file={file} onChange={setFile} testId='manual-update' />
       </div>
     </Modal>
   );

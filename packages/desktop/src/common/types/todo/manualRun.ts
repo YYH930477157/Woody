@@ -21,6 +21,11 @@ export type ManualDifference = {
   /** How code and requirement differ, a key of `team.workbench.docs.manualRun.kind`. */
   kind: string;
   actual: string;
+  /** What the code does, and what the agent adds for the user; together they are `actual`. */
+  code: string;
+  note: string;
+  /** The text the manual is written from for each choice, but an own text; empty when it is left out. */
+  writes: Partial<Record<ManualChoice, string>>;
   /** Lines of `file:line  text`. */
   evidence: string;
   /** What can be chosen: the code says nothing about an entry it lacks, nor the list about an extra. */

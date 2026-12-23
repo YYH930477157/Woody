@@ -5,16 +5,16 @@
  */
 
 import React, { useEffect, useState } from 'react';
-import { Button, Message, Progress, Tag } from '@arco-design/web-react';
+import { Button, Message, Tag, Tooltip } from '@arco-design/web-react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { ipcBridge } from '@/common';
 import { emitter } from '@/renderer/utils/emitter';
-import type { ManualState, ManualView } from '@/common/types/todo/manualRun';
+import type { ManualState } from '@/common/types/todo/manualRun';
 import DecisionDrawer from './DecisionDrawer';
+import { guidance, isChecked, ManualNumbers, ManualSteps, shownState, type Shown } from './Guide';
 import { manualError, MANUAL_K } from './useManualRun';
 
-type Shown = NonNullable<ManualState['drive']>['state'] | 'draft' | 'idle';
 const COLOR: Record<Shown, string> = {
   running: 'arcoblue',
   waiting: 'orange',
@@ -25,31 +25,6 @@ const COLOR: Record<Shown, string> = {
   draft: 'gold',
   idle: 'gray',
 };
-
-const isChecked = ({ placed, checked }: ManualView): boolean => placed && checked.done === checked.total;
-
-/** What the state means to the user: a manual can also be in work without Woody handing it out. */
-export function shownState({ run, drive }: ManualState): Shown {
-  if (drive?.state === 'running') return 'running';
-  // A new manual that could not be planned: the one before it is still there, but not what the user asked for.
-  if (drive?.step?.kind === 'plan' && ['stopped', 'stuck', 'failed'].includes(drive.state)) return drive.state;
-  if (run?.built) return run.built.draft ? 'draft' : 'done';
-  if (run && !run.decided && isChecked(run)) return 'waiting';
-  return drive && drive.state !== 'waiting' && drive.state !== 'done' ? drive.state : 'idle';
-}
-
-function Stage({ label, done, total }: { label: string; done: number; total: number }) {
-  const { t } = useTranslation();
-  return (
-    <div className='flex-1 min-w-120px'>
-      <div className='flex text-12px text-t-secondary'>
-        <span>{label}</span>
-        <span className='ms-auto text-t-tertiary'>{t(`${MANUAL_K}.count`, { done, total })}</span>
-      </div>
-      <Progress size='small' showText={false} percent={total > 0 ? Math.round((done / total) * 100) : 0} />
-    </div>
-  );
-}
 
 /** The user manual in work: how far it is, what waits for the user, and the finished files. */
 export default function ManualRun({
@@ -98,22 +73,31 @@ export default function ManualRun({
   };
 
   const checked = Boolean(run && isChecked(run));
-  // An update keeps the decisions made before while it checks.
-  const decision =
-    !run || !checked
-      ? ''
-      : !run.decided
-        ? t(`${MANUAL_K}.decideWaiting`, { count: run.undecided })
-        : run.differences === 0
-          ? t(`${MANUAL_K}.decideNone`)
-          : run.undecided > 0
-            ? t(`${MANUAL_K}.decideDraft`, { count: run.undecided })
-            : t(`${MANUAL_K}.decideDone`);
   const canResume = ['stopped', 'stuck', 'failed', 'idle'].includes(shown);
+  const asks = shown === 'waiting' || (shown === 'draft' && run!.undecided > 0);
+  const main = canResume ? (
+    <Button
+      size='small'
+      type='primary'
+      loading={busy}
+      data-testid='manual-run-resume'
+      onClick={() => void call(() => ipcBridge.manualRun.resume.invoke({ team_id }))}
+    >
+      {t(`${MANUAL_K}.resume`)}
+    </Button>
+  ) : asks ? (
+    <Button size='small' type='primary' data-testid='manual-run-decide' onClick={() => setDeciding(true)}>
+      {t(`${MANUAL_K}.openDecisions`)}
+    </Button>
+  ) : run?.built ? (
+    <Button size='small' type='primary' data-testid='manual-run-open' onClick={() => openFile(run.built!.file)}>
+      {t(`${MANUAL_K}.openManual`)}
+    </Button>
+  ) : null;
 
   return (
-    <div className='flex flex-col gap-10px p-10px rd-8px bg-fill-1' data-testid='manual-run'>
-      <div className='flex items-center gap-8px min-w-0 flex-wrap'>
+    <div className='flex flex-col gap-12px p-12px rd-8px bg-fill-1' data-testid='manual-run'>
+      <div className='flex items-center gap-8px min-w-0'>
         <span className='text-13px font-600 text-t-primary'>{t(`${MANUAL_K}.title`)}</span>
         <Tag size='small' color={COLOR[shown]} data-testid='manual-run-state'>
           {t(`${MANUAL_K}.state.${shown}`)}
@@ -139,38 +123,17 @@ export default function ManualRun({
               {t(`${MANUAL_K}.stop`)}
             </Button>
           )}
-          {canResume && (
-            <Button
-              size='mini'
-              type='primary'
-              loading={busy}
-              data-testid='manual-run-resume'
-              onClick={() => void call(() => ipcBridge.manualRun.resume.invoke({ team_id }))}
-            >
-              {t(`${MANUAL_K}.resume`)}
-            </Button>
-          )}
-          {run && checked && shown !== 'running' && (
-            <Button
-              size='mini'
-              type={shown === 'waiting' ? 'primary' : 'secondary'}
-              data-testid='manual-run-decide'
-              onClick={() => setDeciding(true)}
-            >
-              {t(`${MANUAL_K}.${run.decided ? 'reviewDecisions' : 'openDecisions'}`)}
-            </Button>
-          )}
-          {run && shown !== 'running' && (
-            <Button size='mini' data-testid='manual-run-update' onClick={onUpdate}>
-              {t(`${MANUAL_K}.openUpdate`)}
-            </Button>
-          )}
-          {run && shown !== 'running' && (
-            <Button size='mini' type='text' data-testid='manual-run-restart' onClick={onRestart}>
-              {t(`${MANUAL_K}.startNew`)}
-            </Button>
-          )}
         </div>
+      </div>
+      <ManualSteps state={state} shown={shown} />
+      <div className='flex items-center gap-12px'>
+        <div
+          className={`flex-1 min-w-0 text-13px leading-20px break-words ${shown === 'failed' ? 'text-danger' : 'text-t-primary'}`}
+          data-testid='manual-run-next'
+        >
+          {guidance(t, state, shown)}
+        </div>
+        {main}
       </div>
       {shown === 'running' && drive?.step && (
         <div className='text-12px text-t-secondary' data-testid='manual-run-step'>
@@ -182,8 +145,7 @@ export default function ManualRun({
           {t(`${MANUAL_K}.approval`)}
         </div>
       )}
-      {shown === 'stuck' && <div className='text-12px text-warning'>{t(`${MANUAL_K}.stuck`)}</div>}
-      {drive?.message && (shown === 'running' || shown === 'failed' || shown === 'stuck') && (
+      {drive?.message && (shown === 'running' || shown === 'stuck') && (
         <div className='text-12px text-warning break-words' data-testid='manual-run-message'>
           {drive.message.startsWith('manualRun.')
             ? manualError(t, new Error(drive.message))
@@ -194,23 +156,7 @@ export default function ManualRun({
       )}
       {run && (
         <>
-          <div className='flex items-start gap-16px flex-wrap'>
-            <Stage label={t(`${MANUAL_K}.checked`)} {...run.checked} />
-            <div className='flex-1 min-w-120px text-12px text-t-secondary'>
-              <div>{t(`${MANUAL_K}.decide`)}</div>
-              <div className='text-t-tertiary' data-testid='manual-run-decision'>
-                {decision}
-              </div>
-            </div>
-            <Stage label={t(`${MANUAL_K}.written`)} {...run.written} />
-          </div>
-          <div className='flex gap-6px flex-wrap' data-testid='manual-run-verdicts'>
-            {Object.entries(run.verdicts).map(([verdict, count]) => (
-              <Tag key={verdict} size='small'>
-                {t(`team.workbench.docs.manualRun.kind.${verdict}`)} {count}
-              </Tag>
-            ))}
-          </div>
+          <ManualNumbers run={run} />
           {run.update && (
             <div className='text-12px text-t-tertiary' data-testid='manual-run-updated'>
               {t(`${MANUAL_K}.updateInfo`, {
@@ -238,14 +184,6 @@ export default function ManualRun({
       )}
       {run?.built && (
         <div className='flex flex-col gap-6px text-12px' data-testid='manual-run-built'>
-          <div className='flex gap-6px flex-wrap'>
-            <Button size='mini' type='primary' onClick={() => openFile(run.built!.file)}>
-              {t(`${MANUAL_K}.openManual`)}
-            </Button>
-            <Button size='mini' onClick={() => openFile(run.built!.trace)}>
-              {t(`${MANUAL_K}.openTrace`)}
-            </Button>
-          </div>
           {(['problems', 'notes'] as const).map(
             (part) =>
               run.built![part].length > 0 && (
@@ -261,6 +199,37 @@ export default function ManualRun({
                 </div>
               )
           )}
+        </div>
+      )}
+      {shown !== 'running' && (
+        <div className='flex items-center gap-4px flex-wrap pt-8px border-0 border-t border-solid border-[var(--border-base)]'>
+          {run?.built && asks && (
+            <Button size='mini' type='text' data-testid='manual-run-open' onClick={() => openFile(run.built!.file)}>
+              {t(`${MANUAL_K}.openDraft`)}
+            </Button>
+          )}
+          {run?.built && (
+            <Button size='mini' type='text' onClick={() => openFile(run.built!.trace)}>
+              {t(`${MANUAL_K}.openTrace`)}
+            </Button>
+          )}
+          {run && checked && !asks && (
+            <Button size='mini' type='text' data-testid='manual-run-decide' onClick={() => setDeciding(true)}>
+              {t(`${MANUAL_K}.reviewDecisions`)}
+            </Button>
+          )}
+          {run && (
+            <Tooltip content={t(`${MANUAL_K}.openUpdateHint`)} mini>
+              <Button size='mini' type='text' data-testid='manual-run-update' onClick={onUpdate}>
+                {t(`${MANUAL_K}.openUpdate`)}
+              </Button>
+            </Tooltip>
+          )}
+          <Tooltip content={t(`${MANUAL_K}.startNewHint`)} mini>
+            <Button size='mini' type='text' data-testid='manual-run-restart' onClick={onRestart}>
+              {t(`${MANUAL_K}.startNew`)}
+            </Button>
+          </Tooltip>
         </div>
       )}
       {deciding && run && (

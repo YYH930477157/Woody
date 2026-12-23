@@ -12,7 +12,7 @@ import { SWRConfig } from 'swr';
 import type { TTeam } from '@/common/types/team/teamTypes';
 import type { WorkbenchEntry } from '@/renderer/pages/todo/workbench/useWorkbenches';
 
-const mocks = vi.hoisted(() => ({ send: vi.fn(), success: vi.fn(), error: vi.fn() }));
+const mocks = vi.hoisted(() => ({ manual: vi.fn(), send: vi.fn(), success: vi.fn(), error: vi.fn() }));
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
@@ -27,6 +27,7 @@ vi.mock('@/common', () => ({
   ipcBridge: {
     team: { sendMessageToAgent: { invoke: mocks.send } },
     shell: { openFile: { invoke: vi.fn() } },
+    manualRun: { state: { invoke: mocks.manual }, changed: { on: () => () => {} } },
   },
 }));
 vi.mock('@renderer/pages/team/components/teamCreateModelResolver', () => ({
@@ -85,6 +86,15 @@ describe('the documentation expert on the workbench', () => {
     renderPanel();
     fireEvent.click(screen.getByTestId('workbench-doc-manual'));
     await waitFor(() => expect(mocks.error).toHaveBeenCalledWith('team.workbench.docs.sendFailed'));
+  });
+
+  it('offers a new manual only while none is in work: that one has its own card', async () => {
+    const drive = { state: 'running', step: null, conversation_id: null, approval: false, message: '' };
+    mocks.manual.mockResolvedValue({ template: true, run: null, drive });
+    renderPanel();
+    await screen.findByTestId('manual-run');
+    expect(screen.queryByTestId('workbench-doc-manual')).toBeNull();
+    expect(screen.getByTestId('workbench-doc-spec')).toBeTruthy();
   });
 
   it('opens the document standards from the panel', async () => {

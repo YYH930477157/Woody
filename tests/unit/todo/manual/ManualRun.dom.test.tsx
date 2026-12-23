@@ -60,7 +60,8 @@ vi.mock('@/common', () => ({
   },
 }));
 
-import ManualRun, { shownState } from '@/renderer/pages/team/Workbench/DocsTab/ManualRun';
+import ManualRun from '@/renderer/pages/team/Workbench/DocsTab/ManualRun';
+import { shownState } from '@/renderer/pages/team/Workbench/DocsTab/ManualRun/Guide';
 import DecisionDrawer from '@/renderer/pages/team/Workbench/DocsTab/ManualRun/DecisionDrawer';
 import StartModal from '@/renderer/pages/team/Workbench/DocsTab/ManualRun/StartModal';
 import UpdateModal from '@/renderer/pages/team/Workbench/DocsTab/ManualRun/UpdateModal';
@@ -125,6 +126,49 @@ describe('what the manual card says', () => {
     ['unfinished when nothing works on it', { run: view({ decided: true }) }, 'idle'],
   ] as const)('%s', (_, over, expected) => {
     expect(shownState(state(over as Partial<ManualState>))).toBe(expected);
+  });
+
+  const card = (over: Partial<ManualState>) =>
+    wrap(<ManualRun team_id='t1' state={state(over)} onChanged={vi.fn()} onRestart={vi.fn()} onUpdate={vi.fn()} />);
+  const primary = () => [...document.querySelectorAll('.arco-btn-primary')].map((el) => el.textContent);
+  const finished = { ...built, draft: false };
+  it.each([
+    ['nothing while it runs', { drive: drive('running') }, 'next.writing', []],
+    ['the decisions when they are due', {}, 'next.waiting 2', ['manualDrive.openDecisions']],
+    ['going on when it stopped', { run: view({ decided: true }) }, 'next.idle', ['manualDrive.resume']],
+    [
+      'the open decisions of a draft, before its file',
+      { run: view({ decided: true, built }) },
+      'next.draft 2',
+      ['manualDrive.openDecisions'],
+    ],
+    [
+      'the finished manual',
+      { run: view({ decided: true, undecided: 0, built: finished }) },
+      'next.done',
+      ['manualDrive.openManual'],
+    ],
+  ] as const)('puts one thing forward: %s', (_, over, sentence, buttons) => {
+    card(over as Partial<ManualState>);
+    expect(screen.getByTestId('manual-run-next').textContent).toBe(`manualDrive.${sentence}`);
+    expect(primary()).toEqual(buttons);
+  });
+
+  it('shows why planning failed, without a manual to update', () => {
+    card({ run: null, drive: { ...drive('failed'), step: plan, message: 'manualRun.noTools' } });
+    expect(screen.getByTestId('manual-run-next').textContent).toBe('manualDrive.errors.noTools');
+    expect(screen.queryByTestId('manual-run-update')).toBeNull();
+    expect(screen.getByTestId('manual-run-restart')).toBeTruthy();
+  });
+
+  it('counts what agrees, what differs and what waits, without the features the list lacks', () => {
+    card({ run: view({ verdicts: { match: 10, absent: 1, differs: 2, not_built: 1, extra: 4 }, differences: 7 }) });
+    expect(screen.getByTestId('manual-run-numbers').textContent).toBe(
+      ['checked 14', 'extra 4', 'undecided 2', 'left_out 5']
+        .map((part) => `manualDrive.numbers.${part}`)
+        .join('manualDrive.numbers.separator')
+    );
+    expect(screen.getByTestId('manual-run-verdicts').textContent).not.toContain('kind.match');
   });
 
   it('says that the agent waits for an approval, and which entries no chapter takes', () => {
@@ -194,6 +238,29 @@ describe('starting a manual', () => {
       review: true,
       restart: true,
     });
+  });
+
+  it('says what is still missing while it cannot start', async () => {
+    show({ template: false, run: null });
+    const missing = () => screen.getByTestId('manual-start-missing').textContent;
+    await waitFor(() => expect(missing()).toContain('missingFirst'));
+    cleanup();
+    mocks.listInfo.mockResolvedValue(info);
+    show();
+    await waitFor(() => expect(missing()).toBe(''));
+  });
+
+  it('changes the name of the file and keeps its folder', async () => {
+    mocks.listInfo.mockResolvedValue(info);
+    const started = show();
+    const input = screen.getByDisplayValue('new');
+    fireEvent.change(input, { target: { value: ' ' } });
+    await screen.findByText('1P');
+    expect(begin().disabled).toBe(true);
+    fireEvent.change(input, { target: { value: 'V2: final' } });
+    fireEvent.click(begin());
+    await waitFor(() => expect(started).toHaveBeenCalled());
+    expect(mocks.start.mock.calls[0][0].output).toBe('D:\\out\\V2 final.docx');
   });
 
   it('cannot start without a template, without a type or with a list that cannot be read', async () => {
@@ -315,7 +382,10 @@ describe('deciding differences in the app', () => {
     title: ref,
     requirement: '5 s',
     kind: 'differs',
-    actual: '8 s',
+    actual: '8 s\nseen in the timer',
+    code: '8 s',
+    note: 'seen in the timer',
+    writes: { code: 'Each screen 8 s', requirement: '5 s', omit: '' },
     evidence: 'src/a.c:1  8',
     choices: ['code', 'requirement', 'omit', 'value'],
     suggested: null,
@@ -338,11 +408,12 @@ describe('deciding differences in the app', () => {
 
   it('saves what was chosen, leaves suggestions alone and keeps chapter choices', async () => {
     const decided = await show();
-    expect(screen.getByTestId('manual-decide').textContent).toContain('submitDraft 2');
+    expect(screen.getByTestId('manual-open-count').textContent).toContain('left 2');
+    expect((screen.getByTestId('manual-decide') as HTMLButtonElement).disabled).toBe(true);
     expect(screen.queryByTestId('manual-difference-R6')).toBeNull();
     fireEvent.click(screen.getByTestId('manual-choice-R2-requirement'));
     fireEvent.click(screen.getByTestId('manual-rest-as-code'));
-    expect(screen.getByTestId('manual-decide').textContent).toBe('manualDrive.decisions.submit');
+    expect(screen.queryByTestId('manual-draft')).toBeNull();
     fireEvent.click(screen.getByTestId('manual-decide'));
     await waitFor(() => expect(decided).toHaveBeenCalled());
     expect(mocks.decide).toHaveBeenCalledWith({
@@ -364,7 +435,20 @@ describe('deciding differences in the app', () => {
     });
     wrap(<DecisionDrawer team_id='t1' workbook='w.xlsx' onClose={vi.fn()} onDecided={vi.fn()} />);
     await screen.findByTestId('manual-difference-R2');
-    expect(screen.getByTestId('manual-decide').textContent).toContain('submitDraft 1');
+    expect(screen.getByTestId('manual-open-count').textContent).toContain('left 1');
+  });
+
+  it('shows what each choice writes, and makes a draft while something is open', async () => {
+    const decided = await show();
+    const writes = () => screen.queryByTestId('manual-writes-R2')?.textContent;
+    expect(writes()).toBeUndefined();
+    fireEvent.click(screen.getByTestId('manual-choice-R2-omit'));
+    expect(writes()).toBe('manualDrive.decisions.writesNothing');
+    fireEvent.click(screen.getByTestId('manual-choice-R2-code'));
+    expect(writes()).toBe('manualDrive.decisions.writes');
+    fireEvent.click(screen.getByTestId('manual-draft'));
+    await waitFor(() => expect(decided).toHaveBeenCalled());
+    expect(mocks.decide.mock.calls[0][0].decisions).toEqual({ R2: { choice: 'code', value: '' } });
   });
 
   it('shows only what an update brought, and which chapters lost their entries', async () => {
@@ -386,6 +470,7 @@ describe('deciding differences in the app', () => {
   it('wants a text for "my own text"', async () => {
     await show();
     fireEvent.click(screen.getByTestId('manual-choice-R2-value'));
+    fireEvent.click(screen.getByTestId('manual-rest-as-code'));
     fireEvent.click(screen.getByTestId('manual-decide'));
     expect(mocks.warning).toHaveBeenCalledWith('manualDrive.decisions.valueMissing');
     expect(mocks.decide).not.toHaveBeenCalled();

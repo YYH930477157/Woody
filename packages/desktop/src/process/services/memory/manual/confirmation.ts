@@ -74,6 +74,13 @@ const codeText = ({ value, cells }: CheckResult): string =>
     .filter(Boolean)
     .join('\n');
 
+/** What the code does, apart from what the agent adds for the user who decides. */
+export function foundFor(run: ManualRun, ref: string, actual: string): { code: string; note: string } {
+  const result = run.results[ref];
+  if (!result) return { code: actual, note: '' };
+  return { code: codeText(result), note: [result.note, result.searched.join(', ')].filter(Boolean).join('\n') };
+}
+
 export type ChapterChoice = { id: string; label: string; module: string | null; byHand: boolean };
 
 /** What an entry says, as the list has it. */

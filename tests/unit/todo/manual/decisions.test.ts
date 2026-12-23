@@ -58,6 +58,12 @@ describe('what the user decides about a manual', () => {
       const file = await workbook();
       const [asked] = (await project.service.questions(root)).differences.filter(({ ref }) => ref === 'R2');
       expect(asked.actual).toContain(remark);
+      expect(asked.note).toBe(remark);
+      expect(asked.writes).toEqual({
+        code: 'Each screen shows for 8 seconds',
+        requirement: asked.requirement,
+        omit: '',
+      });
       await decide(DECIDED, file);
       const { text } = await project.call({ op: 'next' });
       expect(text).toContain('Each screen shows for 8 seconds');

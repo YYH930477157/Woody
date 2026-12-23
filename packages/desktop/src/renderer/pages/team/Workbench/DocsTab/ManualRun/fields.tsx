@@ -7,7 +7,7 @@
 /** What starting and updating a manual both ask for: the requirement list and the build. */
 
 import React, { useState } from 'react';
-import { Alert, Button, Select } from '@arco-design/web-react';
+import { Alert, Button, Input, Select } from '@arco-design/web-react';
 import { useTranslation } from 'react-i18next';
 import useSWR from 'swr';
 import { ipcBridge } from '@/common';
@@ -25,6 +25,42 @@ export function Row({ label, hint, children }: { label: string; hint?: string; c
       {children}
       {hint && <div className='text-12px leading-18px text-t-tertiary'>{hint}</div>}
     </div>
+  );
+}
+
+/** A folder with a file name that is allowed in it. */
+export const isOutput = (file: string): boolean => /[\\/][^\\/]*[^\\/\s][^\\/]*\.docx$/i.test(file);
+
+/** Where the manual goes: its name to type, and the folder it is in. */
+export function OutputRow({
+  file,
+  onChange,
+  testId,
+}: {
+  file: string;
+  onChange: (file: string) => void;
+  testId: string;
+}) {
+  const { t } = useTranslation();
+  const at = Math.max(file.lastIndexOf('\\'), file.lastIndexOf('/'));
+  const [folder, separator, name] = [file.slice(0, at), file[at] ?? '/', file.slice(at + 1).replace(/\.docx$/i, '')];
+  const change = (dir: string, next: string) => onChange(`${dir}${separator}${next.replace(/[\\/:*?"<>|]/g, '')}.docx`);
+  const browse = async () => {
+    const picked = await ipcBridge.dialog.showOpen.invoke({ properties: ['openDirectory'], defaultPath: folder });
+    if (picked?.[0]) change(picked[0].replace(/[\\/]+$/, ''), name);
+  };
+  return (
+    <Row label={t(`${MANUAL_K}.start.output`)}>
+      <Input value={name} addAfter='.docx' onChange={(next) => change(folder, next)} data-testid={`${testId}-output`} />
+      <div className='flex items-center gap-8px min-w-0 text-12px text-t-tertiary'>
+        <span className='min-w-0 break-all' data-testid={`${testId}-folder`}>
+          {t(`${MANUAL_K}.start.folder`, { folder })}
+        </span>
+        <Button size='mini' type='text' className='shrink-0' onClick={() => void browse()}>
+          {t(`${MANUAL_K}.start.changeFolder`)}
+        </Button>
+      </div>
+    </Row>
   );
 }
 

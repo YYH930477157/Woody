@@ -5,12 +5,12 @@
  */
 
 import React, { useEffect, useState } from 'react';
-import { Alert, Button, Checkbox, Input, Message, Modal, Switch } from '@arco-design/web-react';
+import { Alert, Button, Checkbox, Message, Modal, Switch } from '@arco-design/web-react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { ipcBridge } from '@/common';
 import type { ManualState } from '@/common/types/todo/manualRun';
-import { BuildRow, ListRows, Row, useChosenBuild, useChosenList } from './fields';
+import { BuildRow, isOutput, ListRows, OutputRow, Row, useChosenBuild, useChosenList } from './fields';
 import { manualError, MANUAL_K } from './useManualRun';
 
 /** Chooses the requirement list, the types and the file, shows the build, and starts the manual. */
@@ -70,11 +70,18 @@ export default function StartModal({
     }
   };
 
-  const ready = state.template && info && /\.docx$/i.test(file.trim()) && (types.length > 0 || !known?.length);
+  // Why the button is grey, in the order of the dialog.
+  const missing = [
+    ...(state.template ? [] : ['template']),
+    ...(info ? [] : ['list']),
+    ...(known?.length && types.length === 0 ? ['types'] : []),
+    ...(isOutput(file) ? [] : ['output']),
+  ].map((what) => t(`${MANUAL_K}.start.missing.${what}`));
+  const again = state.run ? 'again' : 'title';
   return (
     <Modal
       visible
-      title={t(`${MANUAL_K}.start.title`)}
+      title={t(`${MANUAL_K}.start.${again}`)}
       onCancel={onClose}
       style={{ width: 600 }}
       footer={
@@ -82,10 +89,13 @@ export default function StartModal({
           <Button type='text' size='small' data-testid='manual-start-without' onClick={onWithout}>
             {t(`${MANUAL_K}.start.without`)}
           </Button>
+          <span className='ms-auto text-12px text-t-tertiary' data-testid='manual-start-missing'>
+            {missing.length > 0 &&
+              t(`${MANUAL_K}.start.missingFirst`, { list: missing.join(t(`${MANUAL_K}.start.missingAnd`)) })}
+          </span>
           <Button
             type='primary'
-            className='!ms-auto'
-            disabled={!ready}
+            disabled={missing.length > 0}
             loading={starting}
             data-testid='manual-start-begin'
             onClick={() => void start()}
@@ -121,9 +131,7 @@ export default function StartModal({
           </Row>
         )}
         <BuildRow {...builds} />
-        <Row label={t(`${MANUAL_K}.start.output`)}>
-          <Input value={file} onChange={setFile} data-testid='manual-start-output' />
-        </Row>
+        <OutputRow file={file} onChange={setFile} testId='manual-start' />
         <Row label={t(`${MANUAL_K}.start.review`)} hint={t(`${MANUAL_K}.start.reviewHint`)}>
           <div>
             <Switch size='small' checked={review} onChange={setReview} aria-label={t(`${MANUAL_K}.start.review`)} />

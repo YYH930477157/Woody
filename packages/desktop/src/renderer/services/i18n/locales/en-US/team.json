@@ -801,6 +801,18 @@
           "either": "List or code changed",
           "found": "Found this time",
           "removed": "Gone"
+        },
+        "kindHint": {
+          "match": "The code does what the list says",
+          "absent": "Not supported by the list, and not in the code",
+          "differs": "The code does something else than the list says",
+          "not_built": "The code has this, but the current build does not compile it",
+          "missing": "This was not found in the code",
+          "cannot_tell": "The code does not tell; you have to decide",
+          "extra": "The code has this, the requirement list does not",
+          "unsupported": "The list says not supported, but the code has it",
+          "struck": "This entry is struck out in the list",
+          "unclear": "The list does not say whether it is supported; the code has it"
         }
       },
       "manualDrive": {
@@ -838,21 +850,12 @@
           "build": "Building the Word file and checking it",
           "place": "Finding chapters for what is new"
         },
-        "stuck": "This piece was not finished after several tries. Open the chat to see why, then continue.",
         "retrying": "The last try failed, trying again soon: {{message}}",
-        "checked": "Check the code",
-        "written": "Write the chapters",
-        "decide": "Decide differences",
-        "decideWaiting": "{{count}} need your decision",
-        "decideNone": "Nothing to decide",
-        "decideDone": "Decided",
-        "decideDraft": "Skipped, {{count}} not decided",
-        "count": "{{done}}/{{total}}",
         "stop": "Stop",
         "resume": "Continue",
         "openChat": "Open chat",
         "openDecisions": "Decide",
-        "reviewDecisions": "Show differences",
+        "reviewDecisions": "Show decisions",
         "openManual": "Open manual",
         "openTrace": "Open trace table",
         "openFolder": "Open folder",
@@ -875,7 +878,7 @@
           "noBuild": "No build is configured in the CMake panel, so nothing can tell which macros are on. You can go on, but results are not checked against what is compiled.",
           "noTemplate": "No template is set for the user manual. Choose one in the document standards first.",
           "openStandards": "Open settings",
-          "output": "Output file",
+          "output": "File name",
           "review": "Review",
           "reviewHint": "A separate chat reads every finished chapter against its facts. More reliable, but takes more time and tokens.",
           "restart": "This project has an unfinished manual. Starting gives it up, with the results checked so far.",
@@ -886,16 +889,27 @@
           "buildChoose": "Choose a Keil or IAR target",
           "buildHintTarget": "Tells which code is compiled.",
           "buildConfigured": "CMake: {{label}}",
-          "buildNotChosen": "This project has several Keil or IAR targets; choose one. You can go on without, but results are not checked against what is compiled."
+          "buildNotChosen": "This project has several Keil or IAR targets; choose one. You can go on without, but results are not checked against what is compiled.",
+          "again": "Start the user manual over",
+          "folder": "Saved to: {{folder}}",
+          "changeFolder": "Change",
+          "missingFirst": "Still needed: {{list}}",
+          "missingAnd": ", ",
+          "missing": {
+            "template": "the template",
+            "list": "the requirement list",
+            "types": "the types",
+            "output": "a file name"
+          }
         },
         "decisions": {
-          "title": "Decide differences",
+          "title": "Decide what the manual says",
           "differences": "Differences",
           "chapters": "Chapters",
           "open": "To decide {{count}}",
           "all": "All {{count}}",
-          "requirement": "Requirement",
-          "actual": "In the code",
+          "requirement": "The list says",
+          "actual": "The code does",
           "evidence": "Evidence",
           "empty": "No differences to decide",
           "restAsCode": "Write the rest as the code",
@@ -904,12 +918,20 @@
           "chaptersHint": "Remove chapters this manual does not need; the others follow their source.",
           "openWorkbook": "Fill in with Excel",
           "importWorkbook": "Import the filled workbook",
-          "submit": "Confirm and continue",
-          "submitDraft": "{{count}} not decided: make a draft",
+          "submit": "Confirm and write",
+          "submitDraft": "Make a draft first",
           "saved": "Saved, writing goes on",
           "isNew": "New",
           "openUpdate": "To confirm now {{count}}",
-          "emptied": "The new list has nothing left for these chapters, so they are set to be removed: {{list}}. Change it under Chapters to keep them."
+          "emptied": "The new list has nothing left for these chapters, so they are set to be removed: {{list}}. Change it under Chapters to keep them.",
+          "hint": "For these entries the requirement list and the code differ. Choose for each what the manual says; look at the evidence when in doubt.",
+          "note": "Note: {{note}}",
+          "question": "What should the manual say?",
+          "writes": "The manual is written from: {{text}}",
+          "writesNothing": "The manual leaves this out",
+          "ref": "Number in the workbook: {{ref}}",
+          "left": "{{count}} not chosen yet",
+          "submitDraftHint": "What is not chosen is marked as open in the text; you can still choose later"
         },
         "errors": {
           "noExpert": "The team has no documentation expert, or its chat was never opened",
@@ -941,13 +963,46 @@
           "recheck": "{{count}} entries to check again",
           "chapters": "Chapters concerned: {{list}}",
           "unplaced": "New in the list, to be given a chapter first: {{list}}",
-          "nothing": "Neither the list nor the code changed. You can still update to change the cover texts or the file name.",
+          "nothing": "Neither the list nor the code changed. You can still update after changing the cover texts, the file name or the format in the document standards.",
           "cover": "Texts on the cover and in page headers",
           "coverHint": "Left: the text in the template. Right: what this version says, such as the version number and date.",
           "begin": "Update",
           "started": "Update started; the progress is shown below",
           "places": "Also looks through {{count}} changed places in the code for features the list lacks"
-        }
+        },
+        "steps": {
+          "check": "Check code",
+          "decide": "You decide",
+          "write": "Write",
+          "finish": "Done",
+          "planning": "Preparing",
+          "count": "{{done}}/{{total}}",
+          "undecided": "{{count}} open",
+          "decided": "Decided"
+        },
+        "next": {
+          "checking": "The requirement list is being checked against the code. You can do other work; it stops and waits for you when that is done.",
+          "writing": "The manual is being written. You can do other work; the Word file is made at the end.",
+          "waiting": "The code is checked. {{count}} entries differ from it: choose what the manual says, and writing starts by itself.",
+          "waitingNone": "The code is checked and there is nothing to decide. Look at the chapters and confirm to start writing.",
+          "draft": "The draft is ready. {{count}} entries are not decided yet; decide them to get the final version.",
+          "draftOpen": "The draft is ready. Some places in the text are still marked as open: please have a look.",
+          "done": "The manual is ready.",
+          "stopped": "Stopped. What is done is kept; press Continue to go on.",
+          "idle": "The manual is not finished; press Continue to go on.",
+          "stuck": "This piece was not finished after several tries. Open the chat to see why, then press Continue.",
+          "failed": "Something went wrong; press Continue to try again."
+        },
+        "numbers": {
+          "separator": "; ",
+          "checked": "{{count}} entries checked: {{same}} agree, {{differ}} differ",
+          "extra": "{{count}} features in the code are not in the list",
+          "undecided": "{{count}} need your decision",
+          "left_out": "{{count}} are left out unless you choose otherwise"
+        },
+        "openDraft": "Open draft",
+        "openUpdateHint": "The list, the code or the format changed: only what is concerned is done again",
+        "startNewHint": "Choose the list and types again and check everything"
       }
     },
     "night": {

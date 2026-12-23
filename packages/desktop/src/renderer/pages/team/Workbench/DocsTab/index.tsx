@@ -244,18 +244,17 @@ export function DocExpertPanel({
     }
   };
 
+  // A manual in work has its own card, with what can be done about it.
+  const inWork = Boolean(manual.state?.run || manual.state?.drive);
+  const jobs: DocTaskKind[] = inWork ? ['spec', 'check'] : ['manual', 'spec', 'check'];
   const disabledReason = !requirementsDir ? t('team.workbench.docs.needFolder') : null;
   const action = (kind: DocTaskKind) => {
     const button = (
       <Button
         size='small'
-        type='primary'
+        type={kind === 'manual' ? 'primary' : 'secondary'}
         loading={busy === kind}
-        disabled={
-          Boolean(disabledReason) ||
-          (busy !== null && busy !== kind) ||
-          (kind === 'manual' && manual.state?.drive?.state === 'running')
-        }
+        disabled={Boolean(disabledReason) || (busy !== null && busy !== kind)}
         data-testid={`workbench-doc-${kind}`}
         onClick={() => (kind === 'manual' && manual.state ? setStarting(true) : void run(kind))}
       >
@@ -277,7 +276,7 @@ export function DocExpertPanel({
       data-testid='workbench-doc-expert'
     >
       <div className='flex items-center gap-8px min-w-0'>
-        <span className='text-14px font-600 text-t-primary'>{t('team.workbench.docs.expertName')}</span>
+        <span className='shrink-0 text-14px font-600 text-t-primary'>{t('team.workbench.docs.expertName')}</span>
         <span className='min-w-0 truncate text-12px text-t-tertiary'>{t('team.workbench.docs.expertSkills')}</span>
         <Tooltip content={t('team.workbench.docs.standardsHint')} mini>
           <Button
@@ -297,7 +296,7 @@ export function DocExpertPanel({
         )}
       </div>
       {expert ? (
-        <div className='flex flex-wrap gap-8px'>{(['manual', 'spec', 'check'] as const).map(action)}</div>
+        <div className='flex flex-wrap gap-8px'>{jobs.map(action)}</div>
       ) : (
         <div className='flex items-center gap-10px flex-wrap'>
           <span className='text-12px text-t-secondary'>{t('team.workbench.docs.noExpert')}</span>
