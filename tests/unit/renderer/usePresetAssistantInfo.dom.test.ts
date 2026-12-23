@@ -101,6 +101,37 @@ describe('usePresetAssistantInfo', () => {
       isEmoji: false,
       backend: undefined,
       assistantId: 'assistant-social',
+      prompts: [],
+    });
+  });
+
+  describe('example prompts', () => {
+    const PROMPTS = { prompts: ['Plain'], prompts_i18n: { 'en-US': ['Write the manual'], 'zh-CN': ['编写用户手册'] } };
+    const promptsOf = (assistants: object[] | undefined, language: string) => {
+      currentLanguage = language;
+      useSWRMock.mockImplementation((key: unknown) => ({
+        data: key === 'assistants.list' ? assistants : [],
+        isLoading: assistants === undefined,
+      }));
+      // What a team member's conversation carries: a snapshot without the prompts.
+      const conversation = makeConversation({ backend: 'aionrs' });
+      conversation.assistant = { id: 'doc', source: 'builtin', name: 'Doc', avatar: '', backend: 'aionrs' };
+      return renderHook(() => usePresetAssistantInfo(conversation)).result.current.info?.prompts;
+    };
+    const doc = (prompts: object) => ({ id: 'doc', name: 'Doc', name_i18n: {}, ...prompts });
+
+    it('come from the assistant list in the active language', () => {
+      expect(promptsOf([doc(PROMPTS)], 'zh-CN')).toEqual(['编写用户手册']);
+      expect(promptsOf([doc(PROMPTS)], 'ru-RU')).toEqual(['Write the manual']);
+    });
+
+    it('are the ones a user typed when there are none per language', () => {
+      expect(promptsOf([doc({ prompts: ['Mine'], prompts_i18n: {} })], 'zh-CN')).toEqual(['Mine']);
+    });
+
+    it('are empty for an assistant that is gone, and unknown while the list is read', () => {
+      expect(promptsOf([], 'zh-CN')).toEqual([]);
+      expect(promptsOf(undefined, 'zh-CN')).toBeUndefined();
     });
   });
 
@@ -141,6 +172,7 @@ describe('usePresetAssistantInfo', () => {
       isEmoji: true,
       backend: undefined,
       assistantId: 'academic-paper',
+      prompts: [],
     });
   });
 
@@ -173,6 +205,7 @@ describe('usePresetAssistantInfo', () => {
       isEmoji: false,
       backend: 'gemini',
       assistantId: 'assistant-social',
+      prompts: [],
     });
   });
 
@@ -245,6 +278,7 @@ describe('usePresetAssistantInfo', () => {
       isEmoji: false,
       backend: undefined,
       assistantId: 'assistant-local-avatar',
+      prompts: [],
     });
   });
 
@@ -278,6 +312,7 @@ describe('usePresetAssistantInfo', () => {
       isFallback: true,
       backend: 'codex',
       assistantId: 'assistant-local-avatar',
+      prompts: [],
     });
   });
 
@@ -311,6 +346,7 @@ describe('usePresetAssistantInfo', () => {
       isFallback: true,
       backend: 'codex',
       assistantId: 'bare-codex',
+      prompts: [],
     });
   });
 
@@ -348,6 +384,7 @@ describe('usePresetAssistantInfo', () => {
       isEmoji: true,
       backend: 'gemini',
       assistantId: 'assistant-social',
+      prompts: [],
     });
   });
 
@@ -491,6 +528,7 @@ describe('usePresetAssistantInfo', () => {
       logo: '🧭',
       isEmoji: true,
       assistantId: 'assistant-modern',
+      prompts: [],
     });
   });
 
@@ -526,6 +564,7 @@ describe('usePresetAssistantInfo', () => {
       logo: '🧭',
       isEmoji: true,
       assistantId: 'assistant-legacy',
+      prompts: [],
     });
   });
 

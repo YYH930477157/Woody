@@ -1,5 +1,5 @@
 import React from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const useSWRMock = vi.fn();
@@ -137,6 +137,49 @@ describe('TeamChatEmptyState', () => {
     expect(update({ content: '' }).content).toBe(
       'Have each expert learn the module it owns, complete its module card and report to you'
     );
+  });
+
+  describe('with an assistant that has prompts of its own', () => {
+    const MANUAL = 'Write the user manual from the code and the requirement list';
+    const show = (info: object, props: { isLeader?: boolean } = {}) => {
+      useSWRMock.mockReturnValue({
+        data: { id: 'conv-1', type: 'aionrs', name: 'Team - Doc', extra: { team_id: 'team-1' } },
+      });
+      usePresetAssistantInfoMock.mockReturnValue({ info: { name: 'Expert', logo: '', isEmoji: false, ...info } });
+      render(<TeamChatEmptyState conversation_id='conv-1' {...props} />);
+    };
+    const shown = () => screen.queryAllByTestId(/^team-chat-empty-state-suggestion-/).map((el) => el.textContent);
+
+    it.each([{ isLeader: true }, { isLeader: false }])('shows those, as %o', (props) => {
+      show({ assistantId: 'woody-doc-specialist', prompts: [MANUAL] }, props);
+      expect(shown()).toEqual([MANUAL]);
+
+      fireEvent.click(screen.getByText(MANUAL));
+      const update = aionrsDraftMutateMock.mock.calls[0][0] as (prev: { content: string }) => { content: string };
+      expect(update({ content: '' }).content).toBe(MANUAL);
+    });
+
+    it('keeps the prompts for directing others when the meter lead leads', () => {
+      show(
+        { assistantId: 'builtin-woody-meter-lead', prompts: ['What happens on the billing date?'] },
+        { isLeader: true }
+      );
+      expect(shown()).toHaveLength(4);
+      expect(screen.getByTestId('team-chat-empty-state-suggestion-learn_modules')).toBeInTheDocument();
+    });
+
+    it('gives a dispatcher without prompts those for directing others, and a member none', () => {
+      show({ assistantId: 'copy-1', prompts: [] }, { isLeader: true });
+      expect(screen.getByTestId('team-chat-empty-state-suggestion-business_overview')).toBeInTheDocument();
+      cleanup();
+      show({ assistantId: 'copy-2', prompts: [] });
+      expect(shown()).toEqual([]);
+    });
+
+    it('shows none while it is not known yet which ones the assistant has', () => {
+      show({ assistantId: 'woody-doc-specialist' }, { isLeader: true });
+      expect(shown()).toEqual([]);
+    });
   });
 
   it('shows a member greeting for non-leader members', () => {

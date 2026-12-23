@@ -13,7 +13,7 @@ import { resolveLocaleKey } from '@/common/utils';
 import type { AgentLogoMap } from '@/renderer/utils/model/agentLogo';
 import { resolveAgentLogo, useAgentLogos } from '@/renderer/utils/model/agentLogo';
 import { isLikelyLocalFilePath, resolveAssistantAvatar } from '@/renderer/utils/model/assistantAvatar';
-import { resolveAgentDisplayName } from '@/renderer/utils/model/assistantDisplay';
+import { resolveAgentDisplayName, resolveAssistantPrompts } from '@/renderer/utils/model/assistantDisplay';
 import useSWR from 'swr';
 export interface PresetAssistantInfo {
   name: string;
@@ -22,6 +22,8 @@ export interface PresetAssistantInfo {
   isFallback?: boolean;
   backend?: string;
   assistantId?: string;
+  /** The assistant's own example prompts; undefined until the assistant list is read. */
+  prompts?: string[];
 }
 
 /**
@@ -226,13 +228,15 @@ function buildPresetInfoFromAssistant(assistant: Assistant, locale: string): Pre
     isFallback: normalized.isFallback,
     backend: assistantRuntimeKey(assistant) || undefined,
     assistantId: assistant.id,
+    prompts: resolveAssistantPrompts(assistant, localeKey),
   };
 }
 
 /**
  * Build assistant info from a conversation's assistant snapshot. The snapshot
  * stores one name; a catalog entry with the same id supplies the name in the
- * active language (built-in assistants keep their English name in snapshots).
+ * active language (built-in assistants keep their English name in snapshots)
+ * and the example prompts.
  */
 function buildPresetInfoFromConversationAssistant(
   assistant: NonNullable<TChatConversation['assistant']>,
@@ -240,8 +244,8 @@ function buildPresetInfoFromConversationAssistant(
   assistants?: Assistant[] | null
 ): PresetAssistantInfo {
   const normalized = normalizeAvatar(assistant.avatar);
-  const names = assistants?.find((candidate) => candidate.id === assistant.id)?.name_i18n;
-  const localized = names?.[resolveLocaleKey(locale)] || names?.[locale];
+  const known = assistants?.find((candidate) => candidate.id === assistant.id);
+  const localized = known?.name_i18n?.[resolveLocaleKey(locale)] || known?.name_i18n?.[locale];
   return {
     name: resolveAgentDisplayName(localized || assistant.name),
     logo: normalized.logo,
@@ -249,6 +253,7 @@ function buildPresetInfoFromConversationAssistant(
     isFallback: normalized.isFallback,
     backend: assistant.backend,
     assistantId: assistant.id,
+    prompts: assistants ? resolveAssistantPrompts(known, resolveLocaleKey(locale)) : undefined,
   };
 }
 
