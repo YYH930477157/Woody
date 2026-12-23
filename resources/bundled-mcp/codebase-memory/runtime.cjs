@@ -9,6 +9,7 @@ const TOOL_SCHEMAS = new Map(require('./tools.json').map((tool) => [tool.name, t
 const architecture = require('./lib/architecture.cjs');
 const modules = require('./lib/modules.cjs');
 const inspection = require('./lib/inspection.cjs');
+const { createKeptClients } = require('./lib/keptClient.cjs');
 const {
   C_FAMILY_EXTENSIONS,
   detectGit,
@@ -31,6 +32,7 @@ const TOOLS = new Set([
   'check_index_coverage',
 ]);
 const LOG_LIMIT = 16384;
+const OUTPUT_LIMIT = 4 * 1024 * 1024;
 const SAMPLE_FILES = 12;
 const SAMPLE_BYTES = 64 * 1024;
 const SAMPLE_NAMES = 40;
@@ -66,7 +68,7 @@ const LAUNCH_SCRIPT = `
 $ErrorActionPreference = 'Stop'
 if ($PSVersionTable.PSVersion.Major -lt 7) { throw 'PowerShell 7 is required' }
 $start = [Diagnostics.ProcessStartInfo]::new($env:WOODY_CBM_EXECUTABLE)
-foreach ($value in $env:WOODY_CBM_ARGUMENTS -split ',') {
+foreach ($value in $env:WOODY_CBM_ARGUMENTS -split ',' -ne '') {
   $start.ArgumentList.Add([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($value)))
 }
 $start.UseShellExecute = $false
@@ -450,6 +452,16 @@ function errorText(stdout) {
   } catch {
     return undefined;
   }
+}
+/** An MCP result as the callers use it; the indexer's own refusal becomes an error with its text. */
+function checkedResult(result) {
+  if (!result || typeof result !== 'object' || (!result.content && !result.structuredContent))
+    throw new Error('Missing MCP result envelope');
+  if (result.isError)
+    throw new Error(
+      (result.content || []).map((item) => item.text || '').join('\n') || 'Native command returned an error'
+    );
+  return result;
 }
 function defaultWorkers() {
   const cpus = (os.cpus() || []).length || 4;
@@ -1170,9 +1182,27 @@ function terminateOwnedProcess(child) {
   });
 }
 
-/** Create an isolated project runtime. binaryArgs supports executable wrappers; null powerShell runs directly. */
+/**
+ * A kept indexer serves queries only. By default it also opens its web page on a fixed port and
+ * starts a watcher that can rebuild the index without Woody's source filter; both are switched
+ * off in the project's cache before its first start. The visualization switches its page on
+ * again for itself, so opening it forgets this record.
+ */
+const KEPT_SETTINGS = ['ui_enabled', 'watcher_enabled'];
+const keptSettingsFile = (project) => path.join(project.cache, 'woody-kept-settings.json');
+function forgetKeptSettings(project) {
+  fs.rmSync(keptSettingsFile(project), { force: true });
+}
+
+/**
+ * Create an isolated project runtime. binaryArgs supports executable wrappers; null powerShell
+ * runs directly. keepIndexer leaves an indexer open between queries.
+ */
 function createRuntime(options) {
   const jobs = new Map();
+  // What this process does under a project's index lock: 'indexing' while the native index
+  // runs, 'files' while it only reads the index to write Woody's files.
+  const holding = new Map();
   let symbolCache;
   async function symbolRows(project, status) {
     const key = project.name + ':' + status.indexedAt;
@@ -1335,6 +1365,68 @@ function createRuntime(options) {
       updatedAt: Date.now(),
     });
   }
+  function takeLock(project, activity) {
+    const owner = acquireLock(project);
+    holding.set(project.name, activity);
+    return owner;
+  }
+  function dropLock(project, owner) {
+    holding.delete(project.name);
+    releaseLock(project, owner);
+  }
+  const cacheEnvironment = (project) => ({ CBM_CACHE_DIR: project.cache, CBM_RUNTIME_DIR: project.cache });
+  /** The indexer with `args`, started through PowerShell 7 when there is one. */
+  function launchOf(args) {
+    const nativeArgs = [...(options.binaryArgs || []), ...args];
+    return powerShell
+      ? {
+          command: powerShell,
+          args: [...POWERSHELL_FLAGS, encodedScript(LAUNCH_SCRIPT)],
+          env: {
+            WOODY_CBM_EXECUTABLE: options.binaryPath,
+            WOODY_CBM_ARGUMENTS: nativeArgs.map((value) => Buffer.from(value).toString('base64')).join(','),
+          },
+        }
+      : { command: options.binaryPath, args: nativeArgs, env: {} };
+  }
+  async function storeKeptSettings(project) {
+    if (fs.existsSync(keptSettingsFile(project))) return;
+    for (const name of KEPT_SETTINGS)
+      await new Promise((resolve, reject) => {
+        execFile(
+          options.binaryPath,
+          [...(options.binaryArgs || []), 'config', 'set', name, 'false'],
+          {
+            cwd: project.cache,
+            env: { ...process.env, ...cacheEnvironment(project) },
+            timeout: 10000,
+            windowsHide: true,
+          },
+          (error) => (error ? reject(error) : resolve())
+        );
+      });
+    atomicJson(keptSettingsFile(project), { off: KEPT_SETTINGS });
+  }
+  const kept = createKeptClients({
+    launch: () => launchOf([]),
+    environment: cacheEnvironment,
+    configure: storeKeptSettings,
+    blocked: (project) =>
+      holding.has(project.name) ? holding.get(project.name) === 'indexing' : fs.existsSync(project.lock),
+    terminate: terminateOwnedProcess,
+    dead,
+    timeoutMs: options.timeoutMs || 30 * 60 * 1000,
+    outputLimit: OUTPUT_LIMIT,
+    idleMs: options.keptIdleMs,
+  });
+  /** One query: through the kept indexer when there is one, else in a process of its own. */
+  async function ask(project, tool, args) {
+    if (options.keepIndexer && !disposed && available()) {
+      const result = await kept.ask(project, tool, args);
+      if (result) return checkedResult(result);
+    }
+    return native(project, tool, args).promise;
+  }
   /**
    * Collect what a support round-trip needs. Never throws: a diagnostic failure must
    * never replace the indexing failure it is describing.
@@ -1451,17 +1543,7 @@ function createRuntime(options) {
       tool === 'index_repository'
         ? ['cli', '--json', tool, '--repo-path', project.root, '--name', project.name, '--mode', args.mode]
         : ['cli', '--json', tool, JSON.stringify(args)];
-    const nativeArgs = [...(options.binaryArgs || []), ...cliArgs];
-    const launch = powerShell
-      ? {
-          command: powerShell,
-          args: [...POWERSHELL_FLAGS, encodedScript(LAUNCH_SCRIPT)],
-          env: {
-            WOODY_CBM_EXECUTABLE: options.binaryPath,
-            WOODY_CBM_ARGUMENTS: nativeArgs.map((value) => Buffer.from(value).toString('base64')).join(','),
-          },
-        }
-      : { command: options.binaryPath, args: nativeArgs, env: {} };
+    const launch = launchOf(cliArgs);
     const indexEnv =
       tool === 'index_repository'
         ? {
@@ -1475,8 +1557,7 @@ function createRuntime(options) {
       stdio: ['ignore', 'pipe', 'pipe'],
       env: {
         ...process.env,
-        CBM_CACHE_DIR: project.cache,
-        CBM_RUNTIME_DIR: project.cache,
+        ...cacheEnvironment(project),
         ...indexEnv,
         ...launch.env,
       },
@@ -1510,7 +1591,7 @@ function createRuntime(options) {
         : undefined;
       child.stdout.on('data', (chunk) => {
         stdout += chunk.toString();
-        if (stdout.length > 4 * 1024 * 1024) {
+        if (stdout.length > OUTPUT_LIMIT) {
           stdout = '';
           stop('Native output exceeded the 4 MiB limit');
         }
@@ -1539,14 +1620,7 @@ function createRuntime(options) {
           return reject(exitError);
         }
         try {
-          const result = JSON.parse(stdout.replace(/^\uFEFF/, '').trim());
-          if (!result || typeof result !== 'object' || (!result.content && !result.structuredContent))
-            throw new Error('Missing MCP result envelope');
-          if (result.isError)
-            throw new Error(
-              (result.content || []).map((item) => item.text || '').join('\n') || 'Native command returned an error'
-            );
-          resolve(result);
+          resolve(checkedResult(JSON.parse(stdout.replace(/^\uFEFF/, '').trim())));
         } catch (error) {
           reject(new Error(`Native response error: ${error.message}`));
         }
@@ -1590,12 +1664,12 @@ function createRuntime(options) {
     if (!names.length) return false;
     let total;
     try {
-      const result = await native(project, 'search_graph', {
+      const result = await ask(project, 'search_graph', {
         project: project.name,
         name_pattern: `^(${names.join('|')})$`,
         limit: 1,
         format: 'json',
-      }).promise;
+      });
       total = JSON.parse(result.content[0].text).total;
     } catch {
       return false;
@@ -1676,7 +1750,7 @@ function createRuntime(options) {
         { scopes: ['.'], scope_limit: 1000, format: 'json' },
         config
       );
-      const result = await native(project, 'check_index_coverage', args).promise;
+      const result = await ask(project, 'check_index_coverage', args);
       const coverage = result.structuredContent || JSON.parse(result.content?.[0]?.text || '{}');
       const ignore = readIgnore(project.root);
       const manual = !ignoreWritable(ignore);
@@ -1710,14 +1784,14 @@ function createRuntime(options) {
   async function queryRows(project, query, pageSize = QUERY_PAGE) {
     const rows = [];
     for (let offset = 0; ; ) {
-      const result = await native(project, 'query_graph', {
+      const result = await ask(project, 'query_graph', {
         project: project.name,
         query,
         max_rows: pageSize,
         offset,
         format: 'json',
         max_output_tokens: 1000000,
-      }).promise;
+      });
       const page = result.structuredContent || JSON.parse(result.content?.[0]?.text || '{}');
       const batch = Array.isArray(page.rows) ? page.rows : [];
       for (const row of batch) rows.push(row);
@@ -1810,7 +1884,7 @@ function createRuntime(options) {
           { paths, path_limit: paths.length, format: 'json' },
           config
         );
-        const result = await native(project, 'check_index_coverage', args).promise;
+        const result = await ask(project, 'check_index_coverage', args);
         const value = result.structuredContent || JSON.parse(result.content?.[0]?.text || '{}');
         for (const item of value.paths || [])
           if (typeof item?.path === 'string')
@@ -2216,7 +2290,7 @@ function createRuntime(options) {
     }
   }
   async function beginIndex(project, config, { bypassPrecheck = false, language } = {}) {
-    const owner = acquireLock(project);
+    const owner = takeLock(project, 'indexing');
     const startedAt = Date.now();
     const previous = readJson(project.statusFile) || {};
     const state = {
@@ -2236,13 +2310,15 @@ function createRuntime(options) {
       try {
         persist(project, state);
       } finally {
-        releaseLock(project, owner);
+        dropLock(project, owner);
       }
     };
     try {
       persist(project, state);
       if (!bypassPrecheck && !state.indexerReadsPlain && (await encryptedForProcess(project)))
         throw Object.assign(new Error(PRECHECK_MESSAGE), { reason: 'unreadable', precheck: true });
+      await kept.release(project);
+      await kept.othersGone(project);
     } catch (error) {
       await fail(error);
       throw error;
@@ -2307,6 +2383,7 @@ function createRuntime(options) {
     jobs.set(project.name, job);
     job.promise = indexed
       .then(async (result) => {
+        holding.set(project.name, 'files');
         if (await assertReadable(project)) state.indexerReadsPlain = true;
         state.skippedSources = await skippedSources(project, config);
         await refreshProjectFiles(project, config, state);
@@ -2338,7 +2415,7 @@ function createRuntime(options) {
           persist(project, state);
         } finally {
           try {
-            releaseLock(project, owner);
+            dropLock(project, owner);
           } finally {
             jobs.delete(project.name);
           }
@@ -2506,7 +2583,7 @@ function createRuntime(options) {
       if (status.phase === 'running') throw new Error('An index is already running for this project');
       if (status.phase !== 'succeeded')
         throw new Error('Index the project successfully before generating the architecture file');
-      const owner = acquireLock(project);
+      const owner = takeLock(project, 'files');
       try {
         const language = typeof architectureOptions.language === 'string' ? architectureOptions.language : undefined;
         let result;
@@ -2525,7 +2602,7 @@ function createRuntime(options) {
         }
         persist(project, { ...(readJson(project.statusFile) || {}), ...result });
       } finally {
-        releaseLock(project, owner);
+        dropLock(project, owner);
       }
       return api.get(repoPath);
     },
@@ -2572,7 +2649,7 @@ function createRuntime(options) {
         if (status.phase === 'running') throw new Error('An index is already running for this project');
         if (status.phase !== 'succeeded')
           throw new Error('Index the project successfully before writing feature cards');
-        const owner = acquireLock(project);
+        const owner = takeLock(project, 'files');
         try {
           const language = typeof cardOptions.language === 'string' ? cardOptions.language : undefined;
           const result = await writeProjectFiles(project, status.config, {
@@ -2585,7 +2662,7 @@ function createRuntime(options) {
           latestModules = result.architecture?.modules || latestModules;
           latestStatus = await api.get(repoPath);
         } finally {
-          releaseLock(project, owner);
+          dropLock(project, owner);
         }
       }
       // For experts not regenerated above, check whether their card was written or their files changed.
@@ -2902,6 +2979,7 @@ function createRuntime(options) {
     },
     dispose() {
       disposed = true;
+      kept.dispose();
       for (const operation of processes) operation.cancel();
     },
   };
@@ -2910,7 +2988,7 @@ function createRuntime(options) {
     if (tool === 'detect_changes') {
       if (!detectGit(project.root)) return detectIndexChanges(project, config, bound);
       try {
-        return await native(project, tool, bound).promise;
+        return await ask(project, tool, bound);
       } catch (error) {
         if (/git revision|not a git repository|ambiguous argument 'HEAD'/i.test(error.message))
           return detectIndexChanges(project, config, bound);
@@ -2920,10 +2998,10 @@ function createRuntime(options) {
     if (tool === 'search_graph' && typeof bound.query === 'string' && /[^\x00-\x7f]/.test(bound.query)) {
       const query = asciiWords(bound.query);
       if (!/[A-Za-z0-9_]{2,}/.test(query)) return { isError: true, content: [{ type: 'text', text: NON_ASCII_QUERY }] };
-      const result = await native(project, tool, { ...bound, query }).promise;
+      const result = await ask(project, tool, { ...bound, query });
       return { ...result, content: [{ type: 'text', text: NON_ASCII_NOTE }, ...(result.content || [])] };
     }
-    return native(project, tool, bound).promise;
+    return ask(project, tool, bound);
   }
   return api;
 }
@@ -2934,6 +3012,7 @@ module.exports = {
   readConfig,
   validateConfig,
   identity,
+  forgetKeptSettings,
   terminateOwnedProcess,
   TOOLS,
   // Exposed for the failure-diagnostics tests; not part of the runtime API.

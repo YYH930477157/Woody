@@ -123,6 +123,19 @@ recorded index process have stopped. With PowerShell, that recorded process is
 the launcher. Unreadable owner records are treated as busy; an interruption
 during recovery itself can leave a recovery lock requiring manual inspection.
 
+Starting the indexer takes about a second, so queries share one that stays open
+(`lib/keptClient.cjs`): Woody and each chat's adapter keep one MCP client per project,
+started on the first query and ended after two idle minutes or with its owner. It uses
+the project's own cache and runtime directory; v0.12.1 cannot index while a client with
+another runtime directory has the cache open. An index never runs beside a kept client:
+each client registers as `kept-<pid>-<id>` in the cache and leaves once another process
+holds the index lock, and the index waits up to three seconds for them to go. During an
+index, after a failed start, or when the kept process dies, a query starts the indexer
+for itself as before. Before its first start in a cache, Woody stores `ui_enabled` and
+`watcher_enabled` as `false`, because a kept indexer would otherwise open its web page on
+a fixed port and could index without the source-only filter. Opening the visualization
+switches its page on again, so the settings are stored again afterwards.
+
 When a query exits non-zero with an MCP error on stdout ("function not found" and
 its hint), the adapter passes that answer on rather than the indexer's start-up
 warnings on stderr. `search_graph` ranks code names, and a `query` with Chinese or
@@ -136,7 +149,7 @@ short: the folder name in lowercase ASCII plus 8 hex characters of the path hash
 so the saved status survives. An index stored under the old full-hash name is
 reported as not indexed and deleted after the next successful index.
 
-Every native command starts through PowerShell 7 when `pwsh.exe` is on `PATH` or
+Every index and query starts through PowerShell 7 when `pwsh.exe` is on `PATH` or
 in `%ProgramFiles%\PowerShell\7`, because encrypted disks can restrict plain file
 content to listed programs. Without PowerShell 7 the command runs directly and the
 panel says so. After an index, sample source files are read through PowerShell and

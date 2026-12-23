@@ -16,6 +16,7 @@ const runtime = createRuntime({
   cacheRoot:
     process.env.WOODY_CBM_CACHE_ROOT ||
     path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), '.cache'), 'Woody', 'codebase-memory'),
+  keepIndexer: true,
 });
 const pending = new Set();
 function send(message) {

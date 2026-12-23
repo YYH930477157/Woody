@@ -25,6 +25,8 @@ export type CodebaseMemoryServiceOptions = {
   cacheRoot: string;
   skillPath: string;
   userPacksDir?: string;
+  /** Leave an indexer open between queries instead of starting one for each. */
+  keepIndexer?: boolean;
   openExternal?: (url: string) => Promise<void>;
   openPath?: (filePath: string) => Promise<string>;
 };
@@ -85,6 +87,7 @@ export function createCodebaseMemoryService(options: CodebaseMemoryServiceOption
     ): Omit<CodebaseMemoryService, 'openLens' | 'dispose'> & { dispose(): void };
     canonical(repoPath: string): string;
     identity(root: string, cacheRoot: string): LensProject;
+    forgetKeptSettings(project: LensProject): void;
     terminateOwnedProcess(child: ChildProcessWithoutNullStreams): Promise<void>;
     findPowerShell(): string | undefined;
     looksLikeText(bytes: Buffer): boolean;
@@ -137,7 +140,13 @@ export function createCodebaseMemoryService(options: CodebaseMemoryServiceOption
       if (!status.available) throw new Error('Bundled codebase-memory executable is unavailable');
       if (status.phase !== 'succeeded')
         throw new Error('Initialize the project index successfully before opening Lens');
-      await lenses.open(projectFor(repoPath));
+      const project = projectFor(repoPath);
+      try {
+        await lenses.open(project);
+      } finally {
+        // The visualization stored its page as switched on; the next kept indexer switches it off again.
+        shared.forgetKeptSettings(project);
+      }
       return runtime.get(repoPath);
     },
     async experts(repoPath) {

@@ -13,6 +13,7 @@ export function initCodebaseMemoryBridge(): ReturnType<typeof createCodebaseMemo
       userData: app.getPath('userData'),
     }),
     userPacksDir: path.join(app.getPath('userData'), 'expert-packs'),
+    keepIndexer: true,
     openExternal: (url) => shell.openExternal(url),
     openPath: (filePath) => shell.openPath(filePath),
   });
