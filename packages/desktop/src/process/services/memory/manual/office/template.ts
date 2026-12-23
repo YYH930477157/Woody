@@ -16,6 +16,7 @@ import {
   firstChild,
   hasPicture,
   headingLevel,
+  isNormal,
   mostCommon,
   paragraphNumbering,
   parseXml,
@@ -169,7 +170,8 @@ export function looksOf(word: WordFile, near?: Chapter) {
     const label = captionLabel(styles, numbering, block);
     return label ? [{ block, index, label }] : [];
   });
-  const captionStyles = new Set(captioned.map(({ block }) => block.style));
+  const captions = new Set(captioned.map(({ index }) => index));
+  const captionStyles = new Set(captioned.map(({ block }) => block.style).filter((id) => !isNormal(styles, id)));
   const caption = (kind: 'table' | 'figure'): CaptionLook | null => {
     const word_ = kind === 'table' ? /^\s*(?:table|表)/i : /^\s*(?:fig|图)/i;
     const found = captioned.filter(({ label }) => word_.test(label));
@@ -190,7 +192,12 @@ export function looksOf(word: WordFile, near?: Chapter) {
 
   const plain = paragraphs.filter(
     ({ block, index }) =>
-      index > first && !headings.has(index) && !captionStyles.has(block.style) && !numberText(block) && block.text
+      index > first &&
+      !headings.has(index) &&
+      !captions.has(index) &&
+      !captionStyles.has(block.style) &&
+      !numberText(block) &&
+      block.text
   );
   const long = plain.filter(({ block }) => block.text.length > 30);
   const here = long.filter(({ index }) => own(index));

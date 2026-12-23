@@ -55,6 +55,16 @@ describe('the document standards store', () => {
     expect(createDocStandardsStore(dir).get().standards.manual.chapters).toEqual([label]);
   });
 
+  it('keeps the ticked format beside the rules, without what cannot be chosen', () => {
+    const standards = store();
+    standards.save({ rules: { manual: '- Captions above' } });
+    const body = { latin: 'Arial"/><w:x', size_pt: 10.5, colour: 'red' };
+    standards.save({ format: { manual: { body, table_header: { fill: 'D9D9D9' }, page: { size: 'A4' } } } as never });
+    const { manual } = createDocStandardsStore(dir).get().standards;
+    expect(manual.format).toEqual({ body: { size_pt: 10.5 }, table_header: { fill: 'D9D9D9' } });
+    expect(manual.rules).toBe('- Captions above');
+  });
+
   it('refuses rules longer than the limit without changing what was saved', () => {
     const standards = store();
     standards.save({ rules: { manual: 'kept' } });
@@ -110,6 +120,26 @@ describe('what the documentation expert reads', () => {
     expect(text).toContain('never change this file');
     expect(text).toContain('- Captions above tables');
     expect(text).toContain('- Event codes: the event enum');
+  });
+
+  it('gives the ticked format in words, and says that it wins', () => {
+    const standards = store();
+    const data = standards.save({
+      format: {
+        spec: {
+          body: { latin: 'Arial', east_asian: '宋体', size_pt: 10.5, align: 'both', first_line_chars: 2 },
+          caption: { bold: false, table_position: 'above' },
+          table: { width: 'full', row_height_cm: 0.6, repeat_header: true, rows_split: false },
+          table_header: { fill: 'none' },
+        },
+      },
+    });
+    const text = describeDocStandard(data, 'spec');
+    expect(text).toContain('It wins over the template and the rules');
+    expect(text).toContain(
+      '- Body text: Latin font Arial, Chinese font 宋体, 10.5 pt, justified, first line indented 2 characters\n- Captions: not bold, above tables\n- Tables: as wide as the text, rows at least 0.6 cm high, header row repeated on every page, rows never break across pages\n- Header rows of tables: no fill\n'
+    );
+    expect(describeDocStandard(data, 'manual')).not.toContain('Format the user chose');
   });
 
   it('says plainly when nothing is set, and names the kinds that are', () => {

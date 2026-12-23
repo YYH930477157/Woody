@@ -19,6 +19,7 @@ import {
   DOC_STANDARD_KINDS,
   DOC_TEMPLATE_EXTENSIONS,
   isDocStandardKind,
+  isStandardSet,
   type ChapterLabel,
   type DocStandard,
   type DocStandardKind,
@@ -26,6 +27,14 @@ import {
   type DocStandardsSaveParams,
   type DocTemplate,
 } from '@/common/types/todo/docStandards';
+import {
+  cleanFormat,
+  DOC_FORMAT_PARTS,
+  NO_FILL,
+  type DocFormat,
+  type DocFormatPart,
+  type DocPartFormat,
+} from '@/common/types/todo/docFormat';
 
 const STANDARDS_FILE = 'standards.json';
 const TEMPLATES_DIR = 'templates';
@@ -70,6 +79,7 @@ function readStored(dir: string): DocStandards {
         rules: typeof entry.rules === 'string' ? entry.rules : '',
         template: isTemplate(entry.template) ? entry.template : null,
         ...(Array.isArray(entry.chapters) ? { chapters: entry.chapters.filter(isLabel) } : {}),
+        ...(entry.format ? { format: cleanFormat(entry.format) } : {}),
         updated_at: typeof entry.updated_at === 'number' ? entry.updated_at : 0,
       };
     }
@@ -114,6 +124,10 @@ export function createDocStandardsStore(dir: string, now: () => number = Date.no
         const text = cleanText(rules);
         if (text.length > DOC_RULES_MAX) throw new Error('docStandards.tooLong');
         data.standards[kind] = { ...data.standards[kind], rules: text, updated_at: at };
+      }
+      for (const [kind, format] of Object.entries(input.format ?? {})) {
+        if (!isDocStandardKind(kind)) continue;
+        data.standards[kind] = { ...data.standards[kind], format: cleanFormat(format), updated_at: at };
       }
       if (typeof input.code_guide === 'string') {
         const text = cleanText(input.code_guide);
@@ -174,6 +188,53 @@ const KIND_TITLES: Record<DocStandardKind, string> = {
   check: 'requirement consistency check',
 };
 
+const PART_TITLES: Record<DocFormatPart, string> = {
+  body: 'Body text',
+  heading1: 'Headings of level 1',
+  heading2: 'Headings of level 2',
+  heading3: 'Headings of level 3',
+  caption: 'Captions',
+  table: 'Tables',
+  table_header: 'Header rows of tables',
+  table_cell: 'Text in tables',
+};
+const ALIGN_TEXT = { left: 'left-aligned', center: 'centred', right: 'right-aligned', both: 'justified' };
+
+const partText = (format: DocPartFormat): string => {
+  const { latin, east_asian, size_pt, bold, align, first_line_chars, table_position, figure_position } = format;
+  return [
+    latin && `Latin font ${latin}`,
+    east_asian && `Chinese font ${east_asian}`,
+    size_pt && `${size_pt} pt`,
+    bold !== undefined && (bold ? 'bold' : 'not bold'),
+    align && ALIGN_TEXT[align],
+    first_line_chars !== undefined &&
+      (first_line_chars > 0 ? `first line indented ${first_line_chars} characters` : 'first line not indented'),
+    table_position && `${table_position} tables`,
+    figure_position && `${figure_position} figures`,
+    format.fill && (format.fill === NO_FILL ? 'no fill' : `fill ${format.fill}`),
+    format.width && (format.width === 'full' ? 'as wide as the text' : 'as wide as the contents need'),
+    format.place && `${ALIGN_TEXT[format.place]} on the page`,
+    format.border_pt !== undefined && (format.border_pt > 0 ? `all lines ${format.border_pt} pt` : 'no lines'),
+    format.border_color && `line colour ${format.border_color}`,
+    format.row_height_cm !== undefined &&
+      (format.row_height_cm > 0 ? `rows at least ${format.row_height_cm} cm high` : 'row height from the text'),
+    format.vertical && `text at the ${format.vertical} of the cell`,
+    format.margin_side_cm !== undefined && `left and right cell margins ${format.margin_side_cm} cm`,
+    format.margin_top_cm !== undefined && `top and bottom cell margins ${format.margin_top_cm} cm`,
+    format.repeat_header !== undefined &&
+      (format.repeat_header ? 'header row repeated on every page' : 'header row not repeated'),
+    format.rows_split !== undefined &&
+      (format.rows_split ? 'rows may break across pages' : 'rows never break across pages'),
+  ]
+    .filter(Boolean)
+    .join(', ');
+};
+
+/** The ticked format in words, a line for each part. */
+export const describeFormat = (format: DocFormat): string[] =>
+  DOC_FORMAT_PARTS.flatMap((part) => (format[part] ? [`- ${PART_TITLES[part]}: ${partText(format[part])}`] : []));
+
 const dateOf = (at: number): string => new Date(at).toISOString().slice(0, 10);
 
 /** What the documentation expert reads from doc_standard: the rules, the template, the code guide. */
@@ -188,13 +249,19 @@ export function describeDocStandard(data: DocStandards, kind: DocStandardKind): 
   } else {
     lines.push('Template: none. Build the document as your skill describes.');
   }
+  const format = describeFormat(standard.format ?? {});
+  if (format.length) {
+    lines.push(
+      '',
+      `Format the user chose. It wins over the template and the rules; what it does not name follows the template.${kind === 'manual' ? ' manual_run applies it by itself.' : ''}`,
+      ...format
+    );
+  }
   lines.push('', 'Rules (they override your skill where they differ):');
   lines.push(standard.rules.trim() || 'None set. Follow your skill.');
   lines.push('', 'Where the code keeps the defaults the documents report:');
   lines.push(data.code_guide.trim() || 'Not described. Find them as your skill describes.');
-  const others = DOC_STANDARD_KINDS.filter(
-    (other) => other !== kind && (data.standards[other].template || data.standards[other].rules.trim())
-  );
+  const others = DOC_STANDARD_KINDS.filter((other) => other !== kind && isStandardSet(data.standards[other]));
   if (others.length) {
     lines.push(
       '',

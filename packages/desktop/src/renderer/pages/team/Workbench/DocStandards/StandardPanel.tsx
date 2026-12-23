@@ -4,11 +4,13 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Button, Input, Message, Modal, Popconfirm, Tag } from '@arco-design/web-react';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
+import useSWR from 'swr';
 import { ipcBridge } from '@/common';
+import { cleanFormat, formatFromFacts, type DocFormat } from '@/common/types/todo/docFormat';
 import {
   DOC_RULES_MAX,
   DOC_TEMPLATE_EXTENSIONS,
@@ -16,6 +18,7 @@ import {
   type DocStandards,
 } from '@/common/types/todo/docStandards';
 import ChapterSources from './ChapterSources';
+import FormatOptions from './FormatOptions';
 import { formatDocDraft } from './draftRules';
 
 const K = 'settings.docStandards';
@@ -28,11 +31,15 @@ export function standardsError(t: TFunction, error: unknown): string {
     : message;
 }
 
+const isSame = (a: DocFormat | undefined, b: DocFormat | undefined): boolean =>
+  JSON.stringify(cleanFormat(a)) === JSON.stringify(cleanFormat(b));
+
 type Busy = 'save' | 'template' | 'sample' | null;
 
 /**
- * One kind of document: its template (a copy kept by Woody) and its rules. Rules can start as a
- * draft read from a sample document; nothing is saved until the user saves.
+ * One kind of document: its template (a copy kept by Woody), its format as choices, and what else
+ * is asked for in words. Format and words can be taken from a sample document; nothing of them is
+ * saved until the user saves.
  */
 export default function StandardPanel({
   kind,
@@ -46,12 +53,20 @@ export default function StandardPanel({
   const { t } = useTranslation();
   const saved = standards.standards[kind];
   const [text, setText] = useState(saved.rules);
+  const [format, setFormat] = useState<DocFormat>(saved.format ?? {});
   const [busy, setBusy] = useState<Busy>(null);
   // The sample the draft came from, offered as the template when none is set.
   const [sample, setSample] = useState<string | null>(null);
-  const dirty = text !== saved.rules;
+  const newFormat = !isSame(format, saved.format);
+  const dirty = text !== saved.rules || newFormat;
   const extensions = DOC_TEMPLATE_EXTENSIONS[kind];
   const wordKind = extensions.includes('docx');
+  const source = wordKind ? saved.template : null;
+  // What the template looks like, so that the user sees what a part follows.
+  const { data: facts } = useSWR(source && `doc-standards/template/${source.path}:${source.saved_at}`, () =>
+    ipcBridge.docStandards.describeSample.invoke({ path: source!.path }).catch((): null => null)
+  );
+  const own = useMemo(() => (facts ? formatFromFacts(facts) : null), [facts]);
 
   const run = async (what: Exclude<Busy, null>, action: () => Promise<void>) => {
     setBusy(what);
@@ -66,7 +81,13 @@ export default function StandardPanel({
 
   const saveRules = () =>
     run('save', async () => {
-      onChange(await ipcBridge.docStandards.save.invoke({ rules: { [kind]: text } }));
+      onChange(
+        await ipcBridge.docStandards.save.invoke({
+          ...(text === saved.rules ? {} : { rules: { [kind]: text } }),
+          ...(newFormat ? { format: { [kind]: cleanFormat(format) } } : {}),
+        })
+      );
+      setFormat((before) => cleanFormat(before));
       Message.success(t(`${K}.saved`));
     });
 
@@ -93,13 +114,15 @@ export default function StandardPanel({
     const file = picked?.[0];
     if (!file) return;
     await run('sample', async () => {
-      const draft = formatDocDraft(t, kind, await ipcBridge.docStandards.describeSample.invoke({ path: file }));
+      const sampled = await ipcBridge.docStandards.describeSample.invoke({ path: file });
+      const draft = formatDocDraft(t, kind, sampled);
       const apply = () => {
         setText(draft.slice(0, DOC_RULES_MAX));
+        setFormat(formatFromFacts(sampled));
         setSample(file);
         Message.info(t(`${K}.draftReady`));
       };
-      if (!text.trim()) {
+      if (!text.trim() && Object.keys(format).length === 0) {
         apply();
         return;
       }
@@ -168,7 +191,7 @@ export default function StandardPanel({
 
       <div className='flex flex-col gap-6px'>
         <div className='flex items-center gap-8px flex-wrap'>
-          <span className='text-13px font-600 text-t-primary'>{t(`${K}.rules`)}</span>
+          <span className='text-13px font-600 text-t-primary'>{t(wordKind ? `${K}.format.title` : `${K}.rules`)}</span>
           {wordKind && (
             <Button
               size='mini'
@@ -192,12 +215,22 @@ export default function StandardPanel({
             </Button>
           )}
         </div>
-        {wordKind && <div className='text-12px leading-18px text-t-tertiary'>{t(`${K}.fromSampleHint`)}</div>}
+        {wordKind && (
+          <>
+            <div className='text-12px leading-18px text-t-tertiary'>{t(`${K}.format.hint`)}</div>
+            <FormatOptions format={format} template={own} hasTemplate={Boolean(source)} onChange={setFormat} />
+            {kind === 'manual' && (
+              <div className='text-12px leading-18px text-t-tertiary'>{t(`${K}.format.manualHint`)}</div>
+            )}
+            <div className='mt-6px text-13px font-600 text-t-primary'>{t(`${K}.rules`)}</div>
+            <div className='text-12px leading-18px text-t-tertiary'>{t(`${K}.rulesHint`)}</div>
+          </>
+        )}
         <Input.TextArea
           value={text}
           onChange={setText}
           placeholder={t(`${K}.rulesPlaceholder.${kind}`)}
-          autoSize={{ minRows: 10, maxRows: 28 }}
+          autoSize={{ minRows: 6, maxRows: 28 }}
           maxLength={DOC_RULES_MAX}
           showWordLimit
           className='font-mono text-12px'
@@ -217,7 +250,13 @@ export default function StandardPanel({
             {t(`${K}.save`)}
           </Button>
           {dirty && (
-            <Button size='small' onClick={() => setText(saved.rules)}>
+            <Button
+              size='small'
+              onClick={() => {
+                setText(saved.rules);
+                setFormat(saved.format ?? {});
+              }}
+            >
               {t(`${K}.discard`)}
             </Button>
           )}

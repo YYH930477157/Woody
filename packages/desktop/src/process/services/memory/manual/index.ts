@@ -15,6 +15,7 @@ import { createHash } from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { z } from 'zod';
+import type { DocFormat } from '@/common/types/todo/docFormat';
 import type { ChapterLabel } from '@/common/types/todo/docStandards';
 import type {
   ManualBuilds,
@@ -65,6 +66,8 @@ export type ManualDependencies = {
   template: () => string | null;
   /** Which of its chapters are written or filled in by hand; without any, the agent chooses. */
   chapters?: () => ChapterLabel[];
+  /** Fonts, headings and tables as ticked in the document standards. */
+  format?: () => DocFormat | undefined;
   /** The name of the chosen build, of the configured one when none is chosen, or null without one. */
   build: (workspace: string, chosen?: string) => Promise<string | null>;
   /** Keil and IAR targets of the project, by the names they are chosen by. */
@@ -609,6 +612,7 @@ export function createManualService(deps: ManualDependencies) {
         removed,
         cover: run.plan.cover,
         byHand: { chapters: byHand, mark: t(`${KEY}.by_hand`) },
+        format: deps.format?.(),
         ...(open ? { mark: t(`${KEY}.draft`) } : {}),
       });
     });

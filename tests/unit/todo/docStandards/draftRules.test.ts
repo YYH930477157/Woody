@@ -9,7 +9,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import type { DocSampleFacts } from '@/common/types/todo/docStandards';
 import zhSettings from '@/renderer/services/i18n/locales/zh-CN/settings.json';
 import enSettings from '@/renderer/services/i18n/locales/en-US/settings.json';
-import { formatDocDraft, formatText } from '@/renderer/pages/team/Workbench/DocStandards/draftRules';
+import { formatDocDraft } from '@/renderer/pages/team/Workbench/DocStandards/draftRules';
 
 let zh: TFunction;
 let en: TFunction;
@@ -57,6 +57,12 @@ const FACTS: DocSampleFacts = {
     border_pt: 0.5,
     border_color: '000000',
     full_width: true,
+    place: 'left',
+    row_height_cm: 0,
+    vertical: 'top',
+    margin_side_cm: 0.19,
+    margin_top_cm: 0,
+    rows_split: true,
     cell: plain,
     repeat_header: false,
   },
@@ -89,17 +95,16 @@ describe('draft rules from a sample document', () => {
     }
   });
 
-  it('tells the expert to make mixed table headers one fill', () => {
-    expect(formatDocDraft(zh, 'manual', FACTS)).toContain(
-      '- 样例 54 个表格的表头不统一（另有底色 #E6E6E6, #BFBFBF，28 个没有底色），统一用 #D9D9D9'
-    );
+  it('leaves fonts, fills and borders to the format choices', () => {
+    const draft = formatDocDraft(zh, 'manual', FACTS);
+    expect(draft).toContain('- 1 级标题：样式“heading 1”，编号形如 1\n');
+    expect(draft).toContain('- 样例里有 54 个表格，格式见上面的选项');
+    for (const part of ['Arial', '宋体', '磅', 'D9D9D9', '底色']) expect(draft).not.toContain(part);
   });
 
-  it('says where captions go and that Word numbers them', () => {
+  it('says what a caption looks like and that Word numbers it', () => {
     const draft = formatDocDraft(zh, 'manual', FACTS);
-    expect(draft).toContain(
-      '- 表格标题：样式“表格”，写成“Table 1 - 标题文字”，放在表格上方；西文 Arial，中文 宋体，10.5 磅，居中'
-    );
+    expect(draft).toContain('- 表格标题：样式“表格”，写成“Table 1 - 标题文字”\n');
     expect(draft).toContain('不要手写编号');
   });
 
@@ -126,14 +131,5 @@ describe('draft rules from a sample document', () => {
     expect(draft).toContain('- 样例里没有表格');
     expect(draft).toContain('- 表格标题：样例里没有找到带编号的表格标题');
     expect(draft).not.toContain('边框');
-  });
-});
-
-describe('a text format in words', () => {
-  it('names one font once and both when Latin and Chinese differ', () => {
-    expect(formatText(zh, { ...plain, east_asian: 'Arial' })).toBe('Arial，10.5 磅');
-    expect(formatText(en, { ...plain, bold: true, align: 'both', first_line_chars: 2 })).toBe(
-      'Latin Arial, Chinese 宋体, 10.5 pt, bold, justified, first line indented 2 characters'
-    );
   });
 });

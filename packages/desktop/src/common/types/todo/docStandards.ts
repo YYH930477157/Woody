@@ -10,6 +10,8 @@
  * MCP's doc_standard tool. Templates are copied into that folder and never leave the computer.
  */
 
+import type { DocFormat } from './docFormat';
+
 /** The documents the expert writes: user manual, order specification, requirement consistency check. */
 export const DOC_STANDARD_KINDS = ['manual', 'spec', 'check'] as const;
 export type DocStandardKind = (typeof DOC_STANDARD_KINDS)[number];
@@ -61,6 +63,8 @@ export type DocStandard = {
   template: DocTemplate | null;
   /** User manual only: the chapters that are not fixed. */
   chapters?: ChapterLabel[];
+  /** Fonts, headings and tables as the user ticked them; it wins over the template. */
+  format?: DocFormat;
   updated_at: number;
 };
 
@@ -71,9 +75,14 @@ export type DocStandards = {
   updated_at: number;
 };
 
+/** Whether the user set anything about a kind of document. */
+export const isStandardSet = ({ template, rules, format }: DocStandard): boolean =>
+  Boolean(template || rules.trim() || Object.keys(format ?? {}).length);
+
 /** Text to save; what is left out keeps its saved value. */
 export type DocStandardsSaveParams = {
   rules?: Partial<Record<DocStandardKind, string>>;
+  format?: Partial<Record<DocStandardKind, DocFormat>>;
   code_guide?: string;
 };
 
@@ -125,6 +134,14 @@ export type DocSampleTables = {
   border_pt: number | null;
   border_color: string | null;
   full_width: boolean;
+  place: 'left' | 'center' | 'right';
+  /** Least height of a usual row; 0 when the text decides. */
+  row_height_cm: number;
+  vertical: 'top' | 'center' | 'bottom';
+  margin_side_cm: number;
+  margin_top_cm: number;
+  /** Rows may go on on the next page. */
+  rows_split: boolean;
   cell: DocSampleFormat | null;
   repeat_header: boolean;
 };

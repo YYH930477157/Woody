@@ -22,7 +22,9 @@ import {
   textOf,
   W_NS,
 } from '@process/services/todo/docSample';
+import type { DocFormat } from '@/common/types/todo/docFormat';
 import type { Content, Run } from './content';
+import { applyFormat } from './format';
 import {
   figuresIn,
   lookOf,
@@ -53,6 +55,8 @@ export type BuildInput = {
   byHand?: { chapters: Chapter[]; mark: string };
   /** A mark for the page headers, e.g. 草稿. */
   mark?: string;
+  /** What the user ticked in the document standards; the rest looks like the template. */
+  format?: DocFormat;
 };
 
 const WIDTH_FALLBACK = 9000;
@@ -173,7 +177,12 @@ function tableXml(sample: Element | undefined, table: FilledTable): string {
 }
 
 /** The chapter's content as body elements. */
-function contentXml(word: WordFile, looks: Looks, { chapter, content, tables }: BuildChapter): string {
+function contentXml(
+  word: WordFile,
+  looks: Looks,
+  { chapter, content, tables }: BuildChapter,
+  positions: DocFormat['caption'] = {}
+): string {
   const all = tablesIn(word, chapter);
   const own = all.filter((table) => sampleRows(table));
   const anywhere = word.elements
@@ -185,7 +194,7 @@ function contentXml(word: WordFile, looks: Looks, { chapter, content, tables }: 
     const line = caption ? captionXml(look, looks.body, caption) : '';
     // Word joins tables that touch, so an empty line follows when no caption does.
     const gap = paragraphXml(looks.body, []);
-    return look?.position === 'below' ? `${xml}${line || gap}` : `${line}${xml}${gap}`;
+    return (positions.table_position ?? look?.position) === 'below' ? `${xml}${line || gap}` : `${line}${xml}${gap}`;
   };
   const table = (filled: FilledTable, caption: string) => {
     const columns = filled.columns.length;
@@ -222,7 +231,7 @@ function contentXml(word: WordFile, looks: Looks, { chapter, content, tables }: 
           const look = looks.caption('figure');
           const picture = xmlOf(figures[part.number - 1] ?? null);
           const line = part.caption ? captionXml(look, looks.body, part.caption) : '';
-          return look?.position === 'above' ? line + picture : picture + line;
+          return (positions.figure_position ?? look?.position) === 'above' ? line + picture : picture + line;
         }
       }
     })
@@ -305,16 +314,31 @@ export async function buildWord(word: WordFile, file: string, input: BuildInput)
   const inBody = new Map(
     input.cover.filter(({ everywhere }) => everywhere).map((entry) => [entry, replaceText(body, entry.from, entry.to)])
   );
-  const pieces = input.written.map((entry) => ({ entry, xml: contentXml(word, looksOf(word, entry.chapter), entry) }));
+  const { format } = input;
+  const pieces = input.written.map((entry) => ({
+    entry,
+    xml: contentXml(word, looksOf(word, entry.chapter), entry, format?.caption),
+  }));
+  const written = new Set<Node>();
+  const filled: Element[] = [];
   for (const chapter of input.byHand?.chapters ?? []) {
     const line = paragraphXml(looksOf(word, chapter).body, [{ text: input.byHand!.mark, bold: true }]);
     for (const node of elementsFrom(doc, line)) body.insertBefore(node, elements[chapter.start + 1] ?? null);
   }
   for (const { entry, xml } of pieces) {
-    replaceRange(word, entry.chapter.start + 1, entry.chapter.end, elementsFrom(doc, xml));
+    const nodes = elementsFrom(doc, xml);
+    const tables = nodes.filter((node): node is Element => (node as Element).localName === 'tbl');
+    // Each of these parts is one table; a kept one is the template's own and stays as it is.
+    const kinds = entry.content.flatMap(({ kind }) =>
+      kind === 'table' || kind === 'filled' || kind === 'kept' ? [kind] : []
+    );
+    filled.push(...tables.filter((_, index) => kinds[index] !== 'kept'));
+    for (const node of nodes) written.add(node);
+    replaceRange(word, entry.chapter.start + 1, entry.chapter.end, nodes);
   }
   for (const chapter of input.removed) replaceRange(word, chapter.start, chapter.end, []);
   dropHalfRanges(body);
+  if (format) applyFormat(word, format, written, filled);
   const lost = renumber();
 
   const edges = word.entries

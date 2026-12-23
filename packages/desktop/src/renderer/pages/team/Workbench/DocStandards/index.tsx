@@ -12,6 +12,7 @@ import { ipcBridge } from '@/common';
 import {
   DOC_CODE_GUIDE_MAX,
   DOC_STANDARD_KINDS,
+  isStandardSet,
   type DocStandardKind,
   type DocStandards,
 } from '@/common/types/todo/docStandards';
@@ -22,9 +23,6 @@ import StandardPanel, { standardsError } from './StandardPanel';
 
 export const DOC_STANDARDS_KEY = 'doc-standards';
 const K = 'settings.docStandards';
-
-const isSet = (standards: DocStandards, kind: DocStandardKind) =>
-  Boolean(standards.standards[kind].template || standards.standards[kind].rules.trim());
 
 /** Where the code keeps its defaults: one text for every kind of document. */
 function CodeGuide({ standards, onChange }: { standards: DocStandards; onChange: (next: DocStandards) => void }) {
@@ -112,7 +110,9 @@ const DocStandardsSettings: React.FC = () => {
                     title={
                       <span data-testid={`doc-standards-tab-${entry}`}>
                         {t(`${K}.kinds.${entry}`)}
-                        {isSet(data, entry) && <span className='ms-4px text-12px text-success'>●</span>}
+                        {isStandardSet(data.standards[entry]) && (
+                          <span className='ms-4px text-12px text-success'>●</span>
+                        )}
                       </span>
                     }
                   >

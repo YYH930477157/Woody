@@ -6,7 +6,7 @@
 
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { SWRConfig } from 'swr';
 import type { DocSampleFacts, DocStandards } from '@/common/types/todo/docStandards';
 
@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
   success: vi.fn(),
   error: vi.fn(),
   info: vi.fn(),
+  confirm: vi.fn(),
 }));
 
 vi.mock('react-i18next', () => ({
@@ -27,7 +28,11 @@ vi.mock('react-i18next', () => ({
 }));
 vi.mock('@arco-design/web-react', async () => {
   const actual = await vi.importActual<typeof import('@arco-design/web-react')>('@arco-design/web-react');
-  return { ...actual, Message: { ...actual.Message, success: mocks.success, error: mocks.error, info: mocks.info } };
+  return {
+    ...actual,
+    Message: { ...actual.Message, success: mocks.success, error: mocks.error, info: mocks.info },
+    Modal: Object.assign(actual.Modal, { confirm: mocks.confirm }),
+  };
 });
 vi.mock('@/common', () => ({
   ipcBridge: {
@@ -74,6 +79,12 @@ const FACTS: DocSampleFacts = {
     border_pt: null,
     border_color: null,
     full_width: false,
+    place: 'left',
+    row_height_cm: 0,
+    vertical: 'top',
+    margin_side_cm: 0.19,
+    margin_top_cm: 0,
+    rows_split: true,
     cell: null,
     repeat_header: false,
   },
@@ -90,6 +101,22 @@ const renderPage = () =>
       <DocStandardsSettings />
     </SWRConfig>
   );
+
+const TEMPLATE = { name: 'Manual.docx', path: 'C:\\data\\manual.docx', size: 1, saved_at: 1 };
+const BODY = {
+  latin: 'Verdana',
+  east_asian: '宋体',
+  size_pt: 11,
+  bold: false,
+  align: 'left' as const,
+  first_line_chars: 2,
+  style: 'Normal',
+};
+const tick = (part: string): void => {
+  const box = screen.getByTestId(`doc-format-tick-${part}`);
+  fireEvent.click(box.querySelector('input') ?? box);
+};
+const isDisabled = (testId: string): boolean => (screen.getByTestId(testId) as HTMLButtonElement).disabled;
 
 const textareaOf = (testId: string): HTMLTextAreaElement => {
   const el = screen.getByTestId(testId);
@@ -136,6 +163,87 @@ describe('Settings -> Document standards', () => {
     await waitFor(() =>
       expect(mocks.setTemplate).toHaveBeenCalledWith({ kind: 'manual', path: 'D:\\docs\\sample.docx' })
     );
+  });
+
+  it('saves the values of a part the user ticks, starting from those of the template', async () => {
+    mocks.get.mockResolvedValue({
+      ...EMPTY,
+      standards: { ...EMPTY.standards, manual: { ...standard('manual'), template: TEMPLATE } },
+    });
+    mocks.describeSample.mockResolvedValue({ ...FACTS, body: BODY });
+    mocks.save.mockImplementation(async ({ format }) => ({
+      ...EMPTY,
+      standards: { ...EMPTY.standards, manual: { ...standard('manual'), template: TEMPLATE, format: format.manual } },
+    }));
+    renderPage();
+    await waitFor(() =>
+      expect(screen.getByTestId('doc-format-body').textContent).toContain('settings.docStandards.format.followsWith')
+    );
+    expect(isDisabled('doc-standard-manual-save')).toBe(true);
+    tick('body');
+    fireEvent.click(screen.getByTestId('doc-standard-manual-save'));
+    const body = { latin: 'Verdana', east_asian: '宋体', size_pt: 11, align: 'left', first_line_chars: 2 };
+    await waitFor(() => expect(mocks.save).toHaveBeenCalledWith({ format: { manual: { body } } }));
+    await waitFor(() => expect(isDisabled('doc-standard-manual-save')).toBe(true));
+  });
+
+  it('offers the properties of a table, with switches that can be turned off', async () => {
+    mocks.save.mockResolvedValue(EMPTY);
+    renderPage();
+    await screen.findByTestId('doc-format-table');
+    tick('table');
+    for (const field of ['width', 'place', 'border_pt', 'border_color', 'row_height_cm', 'vertical', 'margin_side_cm'])
+      expect(screen.getByTestId(`doc-format-table-${field}`)).toBeTruthy();
+    fireEvent.click(screen.getByTestId('doc-format-table-repeat_header').querySelector('input')!);
+    fireEvent.click(screen.getByTestId('doc-standard-manual-save'));
+    await waitFor(() => expect(mocks.save).toHaveBeenCalled());
+    expect(mocks.save.mock.calls[0][0].format.manual.table).toMatchObject({ width: 'full', repeat_header: false });
+  });
+
+  it('starts a part with usual values when there is no template, and forgets it when it is unticked', async () => {
+    renderPage();
+    const part = await screen.findByTestId('doc-format-table_header');
+    expect(part.textContent).toContain('settings.docStandards.format.byExpert');
+    tick('table_header');
+    expect(screen.getByTestId('doc-format-table_header-fill').textContent).toContain('fills.cD9D9D9');
+    expect(isDisabled('doc-standard-manual-save')).toBe(false);
+    tick('table_header');
+    expect(screen.queryByTestId('doc-format-table_header-fill')).toBeNull();
+    expect(isDisabled('doc-standard-manual-save')).toBe(true);
+  });
+
+  it('ticks what a sample has, and asks before it replaces what was chosen', async () => {
+    mocks.showOpen.mockResolvedValue(['D:\\docs\\sample.docx']);
+    mocks.describeSample.mockResolvedValue({ ...FACTS, body: BODY });
+    renderPage();
+    await screen.findByTestId('doc-format-body');
+    tick('heading1');
+    fireEvent.click(screen.getByTestId('doc-standard-manual-from-sample'));
+    await waitFor(() => expect(mocks.confirm).toHaveBeenCalled());
+    expect(screen.queryByTestId('doc-format-body-latin')).toBeNull();
+    act(() => mocks.confirm.mock.calls[0][0].onOk());
+    await waitFor(() => expect(screen.getByTestId('doc-format-body-latin').textContent).toContain('Verdana'));
+    expect(screen.queryByTestId('doc-format-heading1-latin')).toBeNull();
+  });
+
+  it('still offers the choices when the template cannot be read', async () => {
+    mocks.get.mockResolvedValue({
+      ...EMPTY,
+      standards: { ...EMPTY.standards, manual: { ...standard('manual'), template: TEMPLATE } },
+    });
+    mocks.describeSample.mockRejectedValue(new Error('docStandards.sampleUnreadable'));
+    renderPage();
+    const part = await screen.findByTestId('doc-format-body');
+    expect(part.textContent).toContain('settings.docStandards.format.follows');
+    tick('body');
+    expect(screen.getByTestId('doc-format-body-latin').textContent).toContain('Arial');
+  });
+
+  it('offers no format for the Excel consistency check', async () => {
+    renderPage();
+    fireEvent.click(await screen.findByTestId('doc-standards-tab-check'));
+    const panel = await screen.findByTestId('doc-standard-check');
+    expect(panel.querySelector('[data-testid^="doc-format-"]')).toBeNull();
   });
 
   it('shows why a template was refused', async () => {

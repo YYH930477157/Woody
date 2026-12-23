@@ -225,8 +225,11 @@ function applyPara(format: DocSampleFormat, pPr: Element | null): void {
   if (Number.isFinite(chars) && chars > 0) format.first_line_chars = chars / 100;
 }
 
+/** Text in the default style: captions can be in it too, so the style alone tells nothing. */
+export const isNormal = (styles: Styles, id: string | null): boolean => id === null || id === styles.normalId;
+
 /** The format a paragraph style gives, from the document defaults down its style chain. */
-function styleFormat(styles: Styles, id: string | null): DocSampleFormat {
+export function styleFormat(styles: Styles, id: string | null): DocSampleFormat {
   const format = emptyFormat();
   applyRun(format, styles.defaultRun);
   applyPara(format, styles.defaultPara);
@@ -404,6 +407,9 @@ function captionFacts(
   };
 }
 
+/** What Word leaves at the sides of a cell when nothing says otherwise. */
+const WORD_CELL_MARGIN_CM = 0.19;
+
 function tableFacts(styles: Styles, tables: Element[], textWidth: number | null): DocSampleTables {
   const fills: (string | null)[] = [];
   const bold: boolean[] = [];
@@ -411,6 +417,12 @@ function tableFacts(styles: Styles, tables: Element[], textWidth: number | null)
   const borders: string[] = [];
   const widths: boolean[] = [];
   const repeat: boolean[] = [];
+  const places: DocSampleTables['place'][] = [];
+  const heights: number[] = [];
+  const splits: boolean[] = [];
+  const verticals: DocSampleTables['vertical'][] = [];
+  const sideMargins: number[] = [];
+  const topMargins: number[] = [];
   let cell: DocSampleFormat | null = null;
   for (const table of tables) {
     const rows = rowsOf(table);
@@ -429,9 +441,22 @@ function tableFacts(styles: Styles, tables: Element[], textWidth: number | null)
     applyPara(paraFormat, firstChild(firstChild(first, 'p'), 'pPr'));
     aligns.push(paraFormat.align ?? styleFormat(styles, headerStyle).align);
     const tblPr = firstChild(table, 'tblPr');
-    const styleId = attr(firstChild(tblPr, 'tblStyle'), 'val');
-    const border =
-      firstChild(firstChild(tblPr, 'tblBorders'), 'top') ?? (styleId ? tableStyleBorder(styles, styleId) : null);
+    const border = tableProp(styles, tblPr, 'tblBorders', 'top');
+    const place = attr(tableProp(styles, tblPr, 'jc'), 'val') ?? '';
+    places.push(place === 'center' ? 'center' : place === 'right' || place === 'end' ? 'right' : 'left');
+    const usual = rows[1] ?? rows[0];
+    heights.push(cm(firstChild(firstChild(usual, 'trPr'), 'trHeight'), 'val') ?? 0);
+    splits.push(!isOn(firstChild(firstChild(usual, 'trPr'), 'cantSplit')));
+    const box = firstChild(cellsOf(usual)[0], 'tcPr');
+    const vertical = attr(firstChild(box, 'vAlign'), 'val');
+    verticals.push(vertical === 'center' || vertical === 'bottom' ? vertical : 'top');
+    const margin = (...sides: string[]) =>
+      sides
+        .map((side) => firstChild(firstChild(box, 'tcMar'), side) ?? tableProp(styles, tblPr, 'tblCellMar', side))
+        .map((el) => cm(el, 'w'))
+        .find((width) => width !== null);
+    sideMargins.push(margin('left', 'start') ?? WORD_CELL_MARGIN_CM);
+    topMargins.push(margin('top') ?? 0);
     if (border && attr(border, 'val') !== 'nil' && attr(border, 'val') !== 'none') {
       const size = Number(attr(border, 'sz'));
       const color = attr(border, 'color');
@@ -475,19 +500,29 @@ function tableFacts(styles: Styles, tables: Element[], textWidth: number | null)
     border_pt: borderPt ? Number(borderPt) : null,
     border_color: borderColor ?? null,
     full_width: majority(widths),
+    place: mostCommon(places) ?? 'left',
+    row_height_cm: mostCommon(heights) ?? 0,
+    vertical: mostCommon(verticals) ?? 'top',
+    margin_side_cm: mostCommon(sideMargins) ?? WORD_CELL_MARGIN_CM,
+    margin_top_cm: mostCommon(topMargins) ?? 0,
+    rows_split: tables.length === 0 || majority(splits),
     cell,
     repeat_header: majority(repeat),
   };
 }
 
-/** The top border a table style draws, read from its own tblPr. */
-function tableStyleBorder(styles: Styles, styleId: string): Element | null {
-  for (const style of styleChain(styles, styleId).toReversed()) {
-    const top = firstChild(firstChild(firstChild(style.el, 'tblPr'), 'tblBorders'), 'top');
-    if (top) return top;
-  }
-  return null;
+/** A property of a table: its own, or that of its style. `names` lead there from tblPr. */
+export function tableProp(styles: Styles, tblPr: Element | null, ...names: string[]): Element | null {
+  const at = (from: Element | null) => names.reduce(firstChild, from);
+  const styleId = attr(firstChild(tblPr, 'tblStyle'), 'val');
+  const chain = styleId ? styleChain(styles, styleId).toReversed() : [];
+  return [tblPr, ...chain.map((style) => firstChild(style.el, 'tblPr'))].map(at).find(Boolean) ?? null;
 }
+
+const cm = (el: Element | null, name: string): number | null => {
+  const twips = Number(attr(el, name) ?? NaN);
+  return Number.isFinite(twips) ? Math.round(twips * TWIP_MM * 10) / 100 : null;
+};
 
 function partFacts(xml: string | undefined): DocSamplePart | null {
   if (!xml) return null;
@@ -658,7 +693,8 @@ export function describeDocxParts(file: string, input: DocxParts): DocSampleFact
       block.kind === 'p' &&
       levels[index + firstHeading] === null &&
       block.text.length > 30 &&
-      !captionStyles.has(styleName(block.style))
+      !captionLabel(styles, numbering, block) &&
+      (isNormal(styles, block.style) || !captionStyles.has(styleName(block.style)))
   );
   const bodyStyle = mostCommon(plain.map((block) => block.style ?? styles.normalId ?? ''));
   const bodyBlocksOfStyle = plain.filter((block) => (block.style ?? styles.normalId ?? '') === bodyStyle);

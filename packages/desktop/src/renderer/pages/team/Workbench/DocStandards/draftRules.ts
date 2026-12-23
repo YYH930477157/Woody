@@ -8,7 +8,6 @@ import type { TFunction } from 'i18next';
 import type {
   DocSampleCaption,
   DocSampleFacts,
-  DocSampleFormat,
   DocSamplePart,
   DocSampleSection,
   DocStandardKind,
@@ -16,30 +15,11 @@ import type {
 
 const K = 'settings.docStandards.draft';
 
-/** "Arial / 宋体, 10.5 pt, bold, centred, first line indented 2 characters". */
-export function formatText(t: TFunction, format: DocSampleFormat): string {
-  const fonts = [format.latin, format.east_asian].filter(Boolean);
-  const parts = [
-    fonts.length === 2 && format.latin !== format.east_asian
-      ? t(`${K}.fonts`, { latin: format.latin, eastAsian: format.east_asian })
-      : fonts[0]
-        ? t(`${K}.font`, { font: fonts[0] })
-        : null,
-    format.size_pt ? t(`${K}.size`, { size: format.size_pt }) : null,
-    format.bold ? t(`${K}.bold`) : null,
-    format.align ? t(`${K}.align.${format.align}`) : null,
-    format.first_line_chars ? t(`${K}.indent`, { chars: format.first_line_chars }) : null,
-  ];
-  return parts.filter(Boolean).join(t(`${K}.separator`));
-}
-
 const caption = (t: TFunction, what: 'table' | 'figure', facts: DocSampleCaption | null): string =>
   facts
     ? t(`${K}.caption.${what}`, {
-        style: facts.style,
+        style: facts.style || 'Normal',
         label: facts.label.trim(),
-        position: t(`${K}.caption.${facts.position}`),
-        format: formatText(t, facts),
       })
     : t(`${K}.caption.none.${what}`);
 
@@ -71,9 +51,9 @@ const sectionLine = (t: TFunction, section: DocSampleSection): string => {
 };
 
 /**
- * Draft rules from what a sample document shows: page, fonts, headings, captions, tables, header
- * and footer, front matter and the chapters with their tables. The user reads and edits it before
- * saving; the documentation expert follows the saved text.
+ * Draft rules from what a sample document shows and the format choices have no place for: page,
+ * styles and numbering, header and footer, front matter and the chapters with their tables. The
+ * user reads and edits it before saving; the documentation expert follows the saved text.
  */
 export function formatDocDraft(t: TFunction, kind: DocStandardKind, facts: DocSampleFacts): string {
   const lines: string[] = [t(`${K}.title`, { kind: t(`settings.docStandards.kinds.${kind}`), file: facts.file }), ''];
@@ -96,14 +76,13 @@ export function formatDocDraft(t: TFunction, kind: DocStandardKind, facts: DocSa
   }
 
   lines.push('', `## ${t(`${K}.sections.text`)}`);
-  if (facts.body) lines.push(t(`${K}.body`, { style: facts.body.style, format: formatText(t, facts.body) }));
+  if (facts.body) lines.push(t(`${K}.body`, { style: facts.body.style }));
   for (const heading of facts.headings) {
     lines.push(
       t(`${K}.heading`, {
         level: heading.level,
         style: heading.style,
         numbering: heading.numbering ? t(`${K}.numbered`, { example: heading.numbering }) : t(`${K}.notNumbered`),
-        format: formatText(t, heading),
       })
     );
   }
@@ -118,29 +97,7 @@ export function formatDocDraft(t: TFunction, kind: DocStandardKind, facts: DocSa
   if (tables.count === 0) {
     lines.push(t(`${K}.table.none`));
   } else {
-    const bold = tables.header_bold ? `${t(`${K}.separator`)}${t(`${K}.bold`)}` : '';
-    const align = tables.header_align ? `${t(`${K}.separator`)}${t(`${K}.align.${tables.header_align}`)}` : '';
-    lines.push(
-      tables.header_fill
-        ? t(`${K}.table.header`, { fill: tables.header_fill, bold, align })
-        : t(`${K}.table.headerPlain`, { bold, align })
-    );
-    if (tables.header_fill && (tables.other_fills.length > 0 || tables.unshaded > 0)) {
-      lines.push(
-        t(`${K}.table.mixed`, {
-          count: tables.count,
-          others: tables.other_fills.map((fill) => `#${fill}`).join(', ') || '-',
-          unshaded: tables.unshaded,
-          fill: tables.header_fill,
-        })
-      );
-    }
-    if (tables.border_pt !== null) {
-      lines.push(t(`${K}.table.border`, { pt: tables.border_pt, color: tables.border_color ?? '000000' }));
-    }
-    lines.push(t(tables.full_width ? `${K}.table.fullWidth` : `${K}.table.autoWidth`));
-    if (tables.cell) lines.push(t(`${K}.table.cell`, { format: formatText(t, tables.cell) }));
-    if (tables.repeat_header) lines.push(t(`${K}.table.repeatHeader`));
+    lines.push(t(`${K}.table.count`, { count: tables.count }));
   }
 
   lines.push('', `## ${t(`${K}.sections.pages`)}`);

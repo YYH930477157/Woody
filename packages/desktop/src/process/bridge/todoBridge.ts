@@ -131,6 +131,7 @@ export function initTodoBridge(): void {
   const manual = createManualService({
     template: () => manualStandard().template?.path ?? null,
     chapters: () => manualStandard().chapters ?? [],
+    format: () => manualStandard().format,
     build: buildLabel,
     builds: async (workspace) => (await getCmakeRuntime()).service.compiledBuilds(workspace).catch((): string[] => []),
     inputs: (workspace, chosen) =>

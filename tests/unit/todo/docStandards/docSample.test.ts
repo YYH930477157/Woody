@@ -160,6 +160,21 @@ describe('the format a sample Word document shows', () => {
     });
   });
 
+  it('reads the properties of tables, their own before those of their style', () => {
+    expect(facts.tables).toMatchObject({ place: 'left', row_height_cm: 0, vertical: 'top', rows_split: true });
+    const own = DOCUMENT.replaceAll(
+      '<w:tblPr>',
+      '<w:tblPr><w:jc w:val="center"/><w:tblCellMar><w:left w:w="170" w:type="dxa"/></w:tblCellMar>'
+    ).replaceAll('<w:tr>', '<w:tr><w:trPr><w:cantSplit/><w:trHeight w:val="340"/></w:trPr>');
+    expect(describeDocxParts('own.docx', { ...PARTS, document: own }).tables).toMatchObject({
+      place: 'center',
+      row_height_cm: 0.6,
+      margin_side_cm: 0.3,
+      margin_top_cm: 0,
+      rows_split: false,
+    });
+  });
+
   it('reads cover text boxes once, without the fallback copy', () => {
     expect(facts.front.cover).toEqual(['Demo Manual', 'Model X1']);
   });
