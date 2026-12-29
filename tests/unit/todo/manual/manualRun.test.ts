@@ -88,8 +88,18 @@ describe('a manual from list and code', () => {
       unit: 'check-2-1',
       data: {
         results: [
-          { refs: ['R5'], verdict: 'match', evidence: [{ file: 'src/events.c', line: 7, seen: 'voltage_now < 1800' }] },
-          { refs: ['R6'], verdict: 'match', evidence: [{ file: 'src/events.c', line: 6, seen: 'magnet_event' }] },
+          {
+            refs: ['R5'],
+            verdict: 'match',
+            details: {},
+            evidence: [{ file: 'src/events.c', line: 7, seen: 'voltage_now < 1800' }],
+          },
+          {
+            refs: ['R6'],
+            verdict: 'match',
+            details: {},
+            evidence: [{ file: 'src/events.c', line: 6, seen: 'magnet_event' }],
+          },
         ],
       },
     });
@@ -104,6 +114,7 @@ describe('a manual from list and code', () => {
           {
             refs: 'R6',
             verdict: 'match',
+            details: {},
             evidence: [
               { file: '../x.c', line: 1, seen: 'abc' },
               { file: 'src/events.c', line: 1, seen: 'no such text' },

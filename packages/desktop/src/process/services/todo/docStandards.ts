@@ -17,15 +17,20 @@ import {
   DOC_CODE_GUIDE_MAX,
   DOC_RULES_MAX,
   DOC_STANDARD_KINDS,
-  DOC_TEMPLATE_EXTENSIONS,
+  DOC_TEMPLATE_EXTENSION,
+  GUIDE_NAME_MAX,
+  GUIDE_TEXT_MAX,
+  GUIDE_WORDS_MAX,
+  isBuiltinLanguage,
   isDocStandardKind,
-  isStandardSet,
+  type BuiltinLanguage,
   type ChapterLabel,
   type DocStandard,
   type DocStandardKind,
   type DocStandards,
   type DocStandardsSaveParams,
   type DocTemplate,
+  type ModuleGuide,
 } from '@/common/types/todo/docStandards';
 import {
   cleanFormat,
@@ -65,6 +70,17 @@ const isLabel = (value: unknown): value is ChapterLabel => {
   );
 };
 
+const isGuide = (value: unknown): value is ModuleGuide => {
+  const guide = value as Partial<ModuleGuide> | null;
+  return (
+    typeof guide?.id === 'string' &&
+    typeof guide.name === 'string' &&
+    typeof guide.text === 'string' &&
+    Array.isArray(guide.words) &&
+    guide.words.every((word) => typeof word === 'string')
+  );
+};
+
 function readStored(dir: string): DocStandards {
   const standards = Object.fromEntries(DOC_STANDARD_KINDS.map((kind) => [kind, blank(kind)])) as Record<
     DocStandardKind,
@@ -79,6 +95,8 @@ function readStored(dir: string): DocStandards {
         rules: typeof entry.rules === 'string' ? entry.rules : '',
         template: isTemplate(entry.template) ? entry.template : null,
         ...(Array.isArray(entry.chapters) ? { chapters: entry.chapters.filter(isLabel) } : {}),
+        ...(isBuiltinLanguage(entry.builtin) ? { builtin: entry.builtin } : {}),
+        ...(Array.isArray(entry.guides) ? { guides: entry.guides.filter(isGuide) } : {}),
         ...(entry.format ? { format: cleanFormat(entry.format) } : {}),
         updated_at: typeof entry.updated_at === 'number' ? entry.updated_at : 0,
       };
@@ -93,12 +111,22 @@ function readStored(dir: string): DocStandards {
   }
 }
 
+/** What the file holds for documents this version does not write, such as the order specification of an earlier one. */
+function otherStandards(file: string): DocStandard[] {
+  try {
+    const { standards } = JSON.parse(fs.readFileSync(file, 'utf8')) as Partial<StoredFile>;
+    return Array.isArray(standards) ? standards.filter((entry) => entry && !isDocStandardKind(entry.kind)) : [];
+  } catch {
+    return [];
+  }
+}
+
 function writeStored(dir: string, data: DocStandards): void {
   fs.mkdirSync(dir, { recursive: true });
   const file = path.join(dir, STANDARDS_FILE);
   const stored: StoredFile = {
     version: 1,
-    standards: DOC_STANDARD_KINDS.map((kind) => data.standards[kind]),
+    standards: [...DOC_STANDARD_KINDS.map((kind) => data.standards[kind]), ...otherStandards(file)],
     code_guide: data.code_guide,
     updated_at: data.updated_at,
   };
@@ -150,6 +178,54 @@ export function createDocStandardsStore(dir: string, now: () => number = Date.no
       return data;
     },
 
+    /** Adds a checklist for chapters of the user manual, or changes the one with its id. */
+    saveGuide({ id, name, words, text }: ModuleGuide): DocStandards {
+      const guide: ModuleGuide = {
+        id: id.trim(),
+        name: name.trim(),
+        words: [...new Set(words.map((word) => word.trim()).filter(Boolean))],
+        text: cleanText(text).trim(),
+      };
+      if (!guide.id || !guide.name || guide.words.length === 0) throw new Error('docStandards.guide');
+      if (
+        guide.name.length > GUIDE_NAME_MAX ||
+        guide.words.length > GUIDE_WORDS_MAX ||
+        guide.text.length > GUIDE_TEXT_MAX
+      )
+        throw new Error('docStandards.guideTooLong');
+      const data = readStored(dir);
+      const at = now();
+      const { guides = [] } = data.standards.manual;
+      const isKnown = guides.some((entry) => entry.id === guide.id);
+      const next = isKnown ? guides.map((entry) => (entry.id === guide.id ? guide : entry)) : [...guides, guide];
+      data.standards.manual = { ...data.standards.manual, guides: next, updated_at: at };
+      data.updated_at = at;
+      writeStored(dir, data);
+      return data;
+    },
+
+    /** Takes a checklist of the user away; one Woody brings along is as it was then. */
+    removeGuide(id: string): DocStandards {
+      const data = readStored(dir);
+      const at = now();
+      const guides = (data.standards.manual.guides ?? []).filter((guide) => guide.id !== id);
+      data.standards.manual = { ...data.standards.manual, guides, updated_at: at };
+      data.updated_at = at;
+      writeStored(dir, data);
+      return data;
+    },
+
+    /** The language of the template Woody brings along for the user manual. */
+    setBuiltin(language: BuiltinLanguage): DocStandards {
+      if (!isBuiltinLanguage(language)) throw new Error('docStandards.kind');
+      const data = readStored(dir);
+      const at = now();
+      data.standards.manual = { ...data.standards.manual, builtin: language, updated_at: at };
+      data.updated_at = at;
+      writeStored(dir, data);
+      return data;
+    },
+
     /** Copy `source` in as the kind's template, or drop the template when `source` is null. */
     async setTemplate(kind: DocStandardKind, source: string | null): Promise<DocStandards> {
       if (!isDocStandardKind(kind)) throw new Error('docStandards.kind');
@@ -158,7 +234,7 @@ export function createDocStandardsStore(dir: string, now: () => number = Date.no
       let template: DocTemplate | null = null;
       if (source) {
         const ext = path.extname(source).slice(1).toLowerCase();
-        if (!DOC_TEMPLATE_EXTENSIONS[kind].includes(ext)) throw new Error('docStandards.templateType');
+        if (ext !== DOC_TEMPLATE_EXTENSION) throw new Error('docStandards.templateType');
         const stat = await fs.promises.stat(source).catch((): null => null);
         if (!stat?.isFile()) throw new Error('docStandards.templateMissing');
         if (stat.size > TEMPLATE_MAX_BYTES) throw new Error('docStandards.templateTooLarge');
@@ -181,12 +257,6 @@ export function createDocStandardsStore(dir: string, now: () => number = Date.no
 }
 
 export type DocStandardsStore = ReturnType<typeof createDocStandardsStore>;
-
-const KIND_TITLES: Record<DocStandardKind, string> = {
-  manual: 'user manual',
-  spec: 'order specification',
-  check: 'requirement consistency check',
-};
 
 const PART_TITLES: Record<DocFormatPart, string> = {
   body: 'Body text',
@@ -237,14 +307,25 @@ export const describeFormat = (format: DocFormat): string[] =>
 
 const dateOf = (at: number): string => new Date(at).toISOString().slice(0, 10);
 
-/** What the documentation expert reads from doc_standard: the rules, the template, the code guide. */
-export function describeDocStandard(data: DocStandards, kind: DocStandardKind): string {
-  const standard = data.standards[kind];
-  const lines = [`Document standard for the ${KIND_TITLES[kind]} (${kind}), set by the user in Woody.`, ''];
+/**
+ * What the documentation expert reads from doc_standard: the rules, the template, the code guide.
+ * `builtin` is the file of the built-in template, and `guides` that of the checklists.
+ */
+export function describeDocStandard(
+  data: DocStandards,
+  { builtin, guides }: { builtin?: string; guides?: string } = {}
+): string {
+  const standard = data.standards.manual;
+  const lines = ['Document standard for the user manual (manual), set by the user in Woody.', ''];
   if (standard.template) {
     lines.push(
       `Template: ${standard.template.path}`,
-      `(a copy of "${standard.template.name}", saved ${dateOf(standard.template.saved_at)}). ${kind === 'manual' ? 'manual_run fills a copy of it by itself. Without manual_run, copy' : 'Copy'} it to your output file and write into that copy; never change this file. Keep its cover, revision table, page header and footer, styles and table of contents.`
+      `(a copy of "${standard.template.name}", saved ${dateOf(standard.template.saved_at)}). manual_run fills a copy of it by itself. Without manual_run, copy it to your output file and write into that copy; never change this file. Keep its cover, revision table, page header and footer, styles and table of contents.`
+    );
+  } else if (builtin) {
+    lines.push(
+      `Template: ${builtin}`,
+      '(the general one Woody brings along; the user has set none). manual_run fills a copy of it by itself. Without manual_run, copy it to your output file and write into that copy; never change this file. Fill in blanks such as 【产品名称】 or [Product name], and remove the paragraphs in the style for writing guides.'
     );
   } else {
     lines.push('Template: none. Build the document as your skill describes.');
@@ -253,20 +334,20 @@ export function describeDocStandard(data: DocStandards, kind: DocStandardKind): 
   if (format.length) {
     lines.push(
       '',
-      `Format the user chose. It wins over the template and the rules; what it does not name follows the template.${kind === 'manual' ? ' manual_run applies it by itself.' : ''}`,
+      'Format the user chose. It wins over the template and the rules; what it does not name follows the template. manual_run applies it by itself.',
       ...format
+    );
+  }
+  if (guides) {
+    lines.push(
+      '',
+      `Checklists, what chapters about display, load profile and so on have to tell and in which order: ${guides}`,
+      'manual_run asks them by itself. Without manual_run, read the file, answer every line for your chapters from the code, and write the chapters in that order.'
     );
   }
   lines.push('', 'Rules (they override your skill where they differ):');
   lines.push(standard.rules.trim() || 'None set. Follow your skill.');
   lines.push('', 'Where the code keeps the defaults the documents report:');
   lines.push(data.code_guide.trim() || 'Not described. Find them as your skill describes.');
-  const others = DOC_STANDARD_KINDS.filter((other) => other !== kind && isStandardSet(data.standards[other]));
-  if (others.length) {
-    lines.push(
-      '',
-      `Standards are also set for: ${others.map((other) => `${KIND_TITLES[other]} (${other})`).join(', ')}.`
-    );
-  }
   return lines.join('\n');
 }

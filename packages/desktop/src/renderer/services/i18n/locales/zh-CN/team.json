@@ -683,7 +683,6 @@
       "addExpert": "加入文档专家",
       "expertAdded": "文档专家已加入团队",
       "writeManual": "生成用户手册",
-      "checkRequirements": "检查需求与代码是否一致",
       "needFolder": "先选择需求文档位置",
       "sent": "已交给{{name}}",
       "sendFailed": "发送失败，请重试",
@@ -693,23 +692,16 @@
       "count": "{{count}} 份",
       "folderHint": "选择需求文档所在的文件夹后，这里会列出其中的 Word、Excel、PDF 和 Markdown 文档。",
       "manualFile": "{{project}}_用户手册_{{date}}.docx",
-      "checkFile": "{{project}}_需求与代码一致性检查_{{date}}.xlsx",
       "task": {
         "manualIntro": "请为工作台“{{name}}”编写用户手册。",
-        "checkIntro": "请对照代码检查工作台“{{name}}”的需求文档。",
         "code": "代码：{{dir}}",
         "requirements": "需求文档：{{dir}}",
         "library": "先用 doc_library add 把需求文档文件夹收进文档资料库（已收录且没变的会跳过），之后用 doc_library search 按问题检索，不用反复打开原文件；引用时写明文档、章节和页码。",
         "output": "输出文件：在 {{dir}} 里新建 {{file}}",
         "outputOwn": "输出文件：在你的成品文件夹里新建 {{file}}",
         "manualSteps": "需求文档里有标准需求列表（.xlsx，每行一条需求）时，用 manual_run 工具一步步写：先 op: next 看有没有没做完的手册，没有就从 op: survey 开始；适用型号和构建配置不清楚就先问我；拿到差异确认表后停下来发给我，等我填好再继续。没有标准需求列表时，按 woody-doc-specialist 技能里“Writing the user manual”一节写，用 officecli 生成 Word。完成后回复文件的完整路径，以及还没确认的条目。",
-        "checkSteps": "按 woody-doc-specialist 技能里“Checking requirements against the code”一节的流程逐条核对，用 officecli 生成 Excel。完成后回复文件的完整路径、各结论的数量（从表里数）和最重要的不一致。",
-        "specIntro": "请为工作台“{{name}}”编写订货规范。",
-        "standard": "写之前先调用 doc_standard（kind 填 {{kind}}），按用户设置的公司模板和文档规范写；没有设置就按技能的默认做法。",
-        "specSteps": "按 woody-doc-specialist 技能里“Writing an order specification”一节的流程，从代码里找出每一项的可选值和这个固件的默认值，用 officecli 生成 Word 文档。完成后回复文件的完整路径，以及“待确认事项”里的条目。"
+        "standard": "写之前先调用 doc_standard（kind 填 manual），按用户设置的公司模板和文档规范写；没有设置就按技能的默认做法。"
       },
-      "writeSpec": "生成订货规范",
-      "specFile": "{{project}}_订货规范_{{date}}.docx",
       "standards": "文档规范",
       "standardsHint": "设置公司的文档模板和规则，文档专家照着写",
       "manualRun": {
@@ -729,7 +721,9 @@
           "extra": "列表未写",
           "unsupported": "列表写不支持，代码里有",
           "struck": "列表里已划掉",
-          "unclear": "没写是否支持"
+          "unclear": "没写是否支持",
+          "told": "已查到",
+          "none": "产品没有"
         },
         "column": {
           "ref": "位置",
@@ -747,7 +741,8 @@
           "compiled": "是否生效",
           "new": "是否新出现",
           "reason": "为什么重查",
-          "before": "上次结论"
+          "before": "上次结论",
+          "details": "写进手册的细节"
         },
         "sheet": {
           "differences": "差异",
@@ -788,7 +783,9 @@
           "not_reviewed": "这些章节没有复核成功，请自己看一遍：{{list}}",
           "nameless": "需求列表里这些行没有写功能模块，没有进手册：{{list}}",
           "updated": "这次更新重写了这些章节，其余沿用上一版：{{list}}",
-          "nothing_updated": "这次更新没有需要重写的章节，内容沿用上一版"
+          "nothing_updated": "这次更新没有需要重写的章节，内容沿用上一版",
+          "hollow": "需求列表里没有这些章节的内容，模板里也只有编写说明，所以手册里没有它们：{{list}}",
+          "new_figures": "这些地方要补图，正文里用【待补图】标出：{{list}}"
         },
         "isNew": "新",
         "leftOut": "链接器去掉了函数 {{name}}",
@@ -813,7 +810,16 @@
           "unsupported": "需求列表写的是不支持，但代码里有这个功能",
           "struck": "这一条在需求列表里已经划掉",
           "unclear": "需求列表没写是否支持，代码里有这个功能"
-        }
+        },
+        "detail": {
+          "purpose": "用途",
+          "default": "默认值",
+          "range": "范围",
+          "operation": "操作",
+          "conditions": "条件",
+          "result": "结果"
+        },
+        "newFigure": "【待补图：{{shows}}】"
       },
       "manualDrive": {
         "title": "用户手册",
@@ -876,8 +882,6 @@
           "build": "构建配置",
           "buildHint": "按这个配置判断哪些代码被编译。要换配置，先在 CMake 面板里选好并点“配置”。",
           "noBuild": "CMake 面板里还没有配置过构建，无法判断哪些宏打开了。可以继续，但结论不会检查代码是否被编译。",
-          "noTemplate": "还没有设置用户手册模板。先到“文档规范”里选择。",
-          "openStandards": "去设置",
           "output": "文件名",
           "review": "复核",
           "reviewHint": "每章写完后，另开一个对话对照依据再读一遍。更可靠，用时和用量会增加。",
@@ -896,10 +900,15 @@
           "missingFirst": "还差：{{list}}",
           "missingAnd": "、",
           "missing": {
-            "template": "手册模板",
             "list": "需求列表",
             "types": "适用型号",
             "output": "文件名"
+          },
+          "template": "手册模板",
+          "changeTemplate": "更改",
+          "builtin": {
+            "zh": "内置通用模板（中文）",
+            "en": "内置通用模板（英文）"
           }
         },
         "decisions": {
@@ -943,7 +952,8 @@
           "failed": "操作失败，请重试",
           "templateChanged": "用户手册模板里，已写的章节不见了，没法在上一版基础上更新。请用“从头重做”。",
           "typeGone": "新列表里没有这些型号的勾选列了：{{types}}。请检查列表，或用“从头重做”。",
-          "noList": "读不出这份列表"
+          "noList": "读不出这份列表",
+          "otherTemplate": "这份手册开始时用的是另一份模板，章节对不上。请到“文档规范”换回原来的模板，或者用“更新”“从头重做”。"
         },
         "approval": "文档专家在等你批准一个操作：点“打开对话”去处理。",
         "openUpdate": "更新",

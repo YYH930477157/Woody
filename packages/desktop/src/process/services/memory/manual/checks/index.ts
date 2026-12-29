@@ -10,21 +10,21 @@
  * and the line is compiled when the answer says that the feature is there.
  */
 
-import fs from 'fs';
-import path from 'path';
 import { z } from 'zod';
-import type { LineStatus } from '@process/services/cmake/workspace/compiled';
-import { expandRefs, rowApplies } from './list';
+import { expandRefs, rowApplies } from '../list';
 import {
+  DETAILS,
   VERDICTS,
   type CheckResult,
+  type Details,
   type DetailTable,
-  type Evidence,
   type ExtraFeature,
+  type GuideQuestion,
   type ManualModule,
   type ManualRun,
-} from './types';
-import type { ChangedPlace } from './update/codeChanges';
+} from '../types';
+import type { ChangedPlace } from '../update/codeChanges';
+import { conditionOf, createEvidenceCheck, evidenceSchema, isOff, issueText, type CompiledLines } from './evidence';
 
 export type CheckUnit = {
   id: string;
@@ -37,6 +37,8 @@ export type CheckUnit = {
   extras: ExtraFeature[];
   /** Update: new and changed code to look through; such a unit belongs to no module. */
   places: ChangedPlace[];
+  /** Lines of the chapter's checklist to answer. */
+  questions: GuideQuestion[];
 };
 
 const UNIT_ITEMS = 20;
@@ -44,11 +46,6 @@ const UNIT_ROWS = 40;
 const UNIT_UNSUPPORTED = 60;
 const UNIT_PLACES = 60;
 const UNIT_CHARS = 9000;
-/** Lines above and below the given one where the quoted text is still accepted. */
-const NEAR_LINES = 3;
-const SEEN_MIN = 3;
-const SOURCE_MAX_BYTES = 8 * 1024 * 1024;
-const C_SOURCE = /\.(?:c|cc|cpp|cxx|h|hh|hpp|hxx|inc|inl)$/i;
 
 const same = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase();
 
@@ -84,6 +81,7 @@ const NOTHING = {
   unsupported: [] as string[],
   extras: [] as ExtraFeature[],
   places: [] as ChangedPlace[],
+  questions: [] as GuideQuestion[],
 };
 
 /** The work of checking; during an update only what it looks at again. */
@@ -92,6 +90,10 @@ export function checkUnits(run: ManualRun): CheckUnit[] {
   const isDue = ({ ref }: { ref: string }): boolean => !update || update.recheck[ref] !== undefined;
   const units = run.plan.modules.flatMap((module, index) => {
     const items = itemsOf(run, module).filter(isDue);
+    const questions = (run.guides?.[module.chapter]?.questions ?? []).filter(
+      // When the names are given again, what is asked of each of them may have to be answered too.
+      ({ id, each = '' }) => !update || update.questions?.[id] !== undefined || update.questions?.[each] !== undefined
+    );
     const pieces: Omit<CheckUnit, 'id'>[] = [
       ...chunks(
         items.filter((item) => item.supported !== false && !item.struck),
@@ -118,6 +120,8 @@ export function checkUnits(run: ManualRun): CheckUnit[] {
         UNIT_ITEMS,
         (extra) => extra.title.length + extra.text.length
       ).map((part) => ({ ...NOTHING, module, extras: part })),
+      // Last, when the entries have shown what there is.
+      ...(questions.length ? [{ ...NOTHING, module, questions }] : []),
     ];
     return pieces.map((piece, at) => ({ id: `check-${index + 1}-${at + 1}`, ...piece }));
   });
@@ -126,11 +130,14 @@ export function checkUnits(run: ManualRun): CheckUnit[] {
   return [...units, ...changed.map((places, at) => ({ id: `check-0-${at + 1}`, ...NOTHING, module, places }))];
 }
 
-const evidenceSchema = z.object({
-  file: z.string().trim().min(1).max(1024),
-  line: z.coerce.number().int().positive(),
-  seen: z.string().trim().min(1).max(2000),
-});
+/** Models give a number or a list where one text is meant. */
+const detailSchema = z
+  .union([z.string(), z.number(), z.boolean(), z.array(z.union([z.string(), z.number()]))])
+  .nullish()
+  .transform((value) => [value ?? ''].flat().join('; ').trim().slice(0, 1500));
+const detailsSchema = z
+  .object(Object.fromEntries(DETAILS.map((name) => [name, detailSchema])))
+  .transform((given) => Object.fromEntries(Object.entries(given).filter(([, text]) => text)) as Details);
 const resultSchema = z.object({
   refs: z.union([z.string().min(1), z.array(z.string().min(1)).min(1)]),
   /** `unchanged`, in an update: the answer from before still holds. */
@@ -140,6 +147,7 @@ const resultSchema = z.object({
   evidence: z.array(evidenceSchema).max(20).default([]),
   searched: z.array(z.string().trim().min(1).max(200)).max(30).default([]),
   note: z.string().trim().max(2000).default(''),
+  details: detailsSchema.optional(),
 });
 /** Models give what a table row says as {column: text}, in value as well as in cells. */
 const withCells = (entry: unknown): unknown => {
@@ -163,69 +171,6 @@ const checkSchema = z.object({
   extra: z.array(z.unknown()).default([]),
 });
 
-export type CompiledLines = (places: { file: string; line: number }[]) => Promise<LineStatus[] | null>;
-
-/** Source text in the encodings embedded projects use. */
-function decode(bytes: Buffer): string {
-  try {
-    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-  } catch {
-    return new TextDecoder('gb18030').decode(bytes);
-  }
-}
-
-const squeezed = (text: string): string => text.replace(/\s+/g, ' ').trim();
-
-/** Looks the quoted text up in the project; the line is corrected when it is a few lines off. */
-function createEvidenceReader(workspace: string) {
-  const sources = new Map<string, Promise<string[] | null>>();
-  const linesOf = (file: string) => {
-    const known = sources.get(file);
-    if (known) return known;
-    const reading = fs.promises
-      .stat(file)
-      .then(async (stat) => {
-        if (!stat.isFile() || stat.size > SOURCE_MAX_BYTES) return null;
-        return decode(await fs.promises.readFile(file)).split(/\r?\n/);
-      })
-      .catch((): null => null);
-    sources.set(file, reading);
-    return reading;
-  };
-  return async (entry: z.infer<typeof evidenceSchema>): Promise<{ found: Evidence } | { problem: string }> => {
-    const full = path.resolve(workspace, entry.file);
-    const relative = path.relative(workspace, full).replace(/\\/g, '/');
-    if (!relative || relative.startsWith('..') || path.isAbsolute(relative) || relative.startsWith('.woody/')) {
-      return { problem: `${entry.file} is not a file of the project` };
-    }
-    const lines = await linesOf(full);
-    if (!lines) return { problem: `${relative} cannot be read` };
-    const seen = squeezed(entry.seen);
-    if (seen.length < SEEN_MIN) return { problem: `quote more of ${relative}:${entry.line} in seen` };
-    const near = Array.from({ length: NEAR_LINES * 2 + 1 }, (_, index) =>
-      index % 2 ? entry.line - (index + 1) / 2 : entry.line + index / 2
-    );
-    const line = near.find((n) => squeezed(lines[n - 1] ?? '').includes(seen));
-    if (line) return { found: { file: relative, line, seen } };
-    // A text over several lines: it begins on the last line from which all of it still follows.
-    const end = entry.line + NEAR_LINES;
-    const from = near
-      .filter((n) => n >= 1 && squeezed(lines.slice(n - 1, end).join('\n')).includes(seen))
-      .toSorted((a, b) => b - a)[0];
-    if (from) return { found: { file: relative, line: from, seen } };
-    return {
-      problem: `${relative}:${entry.line} does not have "${seen.slice(0, 80)}"; the line reads "${squeezed(lines[entry.line - 1] ?? '(past the end)').slice(0, 120)}"`,
-    };
-  };
-}
-
-const isOff = (entry: Evidence): boolean =>
-  entry.compiled === 'skipped' || entry.compiled === 'unused' || Boolean(entry.leftOut);
-const conditionOf = (entry: Evidence): string =>
-  entry.leftOut
-    ? `${entry.file}:${entry.line} is compiled, but the linker left ${entry.leftOut} out of the program: nothing uses it`
-    : `${entry.file}:${entry.line} is not compiled in this build${entry.condition ? ` (#if ${entry.condition})` : ''}`;
-
 /** `saved`: the entries and extra features that were kept. */
 export type Accepted = { saved: string[]; extras: string[]; problems: string[]; open: string[] };
 
@@ -246,32 +191,12 @@ export async function acceptCheck(
     const text = 'This unit takes "extra": a list, empty when there is nothing to report.';
     return { saved: [], extras: [], problems: [text], open: [] };
   }
-  const read = createEvidenceReader(workspace);
+  const evidenceFor = createEvidenceCheck(workspace, compiled);
   // Changed code can bring any feature that the list says is not supported.
   const unsupported = unit.places.length
     ? run.list.items.filter((item) => item.supported === false).map(({ ref }) => ref)
     : unit.unsupported;
   const known = [...unit.refs, ...unsupported];
-
-  const evidenceFor = async (entries: z.infer<typeof evidenceSchema>[]) => {
-    const checked = await Promise.all(entries.map(read));
-    const found = checked.flatMap((entry) => ('found' in entry ? [entry.found] : []));
-    const sources = found.filter((entry) => C_SOURCE.test(entry.file));
-    const states = sources.length ? await compiled(sources.map(({ file, line }) => ({ file, line }))) : null;
-    sources.forEach((entry, index) => {
-      const status = states?.[index];
-      if (!status) return;
-      entry.compiled = status.state;
-      if (status.condition) entry.condition = status.condition;
-      if (status.leftOut) entry.leftOut = status.leftOut;
-    });
-    return { found, wrong: checked.flatMap((entry) => ('problem' in entry ? [entry.problem] : [])) };
-  };
-  const issueText = (error: z.ZodError): string =>
-    error.issues
-      .slice(0, 3)
-      .map((issue) => `${issue.path.join('.') || 'entry'}: ${issue.message}`)
-      .join('; ');
 
   const saved: string[] = [];
   for (const [index, entry] of parsed.data.results.entries()) {
@@ -296,8 +221,11 @@ export async function acceptCheck(
       }
     }
     const answers = refs.map((ref): Omit<CheckResult, 'evidence'> => {
-      const { verdict, searched, ...rest } = data;
-      if (verdict !== 'unchanged') return { ...rest, verdict, searched } as Omit<CheckResult, 'evidence'>;
+      const { verdict, searched, details, ...rest } = data;
+      if (verdict !== 'unchanged') {
+        const kept = !table && details && Object.keys(details).length ? { details } : {};
+        return { ...rest, ...kept, verdict, searched } as Omit<CheckResult, 'evidence'>;
+      }
       const { evidence: _evidence, ...before } = run.update!.before[ref].result!;
       return { ...before, searched: searched.length ? searched : before.searched };
     });
@@ -316,6 +244,11 @@ export async function acceptCheck(
           ? [`${conditionOf(off)}: cite only code that is compiled, or answer not_built`]
           : []),
         ...(answer.verdict === 'differs' && !answer.value && !cells ? ['say in value what the code does'] : []),
+        ...(present && !table && data.verdict !== 'unchanged' && !data.details
+          ? [
+              `give details for the reader (${DETAILS.join(', ')}) as far as the code has them, or {} when it says nothing more`,
+            ]
+          : []),
         ...(answer.verdict === 'differs' && table && !cells
           ? [
               'give cells with the column that differs and what the code has there, or {} and value when no column shows it',

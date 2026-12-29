@@ -41,8 +41,8 @@
  * code team and open todos. A todo's handoff field says the user gave it to a team.
  *
  * Document standards: doc_standard gives the documentation expert the user's rules
- * and template for a user manual, order specification or consistency check, and
- * where the code keeps its defaults. They live in Woody's data folder.
+ * and template for a user manual, and where the code keeps its defaults. They live
+ * in Woody's data folder.
  *
  * User manual: manual_run hands the documentation expert one piece of the manual at a time and
  * checks what comes back (main process, memory/manual).
@@ -68,7 +68,7 @@ const LOCK_STALE_MS = 10000;
 const LOCK_ACQUIRE_TIMEOUT_MS = 3000;
 const LOCK_RETRY_DELAY_MS = 50;
 const SNAPSHOT_MAX_EMAILS = 15;
-const DOC_KINDS = ['manual', 'spec', 'check'];
+const DOC_KINDS = ['manual'];
 const SNAPSHOT_MAX_AGE_MS = 10 * 60 * 1000;
 const SNAPSHOT_REFRESH_TIMEOUT_MS = 120000;
 // Message-IDs only need to outlive the snapshot window (a few days, ≤100 emails per fetch).
@@ -612,11 +612,11 @@ async function toolWorkbenchInfo(params) {
   );
 }
 
-/** The user's document standard for one kind of document: rules, template copy, code guide. */
+/** The user's document standard for the user manual: rules, template copy, code guide. */
 async function toolDocStandard(params) {
   const kind = params && typeof params.kind === 'string' ? params.kind.trim() : '';
   if (!DOC_KINDS.includes(kind)) {
-    throw new Error('give kind: manual (user manual), spec (order specification) or check (consistency check)');
+    throw new Error('give kind: manual (user manual), the only document with a standard');
   }
   return callWoody({ action: 'doc_standard', kind }, 'The document standard');
 }
@@ -977,14 +977,14 @@ const TOOLS = [
   {
     name: 'doc_standard',
     description:
-      "The user's standard for a document you write: the company template to copy (a .docx or .xlsx path), the rules for format and chapters, and where the code keeps the defaults the document reports. Read it before writing a user manual (manual), an order specification (spec) or a requirement consistency check (check). The rules override your skill where they differ.",
+      "The user's standard for a document you write: the company template to copy (a .docx path), the rules for format and chapters, and where the code keeps the defaults the document reports. Read it before writing a user manual (manual). The rules override your skill where they differ.",
     inputSchema: {
       type: 'object',
       properties: {
         kind: {
           type: 'string',
-          enum: ['manual', 'spec', 'check'],
-          description: 'manual = user manual, spec = order specification, check = requirement consistency check.',
+          enum: ['manual'],
+          description: 'manual = user manual.',
         },
       },
       required: ['kind'],

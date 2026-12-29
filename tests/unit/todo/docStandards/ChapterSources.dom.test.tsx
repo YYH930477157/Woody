@@ -57,6 +57,18 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('the chapter sources in the document standards', () => {
+  it('shows the checklists a chapter is written by, and where there is none', async () => {
+    mocks.chapters.mockResolvedValue([
+      chapter('C1', 'Safety'),
+      chapter('C2', 'Events', { source: 'generated', guides: ['Events', 'Alarms'] }),
+      chapter('C3', 'Other', { source: 'generated', guides: [] }),
+    ]);
+    show();
+    expect((await screen.findByTestId('doc-standard-chapter-guides-C2')).textContent).toContain('Events');
+    expect(screen.getByTestId('doc-standard-chapter-guides-C3').textContent).toContain('guides.noChapter');
+    expect(screen.queryByTestId('doc-standard-chapter-guides-C1')).toBeNull();
+  });
+
   it('saves only chapters that decide for themselves and are not kept', async () => {
     mocks.save.mockResolvedValue({ standards: {} });
     show();

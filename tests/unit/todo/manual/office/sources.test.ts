@@ -12,8 +12,8 @@ import type { ChapterLabel } from '@/common/types/todo/docStandards';
 import { textOf } from '@process/services/todo/docSample';
 import { chapterSources } from '@process/services/memory/manual/office/sources';
 import { openWord, type Chapter } from '@process/services/memory/manual/office/template';
-import { makeXlsx } from '../docLibrary/fixtures';
-import { EVENTS_CHAPTER, OPEN_DISPLAY_CHAPTER, makeProject, planFor, submitAll } from './fixtures';
+import { makeXlsx } from '../../docLibrary/fixtures';
+import { EVENTS_CHAPTER, OPEN_DISPLAY_CHAPTER, makeProject, planFor, submitAll } from '../fixtures';
 
 let root: string;
 beforeEach(async () => {

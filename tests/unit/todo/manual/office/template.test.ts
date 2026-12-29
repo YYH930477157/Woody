@@ -9,10 +9,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { textOf } from '@process/services/todo/docSample';
-import { renumberReferences, withoutNumbers } from '@process/services/memory/manual/office/references';
+import { renumberReferences, withoutNumbers } from '@process/services/memory/manual/office/text/references';
 import { openWord } from '@process/services/memory/manual/office/template';
 import { readZip, writeZip } from '@process/services/memory/manual/office/zip';
-import { makeXlsx } from '../docLibrary/fixtures';
+import { makeXlsx } from '../../docLibrary/fixtures';
 import {
   ANSWERS,
   DISPLAY_CHAPTER,
@@ -23,7 +23,7 @@ import {
   planFor,
   submitAll,
   writeTemplate,
-} from './fixtures';
+} from '../fixtures';
 
 let root: string;
 let project: Awaited<ReturnType<typeof makeProject>>;
@@ -138,7 +138,7 @@ describe('what the list has for a filled table', () => {
     await project.call({ op: 'start', list: 'list.xlsx', data: plan });
     const evidence = [{ file: 'src/events.c', line: 2, seen: 'LOG_STANDARD, 1' }];
     await submitAll(project, {
-      'check-1-1': { results: [{ refs: 'R3', verdict: 'match', evidence }] },
+      'check-1-1': { results: [{ refs: 'R3', verdict: 'match', details: {}, evidence }] },
       'check-1-2': { results: [{ refs: 'T1:2-14', verdict: 'match', evidence }] },
     });
     await project.call({ op: 'decide', skip: true });

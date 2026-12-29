@@ -7,7 +7,7 @@
 /** Changing words in the template's own paragraphs, such as "see Table 20" when it is Table 18 now. */
 
 import { attr, captionLabel, descendants, textOf } from '@process/services/todo/docSample';
-import { blockOf, type WordFile } from './template';
+import { blockOf, type WordFile } from '../template';
 
 type Edit = { at: number; length: number; to: string };
 
@@ -95,29 +95,34 @@ function showNumber(caption: Element, number: number): void {
   countedTexts(caption).forEach((t, index) => (t.textContent = index === 0 ? String(number) : ''));
 }
 
+/** The tables and figures with a caption, counted as Word does. */
+export function countCaptions(
+  { styles, numbering }: WordFile,
+  elements: readonly Element[]
+): Map<Element, { kind: 'table' | 'figure'; number: number }> {
+  const next = { table: 0, figure: 0 };
+  return new Map(
+    elements.flatMap((el) => {
+      const block = blockOf(el);
+      const label = block?.kind === 'p' ? captionLabel(styles, numbering, block) : null;
+      const kind = label && kindOf(label);
+      return kind ? [[el, { kind, number: ++next[kind] }] as const] : [];
+    })
+  );
+}
+
 /**
  * Word counts captions itself, but templates often have the number typed in the text that refers to
  * them. Call it before the document is changed, and what it returns afterwards: that corrects the
  * chapters which stay, and tells which references lost what they pointed to.
  */
 export function renumberReferences(word: WordFile): () => string[] {
-  const { styles, numbering, body, elements } = word;
-  const captions = (all: Element[]) =>
-    all.flatMap((el) => {
-      const block = blockOf(el);
-      const label = block?.kind === 'p' ? captionLabel(styles, numbering, block) : null;
-      const kind = label && kindOf(label);
-      return kind ? [{ el, kind }] : [];
-    });
-  const count = (list: ReturnType<typeof captions>) => {
-    const next = { table: 0, figure: 0 };
-    return new Map(list.map(({ el, kind }) => [el, { kind, number: ++next[kind] }]));
-  };
-  const before = count(captions(elements));
+  const { body, elements } = word;
+  const before = countCaptions(word, elements);
   const first = word.chapters[0]?.start ?? 0;
   return () => {
     const now = Array.from(body.childNodes).filter((node): node is Element => node.nodeType === 1);
-    const after = count(captions(now));
+    const after = countCaptions(word, now);
     for (const [el, { number }] of after) showNumber(el, number);
     const moved = new Map(
       [...before].map(([el, { kind, number }]) => [`${kind} ${number}`, after.get(el)?.number ?? null])

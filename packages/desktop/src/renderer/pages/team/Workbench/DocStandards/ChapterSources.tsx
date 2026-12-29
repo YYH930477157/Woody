@@ -18,6 +18,10 @@ import {
 } from '@/common/types/todo/docStandards';
 
 const K = 'settings.docStandards.chapters';
+const G = 'settings.docStandards.guides';
+
+/** Chapters show which checklists they are written by, so they are read again when those change. */
+export const CHAPTERS_KEY = 'doc-standards/chapters/';
 
 /** The labels to save: every chapter that decides for itself and is not kept as it is. */
 const labelsOf = (chapters: readonly TemplateChapter[]): ChapterLabel[] =>
@@ -39,9 +43,7 @@ export default function ChapterSources({
 }) {
   const { t } = useTranslation();
   const [saving, setSaving] = useState<string | null>(null);
-  const { data, error, mutate } = useSWR(`doc-standards/chapters/${template}`, () =>
-    ipcBridge.docStandards.chapters.invoke()
-  );
+  const { data, error, mutate } = useSWR(`${CHAPTERS_KEY}${template}`, () => ipcBridge.docStandards.chapters.invoke());
 
   const choose = async (chapter: TemplateChapter, source: ChapterSource) => {
     setSaving(chapter.id);
@@ -88,6 +90,16 @@ export default function ChapterSources({
               >
                 {[chapter.number, chapter.title].filter(Boolean).join(' ')}
               </span>
+              {chapter.guides && (
+                <span
+                  className='shrink-0 max-w-200px truncate text-t-tertiary'
+                  data-testid={`doc-standard-chapter-guides-${chapter.id}`}
+                >
+                  {chapter.guides.length > 0
+                    ? t(`${G}.chapter`, { names: chapter.guides.join(t('team.workbench.listSeparator')) })
+                    : t(`${G}.noChapter`)}
+                </span>
+              )}
               {chapter.inherited ? (
                 <span className='shrink-0 text-t-tertiary'>{t(`${K}.inherited`)}</span>
               ) : (

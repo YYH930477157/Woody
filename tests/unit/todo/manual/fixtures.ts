@@ -290,9 +290,15 @@ export const ANSWERS: Record<string, unknown> = {
         refs: ['R2'],
         verdict: 'differs',
         value: 'Each screen shows for 8 seconds',
+        details: { purpose: 'Shows the values without a key press' },
         evidence: [{ file: 'src/display.c', line: 1, seen: 'SCROLL_SECONDS 8' }],
       },
-      { refs: ['R3'], verdict: 'match', evidence: [{ file: 'src/display.c', line: 2, seen: 'BACKLIGHT_SECONDS 10' }] },
+      {
+        refs: ['R3'],
+        verdict: 'match',
+        details: { default: '10 s', operation: 'Press any key', guess: 'unknown names are dropped' },
+        evidence: [{ file: 'src/display.c', line: 2, seen: 'BACKLIGHT_SECONDS 10' }],
+      },
     ],
     extra: [
       {
@@ -308,7 +314,12 @@ export const ANSWERS: Record<string, unknown> = {
   'check-1-3': { extra: [] },
   'check-2-1': {
     results: [
-      { refs: ['R5'], verdict: 'match', evidence: [{ file: 'src/events.c', line: 8, seen: 'voltage_now < 1800' }] },
+      {
+        refs: ['R5'],
+        verdict: 'match',
+        details: {},
+        evidence: [{ file: 'src/events.c', line: 8, seen: 'voltage_now < 1800' }],
+      },
       { refs: ['R6'], verdict: 'not_built', evidence: [{ file: 'src/events.c', line: 6, seen: 'magnet_event' }] },
     ],
   },

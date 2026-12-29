@@ -75,6 +75,12 @@ export type ManualPlan = {
 /** `everywhere` also replaces it in the chapters that stay, as for the product's name. */
 export type Replacement = { from: string; to: string; everywhere?: boolean };
 
+/** A text that only keeps a place, such as 【产品名称】 or [Product name]. */
+export const BLANK = /【[^【】]+】|\[[A-Z][^[\]]*\]/;
+export const isBlank = ({ from }: Replacement): boolean => BLANK.exec(from)?.[0] === from.trim();
+/** Blanks of a template mean the same wherever they stand. */
+export const goesEverywhere = (entry: Replacement): boolean => Boolean(entry.everywhere) || isBlank(entry);
+
 /** `absent`: the entry asks for something not to be there, and it is not. */
 export const VERDICTS = ['match', 'absent', 'differs', 'not_built', 'missing', 'cannot_tell'] as const;
 export type Verdict = (typeof VERDICTS)[number];
@@ -89,6 +95,10 @@ export type Evidence = {
   leftOut?: string;
 };
 
+/** What a reader needs to know about an entry beyond that it is there, as the code has it. */
+export const DETAILS = ['purpose', 'default', 'range', 'operation', 'conditions', 'result'] as const;
+export type Details = Partial<Record<(typeof DETAILS)[number], string>>;
+
 export type CheckResult = {
   verdict: Verdict;
   /** What the code does, when it differs. */
@@ -99,6 +109,8 @@ export type CheckResult = {
   /** Missing: what was searched for. */
   searched: string[];
   note: string;
+  /** Entries of the main sheet; only what the code says. Answers from before this was asked have none. */
+  details?: Details;
 };
 
 /** Behavior in the code that the list does not have, or says is not supported (`ref`). */
@@ -113,6 +125,39 @@ export type ExtraFeature = {
   evidence: Evidence[];
 };
 
+/** A line of a chapter's checklist. */
+export type GuideQuestion = {
+  /** `Q12`; the numbers go on from chapter to chapter. */
+  id: string;
+  text: string;
+  /** Answered with the names of what there is, such as each load profile. */
+  names?: boolean;
+  /** Asked of everything that this other question names. */
+  each?: string;
+};
+export type ChapterGuide = {
+  /** Which checklists it is made of; another text is another checklist. */
+  from: string[];
+  names: string[];
+  /** The chapter follows the order of the checklist, not that of the template. */
+  ordered: boolean;
+  questions: GuideQuestion[];
+};
+
+/** `none`: the product has nothing of the kind; `unclear`: the user has to say. */
+export const ANSWER_STATES = ['told', 'none', 'unclear'] as const;
+export type GuideAnswer = {
+  state: (typeof ANSWER_STATES)[number];
+  text: string;
+  /** What it is about, for a question asked of several. */
+  of?: string;
+  names?: string[];
+  /** Entries of the list that say it already. */
+  refs: string[];
+  evidence: Evidence[];
+  searched: string[];
+};
+
 export const CHOICES = ['code', 'requirement', 'omit', 'value'] as const;
 export type Choice = (typeof CHOICES)[number];
 export type Decision = { choice: Choice; value: string };
@@ -122,8 +167,11 @@ export type ManualTable = {
   from: string;
   /** Rows to show, as refs or ranges; all when left out. */
   rows?: string[];
-  /** `merge` joins equal cells below each other, as for a group name. */
-  columns: { title: string; from?: string; values?: Record<string, string>; merge?: boolean }[];
+  /**
+   * `merge` joins equal cells below each other, as for a group name. `as_listed`: the words of the list
+   * stay, though they are in another language than the manual.
+   */
+  columns: { title: string; from?: string; values?: Record<string, string>; merge?: boolean; as_listed?: boolean }[];
   /** The template table to look like, counted in the chapter from 1. */
   like?: number;
 };
@@ -133,6 +181,10 @@ export type ChapterText = {
   tables: Record<string, ManualTable>;
   covers: string[];
   left_out: { ref: string; why: string }[];
+  /** The headings under which each line of the checklist is told; empty for the text before the first. */
+  told?: Record<string, string[]>;
+  /** The words it uses for the product, its parts, keys, modes and states, for the chapters after it. */
+  terms?: string[];
   /** What its entries said when it was written, as marks. */
   facts?: Record<string, string>;
   /** Entries it covered that are no longer in the list. */
@@ -159,6 +211,8 @@ export type ManualUpdate = {
   extras: ExtraFeature[];
   /** The highest number an extra feature ever had. */
   lastExtra: number;
+  /** Lines of the checklists to answer again, with the answers they had. */
+  questions?: Record<string, GuideAnswer[]>;
   /** New and changed code, to look through for features the list does not have. */
   places: ChangedPlace[];
   /** The differences the user has seen, as marks: only others make the manual wait. */
@@ -182,6 +236,10 @@ export type ManualRun = {
   /** Check units answered in full; a unit may hold nothing to answer but its extras. */
   units_done: string[];
   extras: ExtraFeature[];
+  /** The checklist of each chapter as it was at the start; a manual from before there were any has none. */
+  guides?: Record<string, ChapterGuide>;
+  /** What the code says to each line, by its number. */
+  answers?: Record<string, GuideAnswer[]>;
   /** The confirmation workbook, once written. */
   confirm: string | null;
   /** Null until the user decided or chose to see a draft first. */

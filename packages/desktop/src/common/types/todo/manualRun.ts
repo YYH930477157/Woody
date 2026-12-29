@@ -6,7 +6,7 @@
 
 /** The user manual in work, as the workbench shows it. The state itself is in the project's `.woody/manual`. */
 
-import type { ChapterSource } from './docStandards';
+import type { BuiltinLanguage, ChapterSource } from './docStandards';
 
 /** What the user decides about a difference; `value` is a text of their own. */
 export const MANUAL_CHOICES = ['code', 'requirement', 'omit', 'value'] as const;
@@ -138,8 +138,8 @@ export type ManualDrive = {
 };
 
 export type ManualState = {
-  /** The document standards have a template for the user manual. */
-  template: boolean;
+  /** The template a new manual is built from; `name` is that of the user's own file. */
+  template: { builtin: BuiltinLanguage } | { name: string };
   run: ManualView | null;
   drive: ManualDrive | null;
 };

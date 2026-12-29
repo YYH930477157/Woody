@@ -237,13 +237,11 @@ function Field({
 export default function FormatOptions({
   format,
   template,
-  hasTemplate,
   onChange,
 }: {
   format: DocFormat;
   /** What the template has; null while it is read, or when it cannot be. */
   template: DocFormat | null;
-  hasTemplate: boolean;
   onChange: (next: DocFormat) => void;
 }) {
   const { t } = useTranslation();
@@ -252,7 +250,6 @@ export default function FormatOptions({
     onChange(on ? { ...others, [part]: template?.[part] ?? STARTS[part] } : others);
   };
   const followed = (part: DocFormatPart): string => {
-    if (!hasTemplate) return t(`${K}.byExpert`);
     const summary = partSummary(t, part, template?.[part]);
     return summary ? t(`${K}.followsWith`, { summary }) : t(`${K}.follows`);
   };

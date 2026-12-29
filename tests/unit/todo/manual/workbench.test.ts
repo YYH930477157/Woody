@@ -264,7 +264,7 @@ describe('updating a manual', () => {
     const port = { markdown: 'The values can be read at the front port.', covers: ['R8'] };
     const answers: Record<string, unknown> = {
       place,
-      'check-3-1': { results: [{ refs: ['R8'], verdict: 'match', evidence: [seen] }] },
+      'check-3-1': { results: [{ refs: ['R8'], verdict: 'match', details: {}, evidence: [seen] }] },
       'write-3': port,
     };
     const agent = makeAgent(answers);

@@ -8,13 +8,16 @@ import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { SWRConfig } from 'swr';
-import type { DocSampleFacts, DocStandards } from '@/common/types/todo/docStandards';
+import type { DocSampleFacts, DocStandard, DocStandards } from '@/common/types/todo/docStandards';
 
 const mocks = vi.hoisted(() => ({
   get: vi.fn(),
   save: vi.fn(),
   setTemplate: vi.fn(),
   describeSample: vi.fn(),
+  chapters: vi.fn(),
+  setBuiltin: vi.fn(),
+  exportBuiltin: vi.fn(),
   showOpen: vi.fn(),
   openFile: vi.fn(),
   success: vi.fn(),
@@ -24,7 +27,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('react-i18next', () => ({
-  useTranslation: () => ({ t: (key: string) => key }),
+  useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'zh-CN' } }),
 }));
 vi.mock('@arco-design/web-react', async () => {
   const actual = await vi.importActual<typeof import('@arco-design/web-react')>('@arco-design/web-react');
@@ -41,6 +44,10 @@ vi.mock('@/common', () => ({
       save: { invoke: mocks.save },
       setTemplate: { invoke: mocks.setTemplate },
       describeSample: { invoke: mocks.describeSample },
+      chapters: { invoke: mocks.chapters },
+      setBuiltin: { invoke: mocks.setBuiltin },
+      exportBuiltin: { invoke: mocks.exportBuiltin },
+      guides: { invoke: async () => [] as never[] },
     },
     dialog: { showOpen: { invoke: mocks.showOpen } },
     shell: { openFile: { invoke: mocks.openFile } },
@@ -56,9 +63,9 @@ vi.mock('@/renderer/components/base/AionScrollArea', () => ({
 import DocStandardsSettings from '@/renderer/pages/team/Workbench/DocStandards';
 import { BUILTIN_TAB_IDS } from '@/renderer/pages/settings/components/SettingsSider';
 
-const standard = (kind: 'manual' | 'spec' | 'check') => ({ kind, rules: '', template: null, updated_at: 0 });
+const MANUAL: DocStandard = { kind: 'manual', rules: '', template: null, updated_at: 0 };
 const EMPTY: DocStandards = {
-  standards: { manual: standard('manual'), spec: standard('spec'), check: standard('check') },
+  standards: { manual: MANUAL },
   code_guide: '',
   updated_at: 0,
 };
@@ -125,6 +132,8 @@ const textareaOf = (testId: string): HTMLTextAreaElement => {
 
 beforeEach(() => {
   mocks.get.mockResolvedValue(EMPTY);
+  mocks.chapters.mockResolvedValue([]);
+  mocks.openFile.mockResolvedValue(undefined);
 });
 afterEach(() => {
   cleanup();
@@ -139,7 +148,7 @@ describe('Settings -> Document standards', () => {
   it('saves the rules the user typed for the user manual', async () => {
     mocks.save.mockImplementation(async ({ rules }) => ({
       ...EMPTY,
-      standards: { ...EMPTY.standards, manual: { ...standard('manual'), rules: rules.manual } },
+      standards: { manual: { ...MANUAL, rules: rules.manual } },
     }));
     renderPage();
     await screen.findByTestId('doc-standard-manual-rules');
@@ -168,12 +177,12 @@ describe('Settings -> Document standards', () => {
   it('saves the values of a part the user ticks, starting from those of the template', async () => {
     mocks.get.mockResolvedValue({
       ...EMPTY,
-      standards: { ...EMPTY.standards, manual: { ...standard('manual'), template: TEMPLATE } },
+      standards: { manual: { ...MANUAL, template: TEMPLATE } },
     });
     mocks.describeSample.mockResolvedValue({ ...FACTS, body: BODY });
     mocks.save.mockImplementation(async ({ format }) => ({
       ...EMPTY,
-      standards: { ...EMPTY.standards, manual: { ...standard('manual'), template: TEMPLATE, format: format.manual } },
+      standards: { manual: { ...MANUAL, template: TEMPLATE, format: format.manual } },
     }));
     renderPage();
     await waitFor(() =>
@@ -200,10 +209,10 @@ describe('Settings -> Document standards', () => {
     expect(mocks.save.mock.calls[0][0].format.manual.table).toMatchObject({ width: 'full', repeat_header: false });
   });
 
-  it('starts a part with usual values when there is no template, and forgets it when it is unticked', async () => {
+  it('starts a part with usual values when the template shows none, and forgets it when it is unticked', async () => {
+    mocks.describeSample.mockResolvedValue(null);
     renderPage();
-    const part = await screen.findByTestId('doc-format-table_header');
-    expect(part.textContent).toContain('settings.docStandards.format.byExpert');
+    await screen.findByTestId('doc-format-table_header');
     tick('table_header');
     expect(screen.getByTestId('doc-format-table_header-fill').textContent).toContain('fills.cD9D9D9');
     expect(isDisabled('doc-standard-manual-save')).toBe(false);
@@ -229,7 +238,7 @@ describe('Settings -> Document standards', () => {
   it('still offers the choices when the template cannot be read', async () => {
     mocks.get.mockResolvedValue({
       ...EMPTY,
-      standards: { ...EMPTY.standards, manual: { ...standard('manual'), template: TEMPLATE } },
+      standards: { manual: { ...MANUAL, template: TEMPLATE } },
     });
     mocks.describeSample.mockRejectedValue(new Error('docStandards.sampleUnreadable'));
     renderPage();
@@ -239,11 +248,65 @@ describe('Settings -> Document standards', () => {
     expect(screen.getByTestId('doc-format-body-latin').textContent).toContain('Arial');
   });
 
-  it('offers no format for the Excel consistency check', async () => {
-    renderPage();
-    fireEvent.click(await screen.findByTestId('doc-standards-tab-check'));
-    const panel = await screen.findByTestId('doc-standard-check');
-    expect(panel.querySelector('[data-testid^="doc-format-"]')).toBeNull();
+  describe('the built-in template', () => {
+    const language = () => screen.getByTestId('doc-standard-manual-builtin-language');
+
+    it('serves the user manual while the user has no template, in the language of the app', async () => {
+      renderPage();
+      expect((await screen.findByTestId('doc-standard-manual-builtin')).textContent).toBe(
+        'settings.docStandards.builtin.name'
+      );
+      expect(language().textContent).toContain('languages.zh');
+      expect(screen.getByTestId('doc-standard-chapters')).toBeTruthy();
+    });
+
+    it('shows its format as the one that parts without a tick follow', async () => {
+      mocks.describeSample.mockResolvedValue({ ...FACTS, body: BODY });
+      renderPage();
+      const part = await screen.findByTestId('doc-format-body');
+      await waitFor(() => expect(part.textContent).toContain('format.followsWith'));
+      expect(mocks.describeSample).toHaveBeenCalledWith({ builtin: 'zh' });
+    });
+
+    it('gives way to a template of the user', async () => {
+      mocks.get.mockResolvedValue({
+        ...EMPTY,
+        standards: { manual: { ...MANUAL, template: TEMPLATE } },
+      });
+      renderPage();
+      await screen.findByTestId('doc-standard-manual-template');
+      expect(screen.queryByTestId('doc-standard-manual-builtin')).toBeNull();
+    });
+
+    it('changes its language', async () => {
+      const manual = { ...MANUAL, builtin: 'en' as const };
+      mocks.setBuiltin.mockResolvedValue({ ...EMPTY, standards: { manual } });
+      renderPage();
+      await screen.findByTestId('doc-standard-manual-builtin');
+      fireEvent.click(language().querySelector('.arco-select-view') ?? language());
+      fireEvent.click(await screen.findByText('settings.docStandards.builtin.languages.en'));
+      await waitFor(() => expect(mocks.setBuiltin).toHaveBeenCalledWith({ language: 'en' }));
+      await waitFor(() => expect(language().textContent).toContain('languages.en'));
+    });
+
+    it('opens the copy it saved, and says nothing when the user cancels', async () => {
+      mocks.exportBuiltin.mockResolvedValueOnce(null).mockResolvedValueOnce('D:\\docs\\copy.docx');
+      renderPage();
+      const save = await screen.findByTestId('doc-standard-manual-builtin-export');
+      fireEvent.click(save);
+      await waitFor(() => expect((save as HTMLButtonElement).disabled).toBe(false));
+      expect(mocks.success).not.toHaveBeenCalled();
+      fireEvent.click(save);
+      await waitFor(() => expect(mocks.openFile).toHaveBeenCalledWith('D:\\docs\\copy.docx'));
+      expect(mocks.success).toHaveBeenCalledWith('settings.docStandards.builtin.exported');
+    });
+
+    it('tells when the copy could not be saved', async () => {
+      mocks.exportBuiltin.mockRejectedValue(new Error('EBUSY'));
+      renderPage();
+      fireEvent.click(await screen.findByTestId('doc-standard-manual-builtin-export'));
+      await waitFor(() => expect(mocks.error).toHaveBeenCalledWith('EBUSY'));
+    });
   });
 
   it('shows why a template was refused', async () => {
@@ -252,13 +315,6 @@ describe('Settings -> Document standards', () => {
     renderPage();
     fireEvent.click(await screen.findByTestId('doc-standard-manual-choose-template'));
     await waitFor(() => expect(mocks.error).toHaveBeenCalledWith('settings.docStandards.errors.templateType'));
-  });
-
-  it('offers no sample draft for the Excel consistency check', async () => {
-    renderPage();
-    fireEvent.click(await screen.findByTestId('doc-standards-tab-check'));
-    await screen.findByTestId('doc-standard-check');
-    expect(screen.queryByTestId('doc-standard-check-from-sample')).toBeNull();
   });
 
   it('saves where the code keeps its defaults', async () => {

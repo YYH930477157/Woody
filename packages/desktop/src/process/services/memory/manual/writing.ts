@@ -12,13 +12,23 @@
 import { createHash } from 'crypto';
 import { z } from 'zod';
 import { MASK, maskSecrets } from '../docLibrary/excel/secrets';
-import { tableOf } from './checking';
-import { differenceMap, outcomeOf, refsOf, type Difference, type Translate } from './confirmation';
+import { tableOf } from './checks';
+import { differenceMap, guideQuestions, outcomeOf, refsOf, type Difference, type Translate } from './confirmation';
 import { expandRefs, factColumns, isInternal } from './list';
-import { parseChapter, plainText, type Content } from './office/content';
-import { figuresIn, tablesIn, type Chapter, type WordFile } from './office/template';
+import { formProblems, parseChapter, plainText, refsIn, type Content } from './office/text/content';
+import { chaptersLeft, figuresIn, tablesIn, type Chapter, type WordFile } from './office/template';
+import { placeOf } from './office/text/crossRefs';
+import { amountsIn, foreignCells, isChinese } from './office/text/wording';
 import type { FilledTable } from './office/word';
-import type { ChapterText, DetailRow, ExtraFeature, ManualModule, ManualRun, ManualTable } from './types';
+import type {
+  ChapterText,
+  DetailRow,
+  ExtraFeature,
+  GuideQuestion,
+  ManualModule,
+  ManualRun,
+  ManualTable,
+} from './types';
 
 const KEY = 'team.workbench.docs.manualRun';
 
@@ -32,6 +42,7 @@ const tableSchema = z.object({
         from: z.string().trim().min(1).optional(),
         values: z.record(z.string(), z.string().max(4000)).optional(),
         merge: z.boolean().optional(),
+        as_listed: z.boolean().optional(),
       })
     )
     .min(1)
@@ -43,6 +54,8 @@ const chapterSchema = z.object({
   tables: z.record(z.string(), tableSchema).default({}),
   covers: z.array(z.string().min(1)).default([]),
   left_out: z.array(z.object({ ref: z.string().min(1), why: z.string().trim().min(1).max(500) })).default([]),
+  told: z.record(z.string(), z.union([z.string(), z.array(z.string()).min(1)])).default({}),
+  terms: z.array(z.string().trim().min(1).max(60)).max(60).default([]),
 });
 
 /** Entries this chapter owes the reader: the module's own and what the code has beyond the list. */
@@ -50,6 +63,14 @@ export function owedRefs(run: ManualRun, module: ManualModule, known: ReadonlyMa
   const extras = run.extras.filter((extra) => extra.module === module.name).map((extra) => extra.id);
   return [...refsOf(run, module), ...extras].filter((ref) => outcomeOf(run, ref, known).write);
 }
+
+/** Lines of the checklist with something to tell: what the code says, or what the user wrote. */
+export const owedQuestions = (run: ManualRun, module: ManualModule, known: ReadonlyMap<string, Difference>): string[] =>
+  guideQuestions(run, module).flatMap(({ id }) => {
+    const decision = known.has(id) ? run.decisions?.[id] : undefined;
+    const isTold = (run.answers?.[id] ?? []).some(({ state }) => state === 'told');
+    return decision?.choice === 'value' || isTold ? [id] : [];
+  });
 
 /** What the text of a chapter rests on, by entry; empty for one that is not in the manual. */
 export function factsBy(
@@ -75,14 +96,28 @@ export function factsBy(
     }
     const item = run.list.items.find((entry) => entry.ref === ref);
     const result = run.results[ref];
-    return JSON.stringify([text, conflict, item?.title, item?.notes, result?.verdict === 'match' ? result.value : '']);
+    const value = result?.verdict === 'match' ? result.value : '';
+    // Without details nothing is added: the marks of older chapters stay the same.
+    return JSON.stringify([
+      text,
+      conflict,
+      item?.title,
+      item?.notes,
+      value,
+      ...(result?.details ? [result.details] : []),
+    ]);
   };
-  return Object.fromEntries(
-    [...refsOf(run, module), ...extras].map((ref) => [
-      ref,
-      factOf(ref) && createHash('sha1').update(factOf(ref)).digest('base64').slice(0, 12),
-    ])
-  );
+  const owed = new Set(owedQuestions(run, module, known));
+  const answerTo = ({ id, text, each }: GuideQuestion): string => {
+    if (!owed.has(id)) return '';
+    const answers = (run.answers?.[id] ?? []).map(({ state, of, names, text: says }) => [state, of, names, says]);
+    return JSON.stringify([text, each, answers, known.has(id) ? run.decisions?.[id] : undefined]);
+  };
+  const markOf = (fact: string) => fact && createHash('sha1').update(fact).digest('base64').slice(0, 12);
+  return Object.fromEntries([
+    ...[...refsOf(run, module), ...extras].map((ref) => [ref, markOf(factOf(ref))]),
+    ...guideQuestions(run, module).map((question) => [question.id, markOf(answerTo(question))]),
+  ]);
 }
 
 /** Entries that say something else than when this chapter was written. */
@@ -102,18 +137,22 @@ export function changedSince(
 /** A cell that is a constant and nothing else, such as `DOOR_OPEN`. */
 const LONE_CONSTANT = /^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$/;
 
+/** A cell with the words of the list, which nobody decided on. */
+export type ListedCell = { ref: string; column: number; cell: string };
+
 /** A table for the manual, its cells as the user decided them. Open differences show both values. */
 export function fillTable(
   run: ManualRun,
   spec: ManualTable,
   known: ReadonlyMap<string, Difference>,
   t: Translate
-): { table: FilledTable; refs: string[]; problems: string[] } {
+): { table: FilledTable; refs: string[]; asListed: ListedCell[]; problems: string[] } {
   const problems: string[] = [];
   const table: FilledTable = { columns: spec.columns.map(({ title }) => title), rows: [], like: spec.like };
   if (spec.columns.some(({ merge }) => merge)) table.merge = spec.columns.map(({ merge }) => Boolean(merge));
   const source = tableOf(run, spec.from);
-  if (!source) return { table, refs: [], problems: [`no detail table ${spec.from}`] };
+  const asListed: ListedCell[] = [];
+  if (!source) return { table, refs: [], asListed, problems: [`no detail table ${spec.from}`] };
   // Rows the code has and the list lacks follow the row they belong after.
   const added = run.extras.filter((extra) => extra.row && source.rows.some((row) => row.ref === extra.row!.after));
   const all = [...source.rows, ...added.map(({ id }) => ({ ref: id }))].map(({ ref }) => ref);
@@ -125,7 +164,17 @@ export function fillTable(
     problems.push(
       `column ${titles.join(', ')}: give from (${source.columns.join(' | ')}) or values with a text for every row`
     );
-    return { table, refs: [], problems };
+    return { table, refs: [], asListed, problems };
+  }
+  const rowRefs = new Set([...all, ...run.extras.map(({ id }) => id)]);
+  const strange = spec.columns.flatMap(({ title, values }) => {
+    const names = Object.keys(values ?? {}).filter((ref) => !rowRefs.has(ref));
+    return names.length ? [`"${title}": ${names.slice(0, 8).join(', ')}${names.length > 8 ? ' …' : ''}`] : [];
+  });
+  if (strange.length) {
+    problems.push(
+      `values for rows that ${spec.from} does not have, in column ${strange.join('; ')}; name them as ${all[0]}`
+    );
   }
   const internal = spec.columns.flatMap(({ from }) => (from && isInternal(from) ? [from] : []));
   if (internal.length) problems.push(`column ${internal.join(', ')}: internal to the project, not for customers`);
@@ -143,7 +192,7 @@ export function fillTable(
     const own = decision?.choice === 'value' ? decision.value : null;
     const differing = Object.keys(actual);
     let marked = false;
-    const cells = spec.columns.map(({ title, from, values }) => {
+    const cells = spec.columns.map(({ title, from, values }, column) => {
       const given = values?.[row.ref];
       if (given === undefined && values && !from) empty.push(`${row.ref} "${title}"`);
       const listed = from ? (row.cells[source.columns.indexOf(from)] ?? '') : '';
@@ -155,6 +204,7 @@ export function fillTable(
       if (own !== null && differing.length === 1 && from === differing[0]) return own;
       const cell = decided ?? given ?? listed;
       if (given === undefined && LONE_CONSTANT.test(cell)) constants.push(`${row.ref} "${title}" ${cell}`);
+      if (from && cell === listed && given === undefined) asListed.push({ ref: row.ref, column, cell });
       return cell;
     });
     // The difference is not in a cell the table shows: say it at the end of the row.
@@ -170,10 +220,12 @@ export function fillTable(
   const addedRow = (extra: ExtraFeature, after: DetailRow) => {
     if ((!refs.includes(after.ref) && !refs.includes(extra.id)) || !outcomeOf(run, extra.id, known).write) return;
     table.rows.push(
-      spec.columns.map(({ title, from, values, merge }) => {
+      spec.columns.map(({ title, from, values, merge }, column) => {
         // A merged column holds the name of a group, which the row after it shares.
         const group = merge && from ? after.cells[source.columns.indexOf(from)] : undefined;
-        const cell = values?.[extra.id] ?? (from ? extra.row?.cells[from] : undefined) ?? group;
+        const given = values?.[extra.id];
+        const cell = given ?? (from ? extra.row?.cells[from] : undefined) ?? group;
+        if (cell && given === undefined) asListed.push({ ref: extra.id, column, cell });
         if (!cell) empty.push(`${extra.id} "${title}"`);
         return cell ?? '';
       })
@@ -193,7 +245,7 @@ export function fillTable(
     );
   }
   if (table.rows.length === 0) problems.push(`${spec.from}: none of these rows is written in the manual`);
-  return { table, refs: shown, problems };
+  return { table, refs: shown, asListed, problems };
 }
 
 const CODE_FILE = /[\w./\\-]*\w\.(?:c|cc|cpp|h|hpp|s|ld|icf|cmake)\b(?::\d+)?/gi;
@@ -209,7 +261,8 @@ export function leaksIn(run: ManualRun, text: string, template: string): string[
       ...run.list.tables.flatMap((table) => [table.columns.join(' '), ...table.rows.map((row) => row.cells.join(' '))]),
     ].flatMap((source): string[] => source.match(IDENTIFIER) ?? [])
   );
-  const evidence = [...Object.values(run.results), ...run.extras].flatMap((entry) => entry.evidence);
+  const answers = Object.values(run.answers ?? {}).flat();
+  const evidence = [...Object.values(run.results), ...run.extras, ...answers].flatMap((entry) => entry.evidence);
   const names = new Set(
     evidence.flatMap(({ seen, condition }): string[] => `${seen} ${condition ?? ''}`.match(IDENTIFIER) ?? [])
   );
@@ -230,7 +283,13 @@ export function leaksIn(run: ManualRun, text: string, template: string): string[
 /** Remarks for editors that do not belong in a finished text; "to confirm" alone is common in menus. */
 const DOUBT = /待确认|待核实|\bTB[CD]\b|\bto be (?:confirmed|verified)\b|^\W*to confirm\W*:.{0,40}/im;
 
-export type ReadyChapter = { content: Content[]; tables: Record<string, FilledTable>; covered: string[] };
+export type ReadyChapter = {
+  content: Content[];
+  tables: Record<string, FilledTable>;
+  /** Cells of these tables that are as the list has them. */
+  asListed: Record<string, ListedCell[]>;
+  covered: string[];
+};
 
 /** The chapter with its tables filled, and what is wrong with it. */
 export function prepareChapter(
@@ -245,6 +304,7 @@ export function prepareChapter(
   const problems: string[] = [];
   const content = parseChapter(text.markdown);
   const tables: Record<string, FilledTable> = {};
+  const asListed: Record<string, ListedCell[]> = {};
   const inTables = new Set<string>();
   for (const [name, spec] of Object.entries(text.tables)) {
     const filled = fillTable(run, spec, known, t);
@@ -253,6 +313,7 @@ export function prepareChapter(
       problems.push(`table ${name}: the template's chapter has no table ${spec.like}`);
     }
     tables[name] = filled.table;
+    asListed[name] = filled.asListed;
     for (const ref of filled.refs) inTables.add(ref);
   }
   const figures = figuresIn(word, chapter).length;
@@ -287,21 +348,29 @@ export function prepareChapter(
   }
 
   const owed = owedRefs(run, module, known);
-  const possible = [...refsOf(run, module), ...run.extras.map((extra) => extra.id)];
-  const covers = expandRefs(text.covers, possible);
+  const questions = guideQuestions(run, module).map(({ id }) => id);
+  const possible = [...refsOf(run, module), ...run.extras.map((extra) => extra.id), ...questions];
+  const covers = expandRefs([...text.covers, ...Object.keys(text.told ?? {})], possible);
   const left = expandRefs(
     text.left_out.map(({ ref }) => ref),
     possible
   );
   const wrong = [...covers.unknown, ...left.unknown];
   if (wrong.length) problems.push(`${wrong.join(', ')}: no such entries in this module`);
-  const barred = covers.refs.filter((ref) => !owed.includes(ref));
+  const barred = covers.refs.filter((ref) => !owed.includes(ref) && !questions.includes(ref));
   if (barred.length) problems.push(`${barred.join(', ')}: decided not to be in the manual; take them out of the text`);
-  const covered = [...new Set([...covers.refs, ...inTables])];
+  const covered = [...new Set([...covers.refs.filter((ref) => !questions.includes(ref)), ...inTables])];
   const missing = owed.filter((ref) => !covered.includes(ref) && !left.refs.includes(ref));
   if (missing.length) {
     problems.push(
       `not covered: ${missing.slice(0, 40).join(', ')}${missing.length > 40 ? ` and ${missing.length - 40} more` : ''}. Write them and add them to covers, or give left_out with the reason`
+    );
+  }
+  const placed = new Set(Object.keys(text.told ?? {}).map((id) => id.toUpperCase()));
+  const untoldLines = owedQuestions(run, module, known).filter((id) => !placed.has(id) && !left.refs.includes(id));
+  if (untoldLines.length) {
+    problems.push(
+      `lines of the checklist are not told: ${untoldLines.join(', ')}. Write them and give in told the heading each is under, or give left_out with the reason`
     );
   }
   const open = covers.refs.filter((ref) => {
@@ -323,8 +392,218 @@ export function prepareChapter(
   ].join('\n');
   const template = word.elements.map((el) => el.textContent ?? '').join('\n');
   problems.push(...leaksIn(run, words, template).map((leak) => `not for customers: ${leak}`));
-  return { content, tables, covered, problems };
+  return { content, tables, asListed, covered, problems };
 }
+
+/** Numbers of a value, such as those of "5 to 60 min"; not those of addresses in the code. */
+const numbersIn = (text: string): string[] =>
+  (text.replace(/\b0x[0-9a-f]+\b/gi, '').match(/\d+(?:[.,]\d+)*/g) ?? []).map((number) => number.replaceAll(',', ''));
+
+const SPELLED = [
+  /\bone\b|\bonce\b|一/i,
+  /\btwo\b|\btwice\b|[二两]/i,
+  /\bthree\b|三/i,
+  /\bfour\b|四/i,
+  /\bfive\b|五/i,
+  /\bsix\b|六/i,
+  /\bseven\b|七/i,
+  /\beight\b|八/i,
+  /\bnine\b|九/i,
+  /\bten\b|十/i,
+  /\beleven\b|十一/i,
+  /\btwelve\b|十二/i,
+];
+/** The numbers a text tells, small ones in words too. */
+const numbersTold = (text: string): Set<string> =>
+  new Set([...numbersIn(text), ...SPELLED.flatMap((word, at) => (word.test(text) ? [`${at + 1}`] : []))]);
+
+/** The numbers of `says` that are not among `words`, in no other unit either. */
+function numbersLost(says: string, words: string): string[] {
+  const told = numbersTold(words);
+  const amounts = new Set(amountsIn(words).map(({ amount }) => amount));
+  const same = new Set(amountsIn(says).flatMap(({ number, amount }) => (amounts.has(amount) ? [number] : [])));
+  // Nought is told in words, such as "at once" for a delay of 0 s.
+  return [...new Set(numbersIn(says))].filter(
+    (number) => Number(number) !== 0 && !told.has(number) && !same.has(number)
+  );
+}
+
+/** Titles of columns that name a row: their numbers are no values, though they may look like one. */
+const NAMES_ROW = /代码|编码|编号|序号|标识|\b(?:codes?|ids?|no|numbers?|index|obis)\b/i;
+
+/** What a table filled from the list says to its reader, without the codes of its rows. */
+const valuesIn = ({ columns, rows }: FilledTable): string => {
+  const shown = columns.flatMap((title, at) => (NAMES_ROW.test(title) ? [] : [at]));
+  return [columns, ...rows].map((row) => shown.map((at) => row[at]).join('\n')).join('\n');
+};
+
+/** Defaults and limits a chapter covers but does not tell. */
+function untold(run: ManualRun, { left_out }: ChapterText, covered: readonly string[], words: string): string[] {
+  const left = new Set(left_out.flatMap(({ ref }) => expandRefs([ref], covered).refs));
+  return covered.flatMap((ref) => {
+    const details = run.results[ref]?.details;
+    const decided = run.decisions?.[ref]?.choice;
+    // Where the user decided against the code, its values are not those of the manual.
+    if (!details || left.has(ref) || (decided && decided !== 'code')) return [];
+    const names = (['default', 'range'] as const).filter((name) => numbersLost(details[name] ?? '', words).length > 0);
+    return names.map((name) => `${ref} ${name} "${details[name]}"`);
+  });
+}
+
+/** Values in the answers to the checklist that the chapter does not tell. */
+function untoldAnswers(run: ManualRun, module: ManualModule, text: ChapterText, words: string): string[] {
+  const left = new Set(text.left_out.map(({ ref }) => ref.toUpperCase()));
+  const isOverruled = (ref: string) => (run.decisions?.[ref]?.choice ?? 'code') !== 'code';
+  const lostIn = (name: string, says: string): string[] => {
+    const lost = numbersLost(says, words);
+    return lost.length ? [`${name}: ${lost.slice(0, 12).join(', ')}`] : [];
+  };
+  return guideQuestions(run, module).flatMap(({ id }) => {
+    if (left.has(id)) return [];
+    const decision = run.decisions?.[id];
+    return [
+      ...(run.answers?.[id] ?? []).flatMap(({ state, of, text: says, refs }) =>
+        // Where the user decided against the code, its values are not those of the manual.
+        state !== 'told' || refs.some(isOverruled) ? [] : lostIn(of ? `${id} (${of})` : id, says)
+      ),
+      ...(decision?.choice === 'value' ? lostIn(id, decision.value) : []),
+    ];
+  });
+}
+
+const headingText = (text: string): string =>
+  text
+    .replace(/^\s*#+\s*/, '')
+    .replace(/\*\*/g, '')
+    .trim()
+    .toLowerCase();
+
+/** Whether each line of the checklist is where the writer says, and in the order that is asked for. */
+function placesOfLines(
+  run: ManualRun,
+  module: ManualModule,
+  text: ChapterText,
+  chapter: Chapter,
+  headings: readonly string[]
+): string[] {
+  const titles = headings.map(headingText);
+  const placeOfTitle = (title: string): number =>
+    !title.trim() || headingText(title) === headingText(chapter.title) ? -1 : titles.indexOf(headingText(title));
+  const lost = new Set<string>();
+  // Points below a line are told with it, in whatever order suits them.
+  const first = new Map<string, number>();
+  for (const { id, each } of guideQuestions(run, module)) {
+    const given = Object.entries(text.told ?? {}).find(([key]) => key.toUpperCase() === id)?.[1];
+    if (!given) continue;
+    const places = given.map((title) => {
+      const at = placeOfTitle(title);
+      if (at < 0 && title.trim() && headingText(title) !== headingText(chapter.title)) lost.add(`${id} "${title}"`);
+      return at;
+    });
+    const group = each ?? id;
+    first.set(group, Math.min(first.get(group) ?? Infinity, ...places));
+  }
+  if (lost.size) return [`told: no heading of this text is called ${[...lost].join(', ')}`];
+  if (!run.guides?.[module.chapter]?.ordered) return [];
+  const order = [...first];
+  const at = order.findIndex(([, place], index) => index > 0 && place < order[index - 1][1]);
+  if (at < 0) return [];
+  const nameOf = (place: number) => (place < 0 ? 'the text before the first heading' : `"${headings[place]}"`);
+  const [[before, later], [id, sooner]] = [order[at - 1], order[at]];
+  return [
+    `the checklist gives the order: ${before} comes before ${id}, but is told under ${nameOf(later)}, after ${nameOf(sooner)}. Move the sections, and put what is not in the checklist after them`,
+  ];
+}
+
+/** Cells filled from the list that are in another language than the chapter. */
+function foreignIn(text: ChapterText, asListed: Record<string, ListedCell[]>): string[] {
+  const chinese = isChinese(text.markdown.replace(/\{\{[^{}]*\}\}/g, ''));
+  return Object.entries(asListed).flatMap(([name, cells]) => {
+    const lost = text.tables[name].columns.flatMap(({ title, as_listed }, column) => {
+      if (as_listed) return [];
+      const own = cells.filter((entry) => entry.column === column);
+      const foreign = new Set(
+        foreignCells(
+          own.map(({ cell }) => cell),
+          chinese
+        )
+      );
+      return own.flatMap(({ ref, cell }) =>
+        foreign.has(cell.trim()) ? [`${ref} "${title}" ${cell.trim().slice(0, 60)}`] : []
+      );
+    });
+    if (lost.length === 0) return [];
+    return [
+      `table ${name}: these cells of the list are not in the language of this manual: ${lost.slice(0, 40).join(', ')}${lost.length > 40 ? ` and ${lost.length - 40} more` : ''}. Give values with a translation for these refs beside from; where readers know the words only as the list has them, say "as_listed": true on the column`,
+    ];
+  });
+}
+
+/**
+ * What is asked of a chapter when it is handed in, beyond what has to hold for as long as the manual
+ * lives: chapters written before a rule existed are not taken back for it.
+ */
+export function submissionProblems(
+  run: ManualRun,
+  module: ManualModule,
+  text: ChapterText,
+  { content, tables, asListed, covered }: ReadyChapter,
+  word: WordFile,
+  chapter: Chapter,
+  written: readonly Chapter[],
+  removed: readonly Chapter[]
+): string[] {
+  const others = chaptersLeft(word, written, removed);
+  const lost = refsIn(content, Object.values(tables)).filter((name) => !placeOf(name, content, others));
+  const words = [...content.map(plainText), ...Object.values(tables).map(valuesIn)].join('\n');
+  const missing = untold(run, text, covered, words);
+  // An answer may name rows by their codes, which a table shows too.
+  const shown = Object.values(tables).flatMap(({ rows }) => rows.map((row) => row.join('\n')));
+  const unanswered = untoldAnswers(run, module, text, [words, ...shown].join('\n'));
+  const headings = content.flatMap((part) => (part.kind === 'heading' ? [plainText(part)] : []));
+  const levels = content.flatMap((part) => (part.kind === 'heading' ? [part] : []));
+  const jump = levels.find((part, at) => part.level > (levels[at - 1]?.level ?? chapter.level) + 1);
+  return [
+    ...formProblems(text.markdown, content),
+    ...foreignIn(text, asListed),
+    ...lost.map(
+      (name) =>
+        `{{ref:${name}}}: no table, figure or heading of this chapter and no chapter of the manual is called that`
+    ),
+    ...placesOfLines(run, module, text, chapter, headings),
+    ...(unanswered.length
+      ? [
+          `values from the checklist are not in the text: ${unanswered.slice(0, 20).join('; ')}${unanswered.length > 20 ? ' …' : ''}. Write them, in words or in a table; for a line a reader must not know them of, name it in left_out with the reason`,
+        ]
+      : []),
+    ...(jump ? [`heading "${jump.text}" is more than one level below the heading before it`] : []),
+    ...(missing.length
+      ? [
+          `values from the facts are not in the text: ${missing.slice(0, 20).join('; ')}${missing.length > 20 ? ' …' : ''}. Write them, in words or in a table. For one a reader must not know, name the ref in left_out with the reason; it can stay in covers`,
+        ]
+      : []),
+  ];
+}
+
+/** A ref as the program knows it: models put it in quotes a second time, as `"T2:4"`. */
+const bareRef = (ref: string): string => {
+  const bare = ref
+    .trim()
+    .replace(/^["'“”‘’`]+|["'“”‘’`]+$/g, '')
+    .trim();
+  return /^(?:[A-Z]\d+|T\d+:\d+)$/i.test(bare) ? bare.toUpperCase() : bare;
+};
+
+const withBareRefs = ({ rows, columns, ...table }: ManualTable): ManualTable => ({
+  ...table,
+  ...(rows ? { rows: rows.map(bareRef) } : {}),
+  columns: columns.map(({ values, ...column }) => ({
+    ...column,
+    ...(values
+      ? { values: Object.fromEntries(Object.entries(values).map(([ref, text]) => [bareRef(ref), text])) }
+      : {}),
+  })),
+});
 
 /** Reads a submitted chapter; what does not have the right form is a problem, not an error. */
 export function readChapter(data: unknown): { text: ChapterText } | { problems: string[] } {
@@ -334,6 +613,22 @@ export function readChapter(data: unknown): { text: ChapterText } | { problems: 
       problems: parsed.error.issues.slice(0, 5).map((issue) => `${issue.path.join('.') || 'data'}: ${issue.message}`),
     };
   }
-  const { markdown, tables, covers, left_out } = parsed.data;
-  return { text: { markdown, tables, covers, left_out } as ChapterText };
+  const { markdown, tables, covers, left_out, told, terms } = parsed.data;
+  const places = Object.entries(told).map(([id, headings]) => [bareRef(id).toUpperCase(), [headings].flat()]);
+  const used = [...new Set(terms)].filter((term) => markdown.includes(term));
+  const kept = {
+    ...(places.length ? { told: Object.fromEntries(places) } : {}),
+    ...(used.length ? { terms: used } : {}),
+  };
+  return {
+    text: {
+      markdown,
+      tables: Object.fromEntries(
+        Object.entries(tables).map(([name, table]) => [name, withBareRefs(table as ManualTable)])
+      ),
+      covers: covers.map(bareRef),
+      left_out: left_out.map(({ ref, why }) => ({ ref: bareRef(ref), why })),
+      ...kept,
+    },
+  };
 }

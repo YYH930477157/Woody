@@ -30,53 +30,7 @@ import {
   type Styles,
 } from '@process/services/todo/docSample';
 import { blockOf, sampleRows, xmlOf, type WordFile } from './template';
-
-/** Children of property elements in the order Word requires; only what stands near ours matters. */
-const ORDER: Record<string, readonly string[]> = {
-  rPr: (
-    'rStyle rFonts b bCs i iCs caps smallCaps strike dstrike outline shadow emboss imprint noProof snapToGrid vanish ' +
-    'webHidden color spacing w kern position sz szCs highlight u effect bdr shd fitText vertAlign rtl cs em lang ' +
-    'eastAsianLayout specVanish oMath'
-  ).split(' '),
-  pPr: (
-    'pStyle keepNext keepLines pageBreakBefore framePr widowControl numPr suppressLineNumbers pBdr shd tabs ' +
-    'suppressAutoHyphens kinsoku wordWrap overflowPunct topLinePunct autoSpaceDE autoSpaceDN bidi adjustRightInd ' +
-    'snapToGrid spacing ind contextualSpacing mirrorIndents suppressOverlap jc textDirection textAlignment ' +
-    'textboxTightWrap outlineLvl divId cnfStyle rPr sectPr pPrChange'
-  ).split(' '),
-  tcPr: 'cnfStyle tcW gridSpan hMerge vMerge tcBorders shd noWrap tcMar textDirection tcFitText vAlign hideMark'.split(
-    ' '
-  ),
-  trPr: (
-    'cnfStyle divId gridBefore gridAfter wBefore wAfter cantSplit trHeight tblHeader tblCellSpacing jc hidden ins del ' +
-    'trPrChange'
-  ).split(' '),
-  tblPr: (
-    'tblStyle tblpPr tblOverlap bidiVisual tblStyleRowBandSize tblStyleColBandSize tblW jc tblCellSpacing tblInd ' +
-    'tblBorders shd tblLayout tblCellMar tblLook tblCaption tblDescription'
-  ).split(' '),
-};
-
-const create = (near: Element, name: string): Element => near.ownerDocument.createElementNS(W_NS, `w:${name}`);
-const set = (el: Element, name: string, value: string): void => el.setAttributeNS(W_NS, `w:${name}`, value);
-
-/** The child `name` of a properties element, made in its place when it is not there. */
-function childOf(properties: Element, name: string): Element {
-  const found = firstChild(properties, name);
-  if (found) return found;
-  const order = ORDER[properties.localName];
-  const after = elementChildren(properties).find((el) => order.indexOf(el.localName) > order.indexOf(name)) ?? null;
-  return properties.insertBefore(create(properties, name), after);
-}
-
-/** The properties element of a paragraph, run, cell or table: always its first child. */
-const propertiesOf = (el: Element, name: string): Element =>
-  firstChild(el, name) ?? el.insertBefore(create(el, name), el.firstChild);
-
-const drop = (properties: Element, name: string): void => {
-  const found = firstChild(properties, name);
-  if (found) properties.removeChild(found);
-};
+import { childOf, create, drop, propertiesOf, set } from './text/properties';
 
 function setText(rPr: Element, format: DocPartFormat): void {
   const { latin, east_asian, size_pt, bold } = format;

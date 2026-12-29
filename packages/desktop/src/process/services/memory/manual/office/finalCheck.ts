@@ -7,10 +7,10 @@
 /** Reads the finished manual back and compares it with what it should be. */
 
 import { attr, descendants, hasPicture, textOf } from '@process/services/todo/docSample';
-import { withoutNumbers } from './references';
-import { blockOf, coverTexts, openWord, tableTexts, type Chapter, type WordFile } from './template';
+import { withoutNumbers } from './text/references';
+import { blockOf, coverTexts, isGuide, openWord, tableTexts, type Chapter, type WordFile } from './template';
 import { mergedRows, type BuildChapter } from './word';
-import type { ManualRun, Replacement } from '../types';
+import { BLANK, goesEverywhere, type ManualRun, type Replacement } from '../types';
 import { leaksIn } from '../writing';
 
 const squeezed = (text: string): string => text.replace(/\s+/g, ' ').trim();
@@ -31,7 +31,7 @@ const wordsOf = (el: Element): string => (el.localName === 'tbl' ? tableTexts(el
 function fixedParts(word: WordFile, left: readonly Chapter[], written: ReadonlySet<Chapter>): string[] {
   const first = word.chapters[0]?.start ?? 0;
   return word.elements.flatMap((el, index) => {
-    if (index < first || el.localName === 'sectPr') return [];
+    if (index < first || el.localName === 'sectPr' || isGuide(word, el)) return [];
     const owner = left.find((chapter) => index >= chapter.start && index < chapter.end);
     if (owner && !(written.has(owner) && index === owner.start)) return [];
     const text = shows(el);
@@ -61,7 +61,7 @@ export async function checkManual(
 ): Promise<string[]> {
   const problems: string[] = [];
   const output = await openWord(file);
-  const everywhere = run.plan.cover.filter((entry) => entry.everywhere);
+  const everywhere = run.plan.cover.filter(goesEverywhere);
   const pairs = written.map((entry) => ({
     entry,
     chapter: sameChapter(template, entry.chapter, output, replaced(entry.chapter.title, everywhere)),
@@ -102,11 +102,12 @@ export async function checkManual(
 
 /**
  * Texts of the cover and the page headers that are still those of the template. Once the plan has
- * replacements, only what may be a version, a date or a model is named.
+ * replacements, only blanks and what may be a version, a date or a model are named.
  */
 export function coverLeft({ plan: { cover } }: ManualRun, template: WordFile): string[] {
   return coverTexts(template).filter(
-    (text) => !cover.some(({ from }) => text.includes(from)) && (cover.length === 0 || /\d/.test(text))
+    (text) =>
+      !cover.some(({ from }) => text.includes(from)) && (cover.length === 0 || /\d/.test(text) || BLANK.test(text))
   );
 }
 
@@ -116,7 +117,9 @@ export function leftFromTemplate(
   template: WordFile,
   touched: readonly Chapter[]
 ): { oldNames: string[]; notes: string[]; picture: boolean } {
-  const names = run.plan.cover.filter(({ from, to, everywhere }) => !everywhere && from !== to).map(({ from }) => from);
+  const names = run.plan.cover
+    .filter((entry) => !goesEverywhere(entry) && entry.from !== entry.to)
+    .map(({ from }) => from);
   const oldNames: string[] = [];
   const notes: string[] = [];
   for (const chapter of template.chapters) {

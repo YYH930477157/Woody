@@ -25,7 +25,7 @@ export function useManualRun(team_id: string) {
   return { state: data ?? null, refresh: mutate };
 }
 
-const KNOWN = ['noExpert', 'noTools', 'running', 'noProject', 'notChecked', 'templateChanged'];
+const KNOWN = ['noExpert', 'noTools', 'running', 'noProject', 'notChecked', 'templateChanged', 'otherTemplate'];
 const LIST_ERRORS = ['manual.noMainSheet', 'manual.noSuchSheet', 'unreadable'];
 
 /** What to tell the user about a failed call; the main process sends manualRun.* keys. */

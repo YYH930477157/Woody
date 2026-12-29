@@ -72,7 +72,6 @@ export default function StartModal({
 
   // Why the button is grey, in the order of the dialog.
   const missing = [
-    ...(state.template ? [] : ['template']),
     ...(info ? [] : ['list']),
     ...(known?.length && types.length === 0 ? ['types'] : []),
     ...(isOutput(file) ? [] : ['output']),
@@ -106,17 +105,6 @@ export default function StartModal({
       }
     >
       <div className='flex flex-col gap-14px' data-testid='manual-start'>
-        {!state.template && (
-          <Alert
-            type='warning'
-            content={t(`${MANUAL_K}.start.noTemplate`)}
-            action={
-              <Button size='mini' onClick={() => void navigate('/settings/doc-standards')}>
-                {t(`${MANUAL_K}.start.openStandards`)}
-              </Button>
-            }
-          />
-        )}
         {state.run && (
           <Alert
             type={state.run.built ? 'info' : 'warning'}
@@ -124,6 +112,18 @@ export default function StartModal({
             data-testid='manual-start-restart'
           />
         )}
+        <Row label={t(`${MANUAL_K}.start.template`)}>
+          <div className='flex items-center gap-8px min-w-0'>
+            <span className='min-w-0 truncate text-13px' data-testid='manual-start-template'>
+              {'name' in state.template
+                ? state.template.name
+                : t(`${MANUAL_K}.start.builtin.${state.template.builtin}`)}
+            </span>
+            <Button size='mini' type='text' onClick={() => void navigate('/settings/doc-standards')}>
+              {t(`${MANUAL_K}.start.changeTemplate`)}
+            </Button>
+          </div>
+        </Row>
         <ListRows team_id={team_id} chosen={chosen} testId='manual-start' />
         {known && known.length > 0 && (
           <Row label={t(`${MANUAL_K}.start.types`)} hint={t(`${MANUAL_K}.start.typesHint`)}>

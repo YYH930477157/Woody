@@ -99,18 +99,18 @@ describe('the todo MCP endpoint in the main process', () => {
     expect(workbench).toHaveBeenLastCalledWith({});
   });
 
-  it('answers a document standard request for a known kind of document', async () => {
-    const docStandard = vi.fn(async () => ({ text: 'Document standard for the order specification (spec)' }));
+  it('answers a request for the standard of the user manual', async () => {
+    const docStandard = vi.fn(async () => ({ text: 'Document standard for the user manual (manual)' }));
     const { post } = await start({ planeItem: vi.fn(), workbench: vi.fn(), workbenchDirectory: vi.fn(), docStandard });
-    const response = await post({ action: 'doc_standard', kind: 'spec' });
-    expect(await response.json()).toEqual({ text: 'Document standard for the order specification (spec)' });
-    expect(docStandard).toHaveBeenCalledWith('spec');
+    const response = await post({ action: 'doc_standard', kind: 'manual' });
+    expect(await response.json()).toEqual({ text: 'Document standard for the user manual (manual)' });
+    expect(docStandard).toHaveBeenCalledTimes(1);
   });
 
   it('refuses a document standard request for an unknown kind or with extra fields', async () => {
     const docStandard = vi.fn(async () => ({ text: 'never' }));
     const { post } = await start({ planeItem: vi.fn(), workbench: vi.fn(), workbenchDirectory: vi.fn(), docStandard });
-    const unknown = await post({ action: 'doc_standard', kind: 'brochure' });
+    const unknown = await post({ action: 'doc_standard', kind: 'spec' });
     expect(unknown.status).toBe(400);
     expect((await unknown.json()).error).toContain('manual (user manual)');
     expect((await post({ action: 'doc_standard', kind: 'manual', path: 'C:/x.docx' })).status).toBe(400);

@@ -7,7 +7,7 @@
 /** A manual run as the workbench shows it: how far it is, and what the user decides. */
 
 import type { ManualListInfo, ManualQuestions, ManualView } from '@/common/types/todo/manualRun';
-import { checkUnits } from '../checking';
+import { checkUnits } from '../checks';
 import {
   differenceMap,
   differences,

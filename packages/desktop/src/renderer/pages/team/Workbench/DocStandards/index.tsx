@@ -5,17 +5,11 @@
  */
 
 import React, { useState } from 'react';
-import { Button, Input, Message, Spin, Tabs } from '@arco-design/web-react';
+import { Button, Input, Message, Spin } from '@arco-design/web-react';
 import { useTranslation } from 'react-i18next';
 import useSWR from 'swr';
 import { ipcBridge } from '@/common';
-import {
-  DOC_CODE_GUIDE_MAX,
-  DOC_STANDARD_KINDS,
-  isStandardSet,
-  type DocStandardKind,
-  type DocStandards,
-} from '@/common/types/todo/docStandards';
+import { DOC_CODE_GUIDE_MAX, type DocStandards } from '@/common/types/todo/docStandards';
 import SettingsPageWrapper from '@renderer/pages/settings/components/SettingsPageWrapper';
 import AionScrollArea from '@/renderer/components/base/AionScrollArea';
 import { useSettingsViewMode } from '@/renderer/components/settings/SettingsModal/settingsViewContext';
@@ -24,7 +18,7 @@ import StandardPanel, { standardsError } from './StandardPanel';
 export const DOC_STANDARDS_KEY = 'doc-standards';
 const K = 'settings.docStandards';
 
-/** Where the code keeps its defaults: one text for every kind of document. */
+/** Where the code keeps its defaults. */
 function CodeGuide({ standards, onChange }: { standards: DocStandards; onChange: (next: DocStandards) => void }) {
   const { t } = useTranslation();
   const [text, setText] = useState(standards.code_guide);
@@ -79,15 +73,13 @@ function CodeGuide({ standards, onChange }: { standards: DocStandards; onChange:
 }
 
 /**
- * Settings → 文档规范: the company templates and rules the documentation expert follows for the
- * user manual, the order specification and the consistency check, and where the code keeps its
- * defaults. One set for the app, kept on this computer.
+ * Settings → 文档规范: the company template and rules the documentation expert follows for the user
+ * manual, and where the code keeps its defaults. One set for the app, kept on this computer.
  */
 const DocStandardsSettings: React.FC = () => {
   const { t } = useTranslation();
   const isPageMode = useSettingsViewMode() === 'page';
   const { data, error, mutate } = useSWR(DOC_STANDARDS_KEY, () => ipcBridge.docStandards.get.invoke());
-  const [kind, setKind] = useState<DocStandardKind>('manual');
   const update = (next: DocStandards): void => {
     void mutate(next, { revalidate: false });
   };
@@ -103,23 +95,7 @@ const DocStandardsSettings: React.FC = () => {
             ) : !data ? (
               <Spin className='block mx-auto my-16px' size={18} />
             ) : (
-              <Tabs activeTab={kind} onChange={(key) => setKind(key as DocStandardKind)}>
-                {DOC_STANDARD_KINDS.map((entry) => (
-                  <Tabs.TabPane
-                    key={entry}
-                    title={
-                      <span data-testid={`doc-standards-tab-${entry}`}>
-                        {t(`${K}.kinds.${entry}`)}
-                        {isStandardSet(data.standards[entry]) && (
-                          <span className='ms-4px text-12px text-success'>●</span>
-                        )}
-                      </span>
-                    }
-                  >
-                    <StandardPanel kind={entry} standards={data} onChange={update} />
-                  </Tabs.TabPane>
-                ))}
-              </Tabs>
+              <StandardPanel standards={data} onChange={update} />
             )}
           </div>
           {data && (

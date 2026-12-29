@@ -23,7 +23,7 @@ import {
 } from '@process/services/todo/docSample';
 import { applyFormat } from '@process/services/memory/manual/office/format';
 import { openWord, xmlOf } from '@process/services/memory/manual/office/template';
-import { DISPLAY_CHAPTER, EVENTS_CHAPTER, makeProject, planFor, submitAll } from './fixtures';
+import { DISPLAY_CHAPTER, EVENTS_CHAPTER, makeProject, planFor, submitAll } from '../fixtures';
 
 const FORMAT: DocFormat = {
   body: { latin: 'Calibri', east_asian: '仿宋', size_pt: 12, align: 'both', first_line_chars: 2 },

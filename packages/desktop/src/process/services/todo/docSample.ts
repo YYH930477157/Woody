@@ -241,7 +241,7 @@ export function styleFormat(styles: Styles, id: string | null): DocSampleFormat 
 }
 
 /** A paragraph-property element of the style chain, nearest wins. */
-function styleProp(styles: Styles, id: string | null, local: string): Element | null {
+export function styleProp(styles: Styles, id: string | null, local: string): Element | null {
   const chain = styleChain(styles, id);
   for (let index = chain.length - 1; index >= 0; index--) {
     const found = firstChild(chain[index].pPr, local);
@@ -628,6 +628,11 @@ function coverLines(block: Paragraph): string[] {
 }
 
 /** Describe the format of a Word document from its XML parts. */
+/** Names of the paragraph style for notes to whoever writes a chapter; they are not part of a manual. */
+const GUIDE_STYLES = new Set(['编写说明', 'writing guide']);
+export const isGuideStyle = (styles: Styles, id: string | null): boolean =>
+  GUIDE_STYLES.has((id ? styles.byId.get(id)?.name : undefined)?.toLowerCase() ?? '');
+
 export function describeDocxParts(file: string, input: DocxParts): DocSampleFacts {
   const doc = parseXml(input.document);
   const body = descendants(doc, 'body')[0];
@@ -688,14 +693,18 @@ export function describeDocxParts(file: string, input: DocxParts): DocSampleFact
     .filter((table) => rowsOf(table).length >= 2 && cellsOf(rowsOf(table)[0]).length >= 2);
 
   // The body: the most used plain paragraph style in the chapters, with the format its text has.
-  const plain = chapters.filter(
+  const texts = chapters.filter(
     (block, index): block is Paragraph =>
       block.kind === 'p' &&
       levels[index + firstHeading] === null &&
       block.text.length > 30 &&
+      !isGuideStyle(styles, block.style) &&
       !captionLabel(styles, numbering, block) &&
       (isNormal(styles, block.style) || !captionStyles.has(styleName(block.style)))
   );
+  // Steps and points only stand in when a document has no other text.
+  const unlisted = texts.filter((block) => !numberingOf(block));
+  const plain = unlisted.length > 0 ? unlisted : texts;
   const bodyStyle = mostCommon(plain.map((block) => block.style ?? styles.normalId ?? ''));
   const bodyBlocksOfStyle = plain.filter((block) => (block.style ?? styles.normalId ?? '') === bodyStyle);
 

@@ -10,7 +10,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { ManualDecision } from '@/common/types/todo/manualRun';
 import type { ManualRun } from '@process/services/memory/manual/types';
-import { checkUnits } from '@process/services/memory/manual/checking';
+import { checkUnits } from '@process/services/memory/manual/checks';
 import { openWord } from '@process/services/memory/manual/office/template';
 import { writeTrace } from '@process/services/memory/manual/office/trace';
 import { checkText } from '@process/services/memory/manual/texts';
@@ -348,7 +348,11 @@ describe('an update to new code', () => {
     expect((await state()).decisions!.R2).toEqual(code());
 
     // Until the decision, the answer can still be another one.
-    await write(project, 'check-1-1', answer({ verdict: 'differs', value: 'Each screen shows for 9 seconds' }));
+    await write(
+      project,
+      'check-1-1',
+      answer({ verdict: 'differs', value: 'Each screen shows for 9 seconds', details: {} })
+    );
     expect(await project.service.step(root)).toEqual({ kind: 'decide' });
     const view = (await project.service.view(root))!;
     expect(view).toMatchObject({ decided: false, undecided: 1 });
@@ -416,7 +420,7 @@ describe('an update to new code', () => {
     expect(run.extras).toEqual([]);
     expect(run.update!.extras).toMatchObject([{ id: 'E1', title: 'Voltage of L2' }]);
     const evidence = [{ file: 'src/display.c', line: 6, seen: '0x31' }];
-    await write(project, 'check-1-1', { results: [{ refs: ['R7'], verdict: 'match', evidence }] });
+    await write(project, 'check-1-1', { results: [{ refs: ['R7'], verdict: 'match', details: {}, evidence }] });
     expect((await project.call({ op: 'next' })).text).toContain('E1 Voltage of L2: Shows the voltage of phase 2');
     // Still there and still to be left out, as the user decided.
     const silent = await project.call({ op: 'submit', unit: 'check-1-2', data: { results: [] } });
@@ -444,7 +448,10 @@ describe('an update to new code', () => {
     expect((await project.call({ op: 'next' })).text).toContain('leave these out of extra: E1 Voltage of L2\n');
     const evidence = [{ file: 'src/display.c', line: 6, seen: '0x31' }];
     const again = { title: 'voltage of L2', text: 'Phase 2 is shown', evidence };
-    await write(project, 'check-1-1', { results: [{ refs: ['R7'], verdict: 'match', evidence }], extra: [again] });
+    await write(project, 'check-1-1', {
+      results: [{ refs: ['R7'], verdict: 'match', details: {}, evidence }],
+      extra: [again],
+    });
     expect((await state()).extras).toMatchObject([{ id: 'E1', text: 'Phase 2 is shown' }]);
     // What the user decided about is what counts, once its own unit confirms it.
     await write(project, 'check-1-2', { extra: [{ id: 'E1', evidence }] });
@@ -458,7 +465,7 @@ describe('an update to new code', () => {
     await fs.writeFile(list(), listFile([...MAIN, listed], DISPLAY, EVENTS));
     await project.service.update(root, input());
     const evidence = [{ file: 'src/display.c', line: 6, seen: '0x31' }];
-    await write(project, 'check-1-1', { results: [{ refs: ['R7'], verdict: 'match', evidence }] });
+    await write(project, 'check-1-1', { results: [{ refs: ['R7'], verdict: 'match', details: {}, evidence }] });
     const { text } = await project.call({ op: 'next' });
     expect(text).toMatch(/New or changed in the list since.*:\nR7 .*L2 电压/);
     expect(text).not.toContain('R2 ');
@@ -545,7 +552,7 @@ describe('the build of a manual', () => {
     await start(targets[1]);
     expect((await project.call({ op: 'next' })).text).toContain(`"build": "${targets[1]}"`);
     const evidence = [{ file: 'src/display.c', line: 2, seen: 'BACKLIGHT_SECONDS 10' }];
-    await write(project, 'check-1-1', { results: [{ refs: ['R3'], verdict: 'match', evidence }] });
+    await write(project, 'check-1-1', { results: [{ refs: ['R3'], verdict: 'match', details: {}, evidence }] });
     expect(asked).toEqual([targets[1]]);
   });
 
@@ -555,7 +562,9 @@ describe('the build of a manual', () => {
     });
     await project.call({ op: 'start', list: 'list.xlsx', data: planFor(root) });
     const evidence = [{ file: 'src/display.c', line: 2, seen: 'BACKLIGHT_SECONDS 10' }];
-    const { text } = await write(project, 'check-1-1', { results: [{ refs: ['R3'], verdict: 'match', evidence }] });
+    const { text } = await write(project, 'check-1-1', {
+      results: [{ refs: ['R3'], verdict: 'match', details: {}, evidence }],
+    });
     expect(text).toContain('the linker left show_light out of the program');
     const other = await write(project, 'check-1-1', { results: [{ refs: ['R3'], verdict: 'not_built', evidence }] });
     expect(other.text).toContain('Saved 1 entries');

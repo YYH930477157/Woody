@@ -18,11 +18,14 @@ import { bridge } from '@/common/platform/bridge';
 import type * as GitStorage from '@/common/types/sourceControl/storageTypes';
 import { replyProvider } from '@/common/platform/replyProvider';
 import type {
+  BuiltinLanguage,
   ChapterLabel,
   DocSampleFacts,
   DocStandardKind,
   DocStandards,
   DocStandardsSaveParams,
+  ModuleGuide,
+  ModuleGuideView,
   TemplateChapter,
 } from '@/common/types/todo/docStandards';
 import type {
@@ -1910,11 +1913,22 @@ export const docStandards = {
   setTemplate: replyProvider<DocStandards, { kind: DocStandardKind; path: string | null }>(
     'doc-standards.set-template'
   ),
-  /** Describe the format of a sample Word document, for draft rules. */
-  describeSample: replyProvider<DocSampleFacts, { path: string }>('doc-standards.describe-sample'),
-  /** The main chapters of the user manual's template with their sources; empty without a template. */
+  /** Describe the format of a sample Word document, for draft rules, or of the built-in template. */
+  describeSample: replyProvider<DocSampleFacts, { path: string } | { builtin: BuiltinLanguage }>(
+    'doc-standards.describe-sample'
+  ),
+  /** The main chapters of the user manual's template, or of the built-in one, with their sources. */
   chapters: replyProvider<TemplateChapter[], void>('doc-standards.chapters'),
   saveChapters: replyProvider<DocStandards, { labels: ChapterLabel[] }>('doc-standards.save-chapters'),
+  /** What chapters of the user manual have to tell, by kind of function: Woody's checklists and the user's. */
+  guides: replyProvider<ModuleGuideView[], void>('doc-standards.guides'),
+  saveGuide: replyProvider<ModuleGuideView[], ModuleGuide>('doc-standards.save-guide'),
+  /** Takes the user's checklist away; one Woody brings along is as it was then. */
+  removeGuide: replyProvider<ModuleGuideView[], { id: string }>('doc-standards.remove-guide'),
+  /** The language of the built-in template of the user manual, used while the user has set none. */
+  setBuiltin: replyProvider<DocStandards, { language: BuiltinLanguage }>('doc-standards.set-builtin'),
+  /** Asks where to save a copy of the built-in template, for the user to change; null when canceled. */
+  exportBuiltin: replyProvider<string | null, { language: BuiltinLanguage }>('doc-standards.export-builtin'),
 };
 
 /**

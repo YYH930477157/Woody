@@ -562,9 +562,9 @@ describe('bundled Todo MCP email ownership', () => {
       expect(await callTool('doc_standard', { kind: ' manual ' })).toBe(
         'Document standard for the user manual (manual)'
       );
-      const unknown = await request('tools/call', { name: 'doc_standard', arguments: { kind: 'brochure' } });
+      const unknown = await request('tools/call', { name: 'doc_standard', arguments: { kind: 'spec' } });
       expect(unknown.result.isError).toBe(true);
-      expect(unknown.result.content![0].text).toContain('spec (order specification)');
+      expect(unknown.result.content![0].text).toContain('give kind: manual (user manual)');
       expect(seen).toEqual([{ action: 'doc_standard', kind: 'manual' }]);
     } finally {
       await new Promise<void>((resolve) => woody.close(() => resolve()));

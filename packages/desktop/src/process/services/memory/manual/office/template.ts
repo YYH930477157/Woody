@@ -16,6 +16,7 @@ import {
   firstChild,
   hasPicture,
   headingLevel,
+  isGuideStyle,
   isNormal,
   mostCommon,
   paragraphNumbering,
@@ -23,11 +24,16 @@ import {
   readNumbering,
   readStyles,
   rowsOf,
+  SEQ_LABEL,
+  styleProp,
   textOf,
   type Block,
   type Numbering,
   type Styles,
 } from '@process/services/todo/docSample';
+import { LIST_LEVELS, NOTE_LABEL, URGENT_LABEL } from './text/content';
+import type { ListSample } from './text/lists';
+import { marked } from './text/properties';
 import { readZip, type ZipEntry } from './zip';
 
 /** A heading with everything up to the next heading of its level or above. */
@@ -42,8 +48,10 @@ export type Chapter = {
   end: number;
 };
 
-/** How a kind of paragraph looks: its properties as XML, those of its text, and the same in bold. */
-export type Look = { pPr: string; rPr: string; bold: string };
+/** How a kind of paragraph looks: its properties as XML, and those of its text. */
+export type Look = { pPr: string; rPr: string };
+/** A note such as `Warning: …`: its paragraph, and how the word it starts with looks. */
+export type NoteLook = { look: Look; label: string };
 export type CaptionLook = { position: 'above' | 'below'; block: Element; look: Look; numbered: boolean };
 
 export type WordFile = {
@@ -67,7 +75,7 @@ export const blockOf = (el: Element): Block | null => {
 };
 
 /** Numbers of levels 1 to 9 as Word counts them, for headings that are numbered. */
-function chaptersOf(elements: Element[], styles: Styles, numbering: Numbering): Chapter[] {
+export function chaptersOf(elements: readonly Element[], styles: Styles, numbering: Numbering): Chapter[] {
   const counters = Array<number>(9).fill(0);
   const chapters: Chapter[] = [];
   elements.forEach((el, index) => {
@@ -106,18 +114,6 @@ export async function openWord(file: string): Promise<WordFile> {
   return { entries, doc, body, elements, chapters: chaptersOf(elements, styles, numbering), styles, numbering };
 }
 
-/** The format of a run in bold, with the bold mark where Word expects it. */
-function boldOf(rPr: Element | null): string {
-  if (!rPr) return '<w:rPr><w:b/></w:rPr>';
-  const copy = rPr.cloneNode(true) as Element;
-  const before = firstChild(copy, 'b');
-  if (before) copy.removeChild(before);
-  const bold = copy.ownerDocument.createElementNS(copy.namespaceURI, 'w:b');
-  const after = elementChildren(copy).filter((el) => el.localName === 'rStyle' || el.localName === 'rFonts');
-  copy.insertBefore(bold, after.at(-1)?.nextSibling ?? (after.length ? null : copy.firstChild));
-  return xmlOf(copy);
-}
-
 /** Marks of tracked changes and hidden text are not part of a look; nor is a section break. */
 const NOT_LOOK = new Set(['sectPr', 'pPrChange', 'rPrChange', 'vanish', 'ins', 'del']);
 
@@ -131,15 +127,38 @@ function clean(properties: Element | null): Element | null {
 const textRun = (paragraph: Element): Element | null =>
   elementChildren(paragraph, 'r').find((run) => descendants(run, 't').some((t) => t.textContent?.trim())) ?? null;
 
+type Paragraph = Extract<Block, { kind: 'p' }>;
+
+/** A note to whoever writes the chapter, not part of the manual. */
+export function isGuide({ styles }: WordFile, el: Element): boolean {
+  const block = blockOf(el);
+  return block?.kind === 'p' && isGuideStyle(styles, block.style);
+}
+
+/** The list a paragraph is in, by itself or through its style. */
+export function listPlace(styles: Styles, { el, style }: Paragraph): { numId: string; ilvl: number } | null {
+  const numPr = firstChild(firstChild(el, 'pPr'), 'numPr') ?? styleProp(styles, style, 'numPr');
+  const numId = attr(firstChild(numPr, 'numId'), 'val');
+  return numId && numId !== '0' ? { numId, ilvl: Number(attr(firstChild(numPr, 'ilvl'), 'val')) || 0 } : null;
+}
+
+/** `bullet` for a sign, `step` for a number that is not that of a table or figure; null for other text. */
+function listKind(mark: string | null): 'bullet' | 'step' | null {
+  if (!mark) return null;
+  if (mark.trim().length === 1 && !/[%\w]/.test(mark)) return 'bullet';
+  return /%\d/.test(mark) && !/^\s*(?:table|fig|[表图])/i.test(mark) ? 'step' : null;
+}
+
 export function lookOf(paragraph: Element | null | undefined): Look {
-  const rPr = clean(firstChild(paragraph ? textRun(paragraph) : null, 'rPr'));
-  return { pPr: xmlOf(clean(firstChild(paragraph, 'pPr'))), rPr: xmlOf(rPr), bold: boldOf(rPr) };
+  return {
+    pPr: xmlOf(clean(firstChild(paragraph, 'pPr'))),
+    rPr: xmlOf(clean(firstChild(paragraph ? textRun(paragraph) : null, 'rPr'))),
+  };
 }
 
 const styleLook = (id: string): Look => ({
   pPr: `<w:pPr><w:pStyle w:val="${id}"/></w:pPr>`,
   rPr: '',
-  bold: boldOf(null),
 });
 
 /**
@@ -152,7 +171,8 @@ export function looksOf(word: WordFile, near?: Chapter) {
   const headings = new Set(chapters.map((chapter) => chapter.start));
   const paragraphs = elements
     .map((el, index) => ({ block: blockOf(el), index }))
-    .filter((entry): entry is { block: Extract<Block, { kind: 'p' }>; index: number } => entry.block?.kind === 'p');
+    .filter((entry): entry is { block: Paragraph; index: number } => entry.block?.kind === 'p')
+    .filter(({ block }) => !isGuide(word, block.el));
 
   const own = (index: number): boolean => near !== undefined && index > near.start && index < near.end;
 
@@ -164,8 +184,7 @@ export function looksOf(word: WordFile, near?: Chapter) {
     return style ? styleLook(style.id) : null;
   };
 
-  const numberText = (block: Extract<Block, { kind: 'p' }>) =>
-    paragraphNumbering(styles, numbering, block.el, block.style);
+  const numberText = (block: Paragraph) => paragraphNumbering(styles, numbering, block.el, block.style);
   const captioned = paragraphs.flatMap(({ block, index }) => {
     const label = captionLabel(styles, numbering, block);
     return label ? [{ block, index, label }] : [];
@@ -190,6 +209,9 @@ export function looksOf(word: WordFile, near?: Chapter) {
     return { position, block: block.el, look: lookOf(block.el), numbered: Boolean(numberText(block)) };
   };
 
+  // A line in the middle of the page is a picture, a place for one or a title, not a text.
+  const isCentered = ({ el, style }: Paragraph): boolean =>
+    attr(firstChild(firstChild(el, 'pPr'), 'jc') ?? styleProp(styles, style, 'jc'), 'val') === 'center';
   const plain = paragraphs.filter(
     ({ block, index }) =>
       index > first &&
@@ -197,6 +219,8 @@ export function looksOf(word: WordFile, near?: Chapter) {
       !captions.has(index) &&
       !captionStyles.has(block.style) &&
       !numberText(block) &&
+      !NOTE_LABEL.test(block.text) &&
+      !isCentered(block) &&
       block.text
   );
   const long = plain.filter(({ block }) => block.text.length > 30);
@@ -206,12 +230,33 @@ export function looksOf(word: WordFile, near?: Chapter) {
   const usual = mostCommon(samples.map((look) => `${look.pPr}\u0000${look.rPr}`));
   const body = samples.find((look) => `${look.pPr}\u0000${look.rPr}` === usual) ?? lookOf(null);
 
-  const bullets = paragraphs.filter(({ block, index }) => {
-    const mark = index > first && !headings.has(index) ? numberText(block) : null;
-    return mark !== null && mark.trim().length === 1 && !/[%\w]/.test(mark);
-  });
-  const bullet = bullets.find(({ index }) => own(index)) ?? bullets[0];
-  return { heading, caption, body, bullet: bullet ? lookOf(bullet.block.el) : null };
+  const nearest = <T extends { index: number }>(found: T[]): T | undefined =>
+    found.find(({ index }) => own(index)) ?? found[0];
+  const list = (kind: 'bullet' | 'step'): ListSample | null => {
+    const found = paragraphs.flatMap(({ block, index }) => {
+      if (index <= first || headings.has(index) || listKind(numberText(block)) !== kind) return [];
+      const place = listPlace(styles, block);
+      return place ? [{ block, index, place }] : [];
+    });
+    // The outermost points: the levels below them come from the same list.
+    const sample = nearest(
+      found.filter(({ place }) => place.ilvl === Math.min(...found.map((entry) => entry.place.ilvl)))
+    );
+    return sample ? { look: lookOf(sample.block.el), ...sample.place } : null;
+  };
+  const notes = paragraphs.filter(
+    ({ block, index }) => index > first && !headings.has(index) && NOTE_LABEL.test(block.text) && !numberText(block)
+  );
+  const note = (urgent: boolean): NoteLook | null => {
+    const sample = nearest(notes.filter(({ block }) => URGENT_LABEL.test(block.text) === urgent)) ?? nearest(notes);
+    if (!sample) return null;
+    const runs = elementChildren(sample.block.el, 'r').filter((run) => textOf(run));
+    const look = lookOf(sample.block.el);
+    // The word at the start is often set apart; the text looks like what follows it.
+    const rPr = xmlOf(clean(firstChild(runs.at(-1), 'rPr')));
+    return { look: { ...look, rPr }, label: runs.length > 1 ? look.rPr : marked(rPr, 'b') };
+  };
+  return { heading, caption, body, step: list('step'), bullet: list('bullet'), note };
 }
 
 export type Looks = ReturnType<typeof looksOf>;
@@ -256,26 +301,86 @@ export function coverTexts(word: WordFile): string[] {
   return [...new Set(texts)].slice(0, COVER_TEXTS);
 }
 
-const OUTLINE_CHARS = 7000;
+const within = (inner: Chapter, outer: Chapter): boolean => inner.start >= outer.start && inner.end <= outer.end;
 
-/** What the template has in a chapter, for the agent that writes it again. */
+/** The chapters of the template the manual has: not those removed, nor what a chapter written anew had below it. */
+export const chaptersLeft = (
+  { chapters }: WordFile,
+  written: readonly Chapter[],
+  removed: readonly Chapter[]
+): Chapter[] =>
+  chapters.filter(
+    (chapter) =>
+      // By place: the chapters may come from another copy of the template, opened earlier.
+      written.some(({ start }) => start === chapter.start) ||
+      (!removed.some((entry) => within(chapter, entry)) && !written.some((entry) => within(chapter, entry)))
+  );
+
+/** Chapters with nothing but a guide for the writer: without a text they are left out, the outermost once. */
+export function hollowChapters(word: WordFile, filled: readonly Chapter[]): Chapter[] {
+  const headings = new Set(word.chapters.map(({ start }) => start));
+  const hollow = word.chapters.filter((chapter) => {
+    if (filled.some((entry) => within(entry, chapter) || within(chapter, entry))) return false;
+    const inside = word.elements.slice(chapter.start + 1, chapter.end);
+    const guides = inside.filter((el) => isGuide(word, el));
+    const others = inside.filter((el, at) => !guides.includes(el) && !headings.has(chapter.start + 1 + at));
+    return guides.length > 0 && others.every((el) => el.localName === 'p' && !textOf(el) && !hasPicture(el));
+  });
+  return hollow.filter((chapter) => !hollow.some((entry) => entry !== chapter && within(chapter, entry)));
+}
+
+const SAMPLE_ROWS = 5;
+
+/** What the template has in a chapter, for the agent that writes it again: in the form it writes itself. */
 export function chapterText(word: WordFile, chapter: Chapter): string {
+  const { styles, numbering } = word;
   const lines: string[] = [];
   let tables = 0;
   let figures = 0;
+  /** The next number of each level of the list the last paragraph was in. */
+  let counts: number[] = [];
   word.elements.slice(chapter.start, chapter.end).forEach((el, index) => {
     const block = blockOf(el);
-    const level = block && headingLevel(word.styles, block);
     if (el.localName === 'tbl') {
       const rows = tableTexts(el);
-      const shown = rows.slice(0, 3).map((row) => `| ${row.join(' | ')} |`);
+      const shown = rows.slice(0, SAMPLE_ROWS).map((row) => `| ${row.join(' | ')} |`);
       lines.push(`[table ${++tables}: ${rows.length} rows${hasPicture(el) ? ', with pictures' : ''}]`, ...shown);
-    } else if (block?.kind === 'p' && level) lines.push(`${'#'.repeat(level)} ${block.text}`);
-    else if (index > 0 && block?.kind === 'p') {
-      if (hasPicture(el)) lines.push(`{{figure:${++figures}}}`);
-      if (block.text) lines.push(block.text);
+      return;
     }
+    if (block?.kind !== 'p') return;
+    const level = headingLevel(styles, block);
+    if (level) {
+      lines.push(`${'#'.repeat(level)} ${block.text}`);
+      counts = [];
+      return;
+    }
+    if (index === 0) return;
+    if (hasPicture(el)) lines.push(`{{figure:${++figures}}}`);
+    if (!block.text) return;
+    if (isGuide(word, el)) {
+      lines.push(`(Guide for you, not part of the manual: ${block.text})`);
+      return;
+    }
+    const label = captionLabel(styles, numbering, block);
+    const caption = label && /^\s*(?:(table|表)|fig|图)/i.exec(label);
+    if (caption) {
+      const text = paragraphNumbering(styles, numbering, el, block.style)
+        ? block.text
+        : block.text.replace(SEQ_LABEL, '');
+      lines.push(`${caption[1] ? 'Table' : 'Figure'}: ${text}`);
+      return;
+    }
+    const kind = listKind(paragraphNumbering(styles, numbering, el, block.style));
+    const place = kind && listPlace(styles, block);
+    if (place) {
+      const depth = Math.min(place.ilvl, LIST_LEVELS - 1);
+      counts = counts.slice(0, depth + 1);
+      counts[depth] = (counts[depth] ?? 0) + 1;
+      lines.push(`${'   '.repeat(depth)}${kind === 'step' ? `${counts[depth]}.` : '-'} ${block.text}`);
+      return;
+    }
+    counts = [];
+    lines.push(NOTE_LABEL.test(block.text) ? `> ${block.text}` : block.text);
   });
-  const text = lines.join('\n');
-  return text.length > OUTLINE_CHARS ? `${text.slice(0, OUTLINE_CHARS)}\n… (cut here)` : text;
+  return lines.join('\n');
 }

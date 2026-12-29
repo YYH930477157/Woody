@@ -19,7 +19,7 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { createServer, type ServerResponse } from 'node:http';
 import { z } from 'zod';
-import { DOC_STANDARD_KINDS, type DocStandardKind } from '@/common/types/todo/docStandards';
+import { DOC_STANDARD_KINDS } from '@/common/types/todo/docStandards';
 import type { DocLibraryToolRequest } from '@process/services/memory/docLibrary';
 import type { ManualRequest } from '@process/services/memory/manual';
 import type { PlaneItemQuery } from './plane/details';
@@ -98,7 +98,7 @@ const INVALID: Record<Action, string> = {
   plane_item: 'Give the todo id (from todo_list), the readable id such as METER-12, or the Plane page link.',
   workbench: 'Give the workbench name, or nothing to use your workspace.',
   workbench_directory: 'Send no other fields.',
-  doc_standard: 'Give kind: manual (user manual), spec (order specification) or check (requirement consistency check).',
+  doc_standard: 'Give kind: manual (user manual), the only document with a standard.',
   doc_library:
     'Give op: search (with query, optional k up to 20), read (with doc, and chunk with around, or section), add (with path) or list.',
   manual_run:
@@ -133,8 +133,8 @@ export type TodoAgentHandlers = {
   workbench: (query: WorkbenchQuery) => Promise<TodoAgentReply>;
   /** Every workbench's names, for the email scan; empty text when there is none. */
   workbenchDirectory: () => Promise<TodoAgentReply>;
-  /** The user's document standard for one kind of document. */
-  docStandard: (kind: DocStandardKind) => Promise<TodoAgentReply>;
+  /** The user's document standard for the user manual. */
+  docStandard: () => Promise<TodoAgentReply>;
   /** Search, read, add to or list the document library of the agent's project. */
   docLibrary: (request: DocLibraryToolRequest) => Promise<TodoAgentReply>;
   /** The next piece of a user manual, or what the agent hands in for it. */
@@ -205,7 +205,7 @@ export async function startTodoAgentRpc(getHandlers: () => TodoAgentHandlers | u
         } else if (parsed.data.action === 'workbench_directory') {
           send(response, 200, await current.workbenchDirectory());
         } else if (parsed.data.action === 'doc_standard') {
-          send(response, 200, await current.docStandard(parsed.data.kind));
+          send(response, 200, await current.docStandard());
         } else if (parsed.data.action === 'doc_library') {
           const { action: _action, ...request } = parsed.data;
           send(response, 200, await current.docLibrary(request));

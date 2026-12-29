@@ -5,23 +5,28 @@
  */
 
 /**
- * Document standards: how the documentation expert writes the documents the company asks for.
+ * Document standards: how the documentation expert writes the user manual the company asks for.
  * One set for the whole app, kept in the user's data folder; the expert reads it through the todo
  * MCP's doc_standard tool. Templates are copied into that folder and never leave the computer.
  */
 
 import type { DocFormat } from './docFormat';
 
-/** The documents the expert writes: user manual, order specification, requirement consistency check. */
-export const DOC_STANDARD_KINDS = ['manual', 'spec', 'check'] as const;
+/** The documents the expert writes. */
+export const DOC_STANDARD_KINDS = ['manual'] as const;
 export type DocStandardKind = (typeof DOC_STANDARD_KINDS)[number];
 
-/** File types a kind's template may be: Word for the manual and the specification, Excel for the check. */
-export const DOC_TEMPLATE_EXTENSIONS: Record<DocStandardKind, readonly string[]> = {
-  manual: ['docx'],
-  spec: ['docx'],
-  check: ['xlsx'],
-};
+/** The file type of a template and of a sample. */
+export const DOC_TEMPLATE_EXTENSION = 'docx';
+
+/** Languages of the template for the user manual that Woody brings along. */
+export const BUILTIN_LANGUAGES = ['zh', 'en'] as const;
+export type BuiltinLanguage = (typeof BUILTIN_LANGUAGES)[number];
+export const isBuiltinLanguage = (value: unknown): value is BuiltinLanguage =>
+  (BUILTIN_LANGUAGES as readonly unknown[]).includes(value);
+/** The language of the built-in template: the one the user chose, else that of the app. */
+export const builtinLanguageOf = (chosen: BuiltinLanguage | undefined, appLanguage: string): BuiltinLanguage =>
+  chosen ?? (appLanguage.startsWith('zh') ? 'zh' : 'en');
 
 export type DocTemplate = {
   /** The name of the file the user picked. */
@@ -54,7 +59,28 @@ export type TemplateChapter = {
   nth: number;
   source: ChapterSource;
   inherited: boolean;
+  /** Names of the checklists it is written by, when the expert writes it. */
+  guides?: string[];
 };
+
+/**
+ * What a chapter about one kind of function has to tell, a line each, the most important first.
+ * Points below a line such as "每条负荷曲线：" or "For each port:" are asked of each of them.
+ */
+export type ModuleGuide = {
+  id: string;
+  name: string;
+  /** It is for chapters with one of these words in the title. */
+  words: string[];
+  /** Empty: no checklist for these chapters. */
+  text: string;
+};
+/** `changed`: one Woody brings along, with changes of the user; `own`: added by the user. */
+export type ModuleGuideView = ModuleGuide & { origin: 'builtin' | 'changed' | 'own' };
+
+export const GUIDE_TEXT_MAX = 6_000;
+export const GUIDE_NAME_MAX = 40;
+export const GUIDE_WORDS_MAX = 30;
 
 export type DocStandard = {
   kind: DocStandardKind;
@@ -63,6 +89,10 @@ export type DocStandard = {
   template: DocTemplate | null;
   /** User manual only: the chapters that are not fixed. */
   chapters?: ChapterLabel[];
+  /** User manual only: the language of the built-in template, used while there is none of the user's. */
+  builtin?: BuiltinLanguage;
+  /** User manual only: checklists the user changed or added. */
+  guides?: ModuleGuide[];
   /** Fonts, headings and tables as the user ticked them; it wins over the template. */
   format?: DocFormat;
   updated_at: number;
@@ -70,14 +100,10 @@ export type DocStandard = {
 
 export type DocStandards = {
   standards: Record<DocStandardKind, DocStandard>;
-  /** Where the code keeps the defaults the documents report; shared by every kind. */
+  /** Where the code keeps the defaults the documents report. */
   code_guide: string;
   updated_at: number;
 };
-
-/** Whether the user set anything about a kind of document. */
-export const isStandardSet = ({ template, rules, format }: DocStandard): boolean =>
-  Boolean(template || rules.trim() || Object.keys(format ?? {}).length);
 
 /** Text to save; what is left out keeps its saved value. */
 export type DocStandardsSaveParams = {

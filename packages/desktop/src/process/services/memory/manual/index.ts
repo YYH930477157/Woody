@@ -16,7 +16,7 @@ import fs from 'fs';
 import path from 'path';
 import { z } from 'zod';
 import type { DocFormat } from '@/common/types/todo/docFormat';
-import type { ChapterLabel } from '@/common/types/todo/docStandards';
+import type { ChapterLabel, ModuleGuideView } from '@/common/types/todo/docStandards';
 import type {
   ManualBuilds,
   ManualChanges,
@@ -25,7 +25,10 @@ import type {
   ManualQuestions,
   ManualView,
 } from '@/common/types/todo/manualRun';
-import { acceptCheck, checkUnits, type CompiledLines } from './checking';
+import { acceptCheck, checkUnits } from './checks';
+import { acceptAnswers, openQuestions } from './checks/answers';
+import type { CompiledLines } from './checks/evidence';
+import { planGuides } from './checks/guides';
 import {
   differenceMap,
   differences,
@@ -40,7 +43,7 @@ import {
 import { checkManual, coverLeft, leftFromTemplate } from './office/finalCheck';
 import { readRequirementList } from './list';
 import { chapterSources, LABEL_LEVELS } from './office/sources';
-import { chapterText, coverTexts, openWord, type Chapter, type WordFile } from './office/template';
+import { chapterText, coverTexts, hollowChapters, openWord, type Chapter, type WordFile } from './office/template';
 import { writeTrace } from './office/trace';
 import { buildWord, type Built } from './office/word';
 import {
@@ -51,21 +54,34 @@ import {
   notCovered,
   placeText,
   problemsText,
+  otherChapters,
   reviewText,
   surveyText,
+  wordsSoFar,
   writeText,
 } from './texts';
-import { VERDICTS, type ChapterText, type ManualModule, type ManualPlan, type ManualRun } from './types';
+import {
+  VERDICTS,
+  type ChapterText,
+  type GuideAnswer,
+  type ManualModule,
+  type ManualPlan,
+  type ManualRun,
+} from './types';
 import { compareCode, takeSnapshot, type CodeSnapshot, type IsOff, type SnapshotBuild } from './update/codeChanges';
 import { countRecheck, outlineOf, rebase, restoreDecisions, type UpdateInput } from './update/rebase';
 import { listInfoOf, questionsOf, viewOf } from './workbench/view';
-import { changedSince, factsBy, owedRefs, prepareChapter, readChapter } from './writing';
+import { changedSince, factsBy, owedRefs, prepareChapter, readChapter, submissionProblems } from './writing';
 
 export type ManualDependencies = {
-  /** The company template of the user manual, from the document standards. */
-  template: () => string | null;
+  /** The template of the user manual: the company's from the document standards, or the built-in one. */
+  template: () => string | null | Promise<string | null>;
   /** Which of its chapters are written or filled in by hand; without any, the agent chooses. */
   chapters?: () => ChapterLabel[];
+  /** What the user asks of every manual, in their words. */
+  rules?: () => string;
+  /** What chapters about display, load profile and so on have to tell. */
+  guides?: () => ModuleGuideView[];
   /** Fonts, headings and tables as ticked in the document standards. */
   format?: () => DocFormat | undefined;
   /** The name of the chosen build, of the configured one when none is chosen, or null without one. */
@@ -123,7 +139,8 @@ export type ManualStep =
     };
 
 const KEY = 'team.workbench.docs.manualRun';
-const FACTS_INLINE_CHARS = 14_000;
+/** Longer texts for the writer go in a file beside the run. */
+const INLINE_CHARS = { facts: 14_000, template: 7_000, rules: 6_000 };
 /** Cover texts named in one message. */
 const COVER_NAMED = 8;
 
@@ -180,7 +197,15 @@ const updateSchema = z.object({
 
 const reviewSchema = z.object({
   problems: z
-    .array(z.object({ quote: z.string().trim().min(2).max(1000), why: z.string().trim().min(3).max(1000) }))
+    .array(
+      z
+        .object({
+          quote: z.string().trim().max(1000).optional(),
+          missing: z.string().trim().max(1000).optional(),
+          why: z.string().trim().min(3).max(1000),
+        })
+        .refine(({ quote, missing }) => Boolean(quote) !== Boolean(missing), 'give quote or missing')
+    )
     .max(30),
 });
 
@@ -238,14 +263,24 @@ export function createManualService(deps: ManualDependencies) {
   const current = async (workspace: string): Promise<ManualRun> =>
     (await load(workspace)) ?? refuse('No manual is started in this project. Call survey with list first.');
 
-  const openTemplate = async (): Promise<WordFile> => {
-    const file = deps.template();
+  /** `run`: the manual it is opened for, whose chapters have to be where they were. */
+  const openTemplate = async (run?: ManualRun): Promise<WordFile> => {
+    const file = await deps.template();
     if (!file) {
       return refuse(
-        'The document standards have no template for the user manual. Ask the user to choose one in Settings > Document standards.'
+        'There is no template for the user manual. Ask the user to choose one in Settings > Document standards.'
       );
     }
-    return openWord(file);
+    const word = await openWord(file);
+    if (run?.outline) {
+      const now = outlineOf(word.chapters);
+      const used = [...run.plan.modules.map(({ chapter }) => chapter), ...Object.keys(run.chapters)];
+      const placeOfId = (id: string) => Number(id.slice(1)) - 1;
+      // A chapter is known by its place, so in another template it would be some other one.
+      if (used.some((id) => run.outline![placeOfId(id)] !== now[placeOfId(id)]))
+        throw new Error('manualRun.otherTemplate');
+    }
+    return word;
   };
   const chapterOf = (word: WordFile, module: ManualModule): Chapter =>
     word.chapters.find((chapter) => chapter.id === module.chapter) ??
@@ -487,6 +522,7 @@ export function createManualService(deps: ManualDependencies) {
       chapters: {},
       written: {},
       outputs: {},
+      ...(deps.guides ? { guides: planGuides(deps.guides(), modules as ManualModule[], word.chapters) } : {}),
     };
     const marks = new Set(list.tables.flatMap((table) => table.marks));
     const problems = [
@@ -511,29 +547,50 @@ export function createManualService(deps: ManualDependencies) {
     orders.delete(keyOf(workspace));
     const units = checkUnits(run);
     const entries = units.reduce((sum, unit) => sum + unit.refs.length, 0);
+    const lists = Object.keys(run.guides ?? {}).length;
     const nameless = namelessOf(run).length;
     return {
       text: [
-        `Started. ${entries} entries to check against the code in ${units.length} units, then the user decides, then ${plan.modules.length} chapters.`,
+        `Started. ${entries} entries to check against the code${lists ? ` and the checklists of ${lists} chapters to answer` : ''} in ${units.length} units, then the user decides, then ${plan.modules.length} chapters.`,
         ...(nameless ? [`${nameless} entries of the list have no module and are left out; tell the user.`] : []),
         goOn(workspace),
       ].join('\n'),
     };
   };
 
+  /** Chapters only made to be written, for which nothing is: they are left out. */
+  const hollowIn = (run: ManualRun, word: WordFile): Chapter[] => {
+    const byHand = word.chapters.filter(({ id }) => run.plan.by_hand?.includes(id));
+    return hollowChapters(word, [...writtenModules(run).map((module) => chapterOf(word, module)), ...byHand]);
+  };
+
   /** What the plan leaves out of the manual, in the user's words. */
-  const leftOut = (run: ManualRun, word: WordFile): string[] => [
-    ...notCovered(run).map(({ modules, why }) => t(`${KEY}.note.not_covered`, { modules: modules.join(', '), why })),
-    ...(run.plan.no_entries ?? []).map(({ chapter, why }) => {
-      const found = word.chapters.find((entry) => entry.id === chapter);
-      return t(`${KEY}.note.no_entries`, { chapter: found ? chapterLabel(found) : chapter, why });
-    }),
-    ...(namelessOf(run).length ? [t(`${KEY}.note.nameless`, { list: namelessOf(run).join('; ') })] : []),
-  ];
+  const leftOut = (run: ManualRun, word: WordFile): string[] => {
+    const hollow = hollowIn(run, word);
+    const isHollow = (id: string) => hollow.some((chapter) => chapter.id === id);
+    // One line for all of them, by reason: with the built-in template there are usually several.
+    const byReason = new Map<string, string[]>();
+    for (const chapter of hollow.filter(({ id }) => run.chapters[id] !== 'delete')) {
+      const why = run.plan.no_entries?.find((entry) => entry.chapter === chapter.id)?.why ?? '';
+      byReason.set(why, [...(byReason.get(why) ?? []), chapterLabel(chapter)]);
+    }
+    const empty = [...byReason].map(([why, names]) => (why ? `${names.join(', ')} (${why})` : names.join(', ')));
+    return [
+      ...notCovered(run).map(({ modules, why }) => t(`${KEY}.note.not_covered`, { modules: modules.join(', '), why })),
+      ...(run.plan.no_entries ?? [])
+        .filter(({ chapter }) => !isHollow(chapter))
+        .map(({ chapter, why }) => {
+          const found = word.chapters.find((entry) => entry.id === chapter);
+          return t(`${KEY}.note.no_entries`, { chapter: found ? chapterLabel(found) : chapter, why });
+        }),
+      ...(empty.length > 0 ? [t(`${KEY}.note.hollow`, { list: empty.join('; ') })] : []),
+      ...(namelessOf(run).length ? [t(`${KEY}.note.nameless`, { list: namelessOf(run).join('; ') })] : []),
+    ];
+  };
 
   /** The workbook for the user's decisions, once everything is checked. */
   const askUser = async (workspace: string, run: ManualRun): Promise<Reply> => {
-    const word = await openTemplate();
+    const word = await openTemplate(run);
     const modules = new Map(run.plan.modules.map((module) => [module.chapter, module.name]));
     const chapters = word.chapters
       .filter((chapter) => chapter.level <= LABEL_LEVELS || modules.has(chapter.id))
@@ -585,7 +642,8 @@ export function createManualService(deps: ManualDependencies) {
   };
 
   const removedIn = (run: ManualRun, word: WordFile): Chapter[] => {
-    const marked = word.chapters.filter((chapter) => run.chapters[chapter.id] === 'delete');
+    const deleted = word.chapters.filter((chapter) => run.chapters[chapter.id] === 'delete');
+    const marked = [...new Set([...deleted, ...hollowIn(run, word)])];
     const rewritten = writtenModules(run).map((module) => chapterOf(word, module));
     return marked.filter(
       (chapter) => ![...marked, ...rewritten].some((other) => other !== chapter && inside(chapter, other))
@@ -593,7 +651,7 @@ export function createManualService(deps: ManualDependencies) {
   };
 
   const build = async (workspace: string, run: ManualRun): Promise<Reply> => {
-    const word = await openTemplate();
+    const word = await openTemplate(run);
     const chapters = chaptersFor(run, word);
     const written = chapters.map(({ chapter, ready }) => ({ chapter, content: ready!.content, tables: ready!.tables }));
     const removed = removedIn(run, word).toSorted((a, b) => a.start - b.start);
@@ -607,12 +665,13 @@ export function createManualService(deps: ManualDependencies) {
     let built: Built = { notFound: [], lost: [] };
     const file = await writeOutput(run, wanted, async (target) => {
       // Building changes the opened template, so every try starts from a fresh one.
-      built = await buildWord(await openTemplate(), target, {
+      built = await buildWord(await openTemplate(run), target, {
         written,
         removed,
         cover: run.plan.cover,
         byHand: { chapters: byHand, mark: t(`${KEY}.by_hand`) },
         format: deps.format?.(),
+        picture: (shows) => t(`${KEY}.newFigure`, { shows }),
         ...(open ? { mark: t(`${KEY}.draft`) } : {}),
       });
     });
@@ -625,12 +684,16 @@ export function createManualService(deps: ManualDependencies) {
     const left = leftFromTemplate(run, word, [...written.map(({ chapter }) => chapter), ...removed]);
     const note = (name: string, found: readonly string[]) =>
       found.length ? [t(`${KEY}.note.${name}`, { list: found.join('; ') })] : [];
+    const pictures = written.flatMap(({ chapter, content }) =>
+      content.flatMap((part) => (part.kind === 'new_figure' ? [`${chapterLabel(chapter)}: ${part.shows}`] : []))
+    );
     const updated = chapters.filter(({ text }) => text?.updated).map(({ chapter }) => chapterLabel(chapter));
     const notes = [
       ...(run.update
         ? [updated.length ? t(`${KEY}.note.updated`, { list: updated.join('; ') }) : t(`${KEY}.note.nothing_updated`)]
         : []),
       ...note('by_hand', byHand.map(chapterLabel)),
+      ...note('new_figures', pictures),
       ...leftOut(run, word),
       ...note(
         'not_reviewed',
@@ -668,30 +731,66 @@ export function createManualService(deps: ManualDependencies) {
   };
   const markOf = (text: string): string => createHash('sha256').update(text).digest('hex').slice(0, 16);
 
-  /** The facts of a chapter, in a file when they are long. */
-  const factsFor = async (workspace: string, run: ManualRun, module: ManualModule, unit: string): Promise<string> => {
-    const facts = factsOf(run, module);
-    if (facts.length <= FACTS_INLINE_CHARS) return facts;
-    const file = path.join(folderOf(workspace), `${unit}-facts.md`);
-    await fs.promises.writeFile(file, facts, 'utf8');
-    return `The facts for this chapter are in ${file}. Read all of it first.`;
+  /** A text for the agent as it is, or the file it is in when it is long. */
+  const handOut = async (
+    workspace: string,
+    unit: string,
+    name: keyof typeof INLINE_CHARS,
+    text: string,
+    what: string
+  ): Promise<string> => {
+    if (text.length <= INLINE_CHARS[name]) return text;
+    const file = path.join(folderOf(workspace), `${unit}-${name}.md`);
+    await fs.promises.writeFile(file, text, 'utf8');
+    return `${what} in ${file}. Read all of it first.`;
+  };
+  const factsFor = (workspace: string, run: ManualRun, module: ManualModule, unit: string): Promise<string> =>
+    handOut(workspace, unit, 'facts', factsOf(run, module), 'The facts for this chapter are');
+  const rulesFor = (workspace: string, unit: string): Promise<string> =>
+    handOut(workspace, unit, 'rules', deps.rules?.().trim() ?? '', 'They are');
+
+  /** The rest of the manual as the writer and the second reader of a chapter see it. */
+  const othersOf = (run: ManualRun, word: WordFile, module: ManualModule): { others: string[]; shared: boolean } => {
+    const chapters = otherChapters(run, module, new Map(word.chapters.map((chapter) => [chapter.id, chapter])));
+    const written = writtenModules(run).map((entry) => chapterOf(word, entry));
+    const byHand = word.chapters.filter(({ id }) => run.plan.by_hand?.includes(id));
+    const others = [...hollowIn(run, word), ...removedIn(run, word), ...written, ...byHand];
+    const stays = word.chapters.filter(
+      (chapter) => !others.some((other) => inside(chapter, other) || inside(other, chapter))
+    );
+    const outer = stays.filter((chapter) => !stays.some((other) => other !== chapter && inside(chapter, other)));
+    const sample = outer.map((chapter) => chapterText(word, chapter)).join('\n');
+    return { others: [...chapters, ...wordsSoFar(run, module, sample)], shared: chapters.length > 0 };
   };
 
   /** A chapter for the second reader. */
   const review = async (workspace: string, run: ManualRun, unit: string): Promise<Reply> => {
-    const word = await openTemplate();
+    const word = await openTemplate(run);
     const piece = chaptersFor(run, word).find((entry) => reviewUnit(entry.unit) === unit);
     const text = piece && run.written[piece.module.chapter];
     if (!text) return refuse(`Nothing to read for ${unit} yet.`);
-    const facts = await factsFor(workspace, run, piece.module, piece.unit);
-    return { text: reviewText(unit, piece.chapter, text.markdown, facts) };
+    const [facts, rules] = await Promise.all([
+      factsFor(workspace, run, piece.module, piece.unit),
+      rulesFor(workspace, piece.unit),
+    ]);
+    return {
+      text: reviewText(
+        unit,
+        piece.chapter,
+        text.markdown,
+        Object.entries(piece.ready?.tables ?? {}),
+        facts,
+        rules,
+        othersOf(run, word, piece.module).others
+      ),
+    };
   };
 
   const next = async (workspace: string, request: ManualRequest): Promise<Reply> => {
     const run = await current(workspace);
     if (request.unit?.startsWith('review-')) return review(workspace, run, request.unit);
     if (run.update && !run.update.placed) {
-      const word = await openTemplate();
+      const word = await openTemplate(run);
       return { text: placeText(run, word, withoutPlace(run.plan, run.list, word)) };
     }
     const units = checkUnits(run);
@@ -701,11 +800,15 @@ export function createManualService(deps: ManualDependencies) {
       return { text: checkText(run, unit, await deps.build(workspace, run.plan.build), position) };
     }
     if (waitsForUser(run)) return askUser(workspace, run);
-    const word = await openTemplate();
+    const word = await openTemplate(run);
     const chapters = chaptersFor(run, word);
     const piece = chapters.find(({ ready }) => !ready || ready.problems.length > 0);
     if (!piece) return build(workspace, run);
-    const facts = await factsFor(workspace, run, piece.module, piece.unit);
+    const [facts, rules, template] = await Promise.all([
+      factsFor(workspace, run, piece.module, piece.unit),
+      rulesFor(workspace, piece.unit),
+      handOut(workspace, piece.unit, 'template', chapterText(word, piece.chapter), 'It is'),
+    ]);
     const before = path.join(folderOf(workspace), `${piece.unit}-before.json`);
     if (piece.ready) {
       const {
@@ -720,15 +823,11 @@ export function createManualService(deps: ManualDependencies) {
     run.handed = { ...run.handed, [piece.module.chapter]: markOf(factsOf(run, piece.module)) };
     await save(workspace, run);
     const position = `chapter ${chapters.indexOf(piece) + 1} of ${chapters.length}`;
-    const text = writeText(
-      piece.unit,
-      piece.chapter,
-      piece.module,
-      chapterText(word, piece.chapter),
-      facts,
-      position,
-      t(`${KEY}.open`)
-    );
+    const { unit: name, chapter, module } = piece;
+    const mark = t(`${KEY}.open`);
+    const guide = run.guides?.[module.chapter];
+    const rest = othersOf(run, word, module);
+    const text = writeText({ unit: name, chapter, module, template, facts, rules, position, mark, guide, ...rest });
     return {
       text: piece.ready
         ? `This chapter was handed in, but no longer fits:\n${problemsText(piece.ready.problems)}\nWhat was handed in is in ${before}: correct it and submit all of it again. What a second reader says may be wrong: check it first, and keep what is right.\n\n${text}`
@@ -738,16 +837,19 @@ export function createManualService(deps: ManualDependencies) {
 
   const acceptReview = async (workspace: string, run: ManualRun, text: ChapterText, data: unknown): Promise<Reply> => {
     const parsed = reviewSchema.safeParse(data);
-    if (!parsed.success) return { error: true, text: 'Not saved: give data {"problems": [{"quote", "why"}]}.' };
+    if (!parsed.success)
+      return { error: true, text: 'Not saved: give data {"problems": [{"quote" or "missing", "why"}]}.' };
     const words = squeezed(text.markdown);
-    const wrong = parsed.data.problems.filter(({ quote }) => !words.includes(squeezed(quote)));
+    const wrong = parsed.data.problems.filter(({ quote }) => quote && !words.includes(squeezed(quote)));
     if (wrong.length) {
       return {
         error: true,
-        text: `Not saved. These words are not in the chapter; quote it exactly:\n${problemsText(wrong.map(({ quote }) => quote))}`,
+        text: `Not saved. These words are not in the chapter; quote it exactly:\n${problemsText(wrong.map(({ quote = '' }) => quote))}`,
       };
     }
-    const found = parsed.data.problems.map(({ quote, why }) => `"${squeezed(quote)}": ${why}`);
+    const found = parsed.data.problems.map(({ quote, missing, why }) =>
+      quote ? `"${squeezed(quote)}": ${why}` : `missing: ${squeezed(missing!)} (${why})`
+    );
     text.review = found.length ? found : 'done';
     run.built = null;
     await save(workspace, run);
@@ -792,12 +894,24 @@ export function createManualService(deps: ManualDependencies) {
       ...not_covered,
     ];
     plan.no_entries = [...(plan.no_entries ?? []), ...no_entries];
-    const word = await openTemplate();
+    const word = await openTemplate(run);
     const problems = [...moved, ...planProblems(plan, run.list, word, given)];
     if (problems.length) return { error: true, text: `Not saved, this does not fit:\n${problemsText(problems)}` };
     const entriesOf = (of: ManualPlan) =>
       checkUnits({ ...run, plan: of, update: undefined }).flatMap(({ refs, unsupported }) => [...refs, ...unsupported]);
     const known = new Set(entriesOf(run.plan));
+    // Only the chapters that are new get a checklist: the others have theirs.
+    if (run.guides) {
+      const added = plan.modules.filter(
+        ({ chapter }) => !run.plan.modules.some((module) => module.chapter === chapter)
+      );
+      const guides = planGuides(deps.guides?.() ?? [], added, word.chapters, run.guides);
+      run.guides = { ...run.guides, ...guides };
+      const lines = Object.values(guides).flatMap(({ questions }) =>
+        questions.map(({ id }): [string, GuideAnswer[]] => [id, []])
+      );
+      update.questions = { ...update.questions, ...Object.fromEntries(lines) };
+    }
     for (const ref of entriesOf(plan))
       if (!known.has(ref) && !run.results[ref] && !update.recheck[ref]) update.recheck[ref] = 'open';
     // A chapter that was to go for want of entries has some again.
@@ -820,7 +934,8 @@ export function createManualService(deps: ManualDependencies) {
     if (unit) {
       if (run.decisions && (!run.update || run.update.asked))
         return refuse('The user has already decided. A changed check needs a new decision: ask them.');
-      const { saved, extras, problems, open } = await acceptCheck(
+      const accept = unit.questions.length ? acceptAnswers : acceptCheck;
+      const { saved, extras, problems, open } = await accept(
         run,
         unit,
         request.data,
@@ -835,7 +950,7 @@ export function createManualService(deps: ManualDependencies) {
       return {
         error: problems.length > 0,
         text: [
-          `Saved ${saved.length} entries${extras.length ? ` and ${extras.length} extra features` : ''}.`,
+          `Saved ${saved.length} ${unit.questions.length ? 'lines' : 'entries'}${extras.length ? ` and ${extras.length} extra features` : ''}.`,
           ...(problems.length ? [`Not saved:\n${problemsText(problems)}`] : []),
           ...(open.length
             ? [`Still open in ${unit.id}: ${open.slice(0, 40).join(', ')}${open.length > 40 ? ' …' : ''}`]
@@ -845,7 +960,7 @@ export function createManualService(deps: ManualDependencies) {
       };
     }
     if (waitsForUser(run)) return refuse(`No unit ${request.unit ?? '(none given)'}. Call next for the current one.`);
-    const word = await openTemplate();
+    const word = await openTemplate(run);
     const pieces = chaptersFor(run, word);
     const reviewed = pieces.find((entry) => reviewUnit(entry.unit) === request.unit);
     if (reviewed?.text) return acceptReview(workspace, run, reviewed.text, request.data);
@@ -860,7 +975,22 @@ export function createManualService(deps: ManualDependencies) {
     }
     const read = readChapter(request.data);
     if ('problems' in read) return { error: true, text: `Not saved:\n${problemsText(read.problems)}` };
-    const { problems, covered } = prepareChapter(run, piece.module, read.text, word, piece.chapter, t);
+    const ready = prepareChapter(run, piece.module, read.text, word, piece.chapter, t);
+    const { covered } = ready;
+    const writtenChapters = pieces.map(({ chapter }) => chapter);
+    const problems = [
+      ...ready.problems,
+      ...submissionProblems(
+        run,
+        piece.module,
+        read.text,
+        ready,
+        word,
+        piece.chapter,
+        writtenChapters,
+        removedIn(run, word)
+      ),
+    ];
     if (problems.length) return { error: true, text: `Not saved:\n${problemsText(problems)}` };
     // One round of corrections is enough: a second reader always finds something.
     const again = piece.text?.review === 'skipped' ? ('skipped' as const) : ('done' as const);
@@ -879,7 +1009,7 @@ export function createManualService(deps: ManualDependencies) {
 
   /** Takes the user's decisions; what a chapter rests on tells whether it still holds. */
   const applyDecisions = async (workspace: string, run: ManualRun, read: ManualDecisions): Promise<void> => {
-    const word = await openTemplate();
+    const word = await openTemplate(run);
     const removed = word.chapters.filter(({ id }) => read.chapters[id] === 'delete');
     run.decisions = read.decisions;
     run.chapters = read.chapters;
@@ -974,6 +1104,9 @@ export function createManualService(deps: ManualDependencies) {
       build,
       buildBefore: before?.build ?? null,
       compiled,
+      ...(run.guides
+        ? { guides: (modules, before) => planGuides(deps.guides?.() ?? [], modules, word.chapters, before) }
+        : {}),
     });
     const update = next.update!;
     next.plan.by_hand = markedChapters(word).byHand.map((chapter) => chapter.id);
@@ -1069,12 +1202,13 @@ export function createManualService(deps: ManualDependencies) {
     if (at >= 0) {
       const { id, module } = units[at];
       const group = id.split('-').slice(0, 2).join('-');
-      const left = units[at].refs.filter((ref) => !run.results[ref]).length;
+      const left =
+        units[at].refs.filter((ref) => !run.results[ref]).length + openQuestions(run, units[at].questions).length;
       const title = module.name || t(`${KEY}.changedCode`);
       return { kind: 'check', unit: id, group, title, position: at + 1, total: units.length, left };
     }
     if (waitsForUser(run)) return { kind: 'decide' };
-    const chapters = chaptersFor(run, await openTemplate());
+    const chapters = chaptersFor(run, await openTemplate(run));
     const piece = (kind: 'write' | 'review', index: number): ManualStep => {
       const unit = kind === 'write' ? chapters[index].unit : reviewUnit(chapters[index].unit);
       const title = chapterLabel(chapters[index].chapter);
@@ -1104,7 +1238,7 @@ export function createManualService(deps: ManualDependencies) {
     skipReview: (workspace: string, unit: string): Promise<void> =>
       inTurn(workspace, async () => {
         const run = await current(workspace);
-        const piece = chaptersFor(run, await openTemplate()).find((entry) => reviewUnit(entry.unit) === unit);
+        const piece = chaptersFor(run, await openTemplate(run)).find((entry) => reviewUnit(entry.unit) === unit);
         if (!piece?.text || piece.text.review) return;
         piece.text.review = 'skipped';
         await save(workspace, run);
@@ -1117,7 +1251,10 @@ export function createManualService(deps: ManualDependencies) {
       }),
     /** The differences and chapters the user decides about. */
     questions: (workspace: string): Promise<ManualQuestions> =>
-      inTurn(workspace, async () => questionsOf(await current(workspace), await openTemplate())),
+      inTurn(workspace, async () => {
+        const run = await current(workspace);
+        return questionsOf(run, await openTemplate(run));
+      }),
     /** Takes decisions made in the app. */
     decided: (workspace: string, given: ManualDecisions): Promise<void> =>
       inTurn(workspace, async () => {
@@ -1163,6 +1300,8 @@ export function createManualService(deps: ManualDependencies) {
           'manual.noMainSheet':
             'No sheet looks like a requirement list: it needs columns for the module (功能模块), whether it is supported (是否支持) and the requirement (需求).',
           'manual.noSuchSheet': 'No sheet of that name has the columns of a requirement list.',
+          'manualRun.otherTemplate':
+            'The template is another one than when this manual was started, so its chapters are not where they were. Ask the user to choose the earlier template again in Settings > Document standards, or call update.',
           'manual.unreadable': 'The file cannot be read as a Word or Excel document.',
           unreadable: 'The list cannot be read; save it as .xlsx.',
         };

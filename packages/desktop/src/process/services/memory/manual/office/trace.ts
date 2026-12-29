@@ -10,6 +10,7 @@ import {
   conditionSheet,
   differenceMap,
   evidenceText,
+  guideQuestions,
   outcomeOf,
   refsOf,
   requirementText,
@@ -17,7 +18,7 @@ import {
   type Translate,
 } from '../confirmation';
 import { chapterLabel } from '../texts';
-import type { ManualRun } from '../types';
+import { DETAILS, type ManualRun } from '../types';
 import type { WordFile } from './template';
 import { workbookEntries, type OutputSheet } from './workbook';
 import { writeZip } from './zip';
@@ -107,18 +108,54 @@ export function writeTrace(run: ManualRun, file: string, word: WordFile, t: Tran
       title,
       text,
       found ? found.text : [result?.value, result?.note].filter(Boolean).join('\n'),
+      DETAILS.flatMap((name) => {
+        const text = result?.details?.[name];
+        return text ? [`${t(`${KEY}.detail.${name}`)}: ${text}`] : [];
+      }).join('\n'),
       t(`${KEY}.kind.${difference?.kind ?? (result?.verdict === 'absent' ? 'absent' : 'match')}`),
       evidenceText((result ?? found)?.evidence ?? []),
       run.decisions?.[ref] ? t(`${KEY}.choice.${run.decisions[ref].choice}`) : '',
       place,
     ];
   });
+  for (const module of run.plan.modules) {
+    const chapter = word.chapters.find((entry) => entry.id === module.chapter);
+    const text = run.written[module.chapter];
+    for (const { id, text: title } of guideQuestions(run, module)) {
+      const answers = run.answers?.[id] ?? [];
+      if (answers.length === 0) continue;
+      const decision = known.has(id) ? run.decisions?.[id] : undefined;
+      const left = text?.left_out.find((entry) => entry.ref.toUpperCase() === id);
+      const isTold = decision?.choice === 'value' || answers.some(({ state }) => state === 'told');
+      const states = [...new Set(answers.map(({ state }) => (state === 'unclear' ? 'cannot_tell' : state)))];
+      rows.push([
+        id,
+        module.name,
+        title,
+        '',
+        answers
+          .map(({ of, names, text: says }) => [of, names?.join('; '), says].filter(Boolean).join(': '))
+          .filter(Boolean)
+          .join('\n'),
+        answers.flatMap(({ refs: pointed }) => pointed).join(', '),
+        states.map((state) => t(`${KEY}.kind.${state}`)).join('\n'),
+        evidenceText(answers.flatMap(({ evidence }) => evidence)),
+        decision ? t(`${KEY}.choice.${decision.choice}`) : '',
+        !isTold || left || !written.has(module)
+          ? [t(`${KEY}.notWritten`), left?.why].filter(Boolean).join(': ')
+          : chapter
+            ? chapterLabel(chapter)
+            : '',
+      ]);
+    }
+  }
   const columns: [string, number][] = [
     ['ref', 10],
     ['module', 14],
     ['title', 26],
     ['requirement', 46],
     ['actual', 46],
+    ['details', 46],
     ['verdict', 16],
     ['evidence', 44],
     ['choice', 16],

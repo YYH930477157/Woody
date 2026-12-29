@@ -7,13 +7,27 @@
 /** What the `manual_run` tool answers an agent, as plain text. */
 
 import type { TemplateChapter } from '@/common/types/todo/docStandards';
-import { tableOf, type CheckUnit } from './checking';
+import { itemsOf, rowsFor, tableOf, type CheckUnit } from './checks';
+import { guideFacts, questionsText } from './checks/guides/texts';
 import { outcomeOf, requirementText, type Difference } from './confirmation';
 import { coverTexts, type Chapter, type WordFile } from './office/template';
-import type { DetailTable, ManualModule, ManualRun, RecheckReason, RequirementItem, RequirementList } from './types';
+import type { FilledTable } from './office/word';
+import {
+  DETAILS,
+  type ChapterGuide,
+  type CheckResult,
+  type DetailTable,
+  type ManualModule,
+  type ManualRun,
+  type RecheckReason,
+  type RequirementItem,
+  type RequirementList,
+} from './types';
 
 const CELL_SHOWN = 160;
 const REQUIREMENT_SHOWN = 1200;
+/** Rows of a detail table shown to the one who answers the checklist. */
+const KNOWN_ROWS = 60;
 
 const oneLine = (text: string): string => text.replace(/\s*\n\s*/g, ' / ').trim();
 const clip = (text: string, max: number): string => (text.length > max ? `${text.slice(0, max)}…` : text);
@@ -72,14 +86,14 @@ export function surveyText(
         `- ${table.id} ${table.sheet}${table.title === table.sheet ? '' : ` > ${clip(table.title, 60)}`}: ${table.rows.length} rows; columns ${table.columns.map((column) => clip(column, 40)).join(' | ')}${table.marks.length ? `; tick columns: ${table.marks.join(', ')}` : ''}`
     ),
     '',
-    `Chapters of the company template${labelled ? ', with what the document standards say about them' : ''}:`,
+    `Chapters of the template${labelled ? ', with what the document standards say about them' : ''}:`,
     ...word.chapters
       .filter((chapter) => chapter.level <= 2)
       .map(
         (chapter) => `${'  '.repeat(chapter.level - 1)}- ${chapter.id} ${chapterLabel(chapter)}${sourceOf(chapter.id)}`
       ),
     '',
-    'Texts on its cover and in its page headers and footers (put those that name its product or version in cover):',
+    'Texts on its cover and in its page headers and footers (put those that name its product or version in cover, and every blank such as 【产品名称】 or [Product name] that you can fill in):',
     ...coverTexts(word).map((text) => `- ${clip(text, 120)}`),
     '',
     build
@@ -93,7 +107,7 @@ export function surveyText(
     'Every module of the list with supported entries belongs in from of one of your modules. When the manual has no place for one, say so in "not_covered": [{"from": ["<module of the list>"], "tables": ["T9"], "why": "..."}]: the user sees it. The same holds for the detail tables.',
     ...(sources.some((chapter) => chapter.source === 'generated')
       ? [
-          'Write exactly the chapters marked WRITE, one module each. One the list has nothing for goes in "no_entries": [{"chapter": "C4", "why": "..."}] and stays as the template has it.',
+          'Write exactly the chapters marked WRITE, one module each. One the list has nothing for goes in "no_entries": [{"chapter": "C4", "why": "..."}] and stays as the template has it; it is left out when the template only has a guide for its writer there.',
         ]
       : []),
     'One module per chapter to write. Every other chapter stays as the template has it, with its text and values: name the chapters that describe the other product to the user, so that nobody takes them for this one. everywhere replaces a text in those chapters too; use it for a product or model name, never for a value.',
@@ -107,12 +121,16 @@ const RECHECK_TEXT: Record<RecheckReason, string> = {
   open: 'not answered yet',
 };
 
+const detailLines = (result: CheckResult | undefined): string[] =>
+  DETAILS.flatMap((name) => (result?.details?.[name] ? [`${name}: ${result.details[name]}`] : []));
+
 /** Why an entry is looked at again, and what was known about it. */
 function earlierText(run: ManualRun, ref: string): string {
   const reason = run.update?.recheck[ref];
   if (!reason) return '';
   const { result, requirement } = run.update!.before[ref] ?? {};
   const cells = Object.entries(result?.cells ?? {}).map(([column, value]) => `${column}: ${value}`);
+  const details = detailLines(result).join(' / ');
   const { file, line, seen } = result?.evidence[0] ?? {};
   return [
     ` [${RECHECK_TEXT[reason]}`,
@@ -120,6 +138,7 @@ function earlierText(run: ManualRun, ref: string): string {
     result
       ? `; earlier answer: ${[result.verdict, clip(oneLine([result.value, ...cells, result.note].filter(Boolean).join(' / ')), CELL_SHOWN * 2)].filter(Boolean).join(', ')}`
       : '',
+    details ? `; for the reader: ${clip(oneLine(details), CELL_SHOWN * 4)}` : '',
     file ? ` (${file}:${line} ${clip(seen ?? '', 80)})` : '',
     ']',
   ].join('');
@@ -203,6 +222,40 @@ function updateText(run: ManualRun, unit: CheckUnit): string[] {
   ];
 }
 
+/** What the checked entries of a module say, in short, for the one who answers its checklist. */
+const knownOf = (run: ManualRun, module: ManualModule): string[] => [
+  ...itemsOf(run, module).flatMap(({ ref, title, requirement }) => {
+    const result = run.results[ref];
+    const isThere = result?.verdict === 'match' || result?.verdict === 'differs';
+    return isThere
+      ? [`${ref} ${title}: ${oneLine([result.value || requirement, ...detailLines(result)].join(' / '))}`]
+      : [];
+  }),
+  ...run.extras
+    .filter((extra) => extra.module === module.name)
+    .map(({ id, title, text }) => `${id} ${title}: ${oneLine(text)}`),
+  ...module.tables.flatMap((id) => {
+    const table = tableOf(run, id);
+    if (!table) return [];
+    const rows = rowsFor(run, table).flatMap(({ ref, cells }) => {
+      const result = run.results[ref];
+      if (result?.verdict !== 'match' && result?.verdict !== 'differs') return [];
+      return [
+        rowLine(
+          ref,
+          table.columns.map((column, at) => result.cells?.[column] ?? cells[at] ?? '')
+        ),
+      ];
+    });
+    const shown = rows.slice(0, KNOWN_ROWS);
+    return [
+      `Table ${id} ${table.title}: ${table.columns.join(' | ')}`,
+      ...shown,
+      ...(rows.length > shown.length ? [`… and ${rows.length - shown.length} more rows like these`] : []),
+    ];
+  }),
+];
+
 export function checkText(run: ManualRun, unit: CheckUnit, build: string | null, position: string): string {
   const items = run.list.items.filter((item) => unit.refs.includes(item.ref));
   const table = unit.refs.length && !items.length ? tableOf(run, unit.refs[0].split(':')[0]) : undefined;
@@ -215,6 +268,7 @@ export function checkText(run: ManualRun, unit: CheckUnit, build: string | null,
     ...(answered.length && open.size ? [`${answered.length} entries of this unit are already answered.`] : []),
   ];
   if (unit.extras.length || unit.places.length) return [...head, ...updateText(run, unit)].join('\n');
+  if (unit.questions.length) return [...head, ...questionsText(run, unit, knownOf(run, unit.module))].join('\n');
   if (unit.unsupported.length) {
     return [
       ...head,
@@ -240,7 +294,9 @@ export function checkText(run: ManualRun, unit: CheckUnit, build: string | null,
       : ['', ...items.filter((item) => open.has(item.ref)).map((item) => itemLine(item) + earlierText(run, item.ref))]),
     '',
     `Submit with unit "${unit.id}" and data:`,
-    '{"results": [{"refs": ["R12"], "verdict": "match", "evidence": [{"file": "src/a.c", "line": 12, "seen": "<text on that line>"}]}], "extra": []}',
+    table
+      ? '{"results": [{"refs": ["T3:4"], "verdict": "match", "evidence": [{"file": "src/a.c", "line": 12, "seen": "<text on that line>"}]}], "extra": []}'
+      : '{"results": [{"refs": ["R12"], "verdict": "match", "details": {"purpose": "...", "default": "30 s", "range": "5 to 60 s"}, "evidence": [{"file": "src/a.c", "line": 12, "seen": "<text on that line>"}]}], "extra": []}',
     'refs takes ranges ("T3:4-40") when one verdict and the same evidence hold for all of them. Verdicts:',
     '- match: the code does what the entry says. Give evidence.',
     '- differs: it does something else. Give evidence and value: what it does, in full, as the manual would say it. Remarks for the user, such as what you could not verify, go in note. For a table row cells {"<column>": "<value in the code>"} for each column that differs.',
@@ -248,16 +304,30 @@ export function checkText(run: ManualRun, unit: CheckUnit, build: string | null,
     '- not_built: the entry asks for it and the code is there, but this build leaves it out. Give evidence.',
     '- missing: not found. Give searched (at least two names or texts).',
     '- cannot_tell: give note with what is needed to decide.',
+    ...(table
+      ? []
+      : [
+          'details, with match and differs: the manual is written from them, so read the code around the entry and give what a user of the product needs to know, in full words and units and without names from the code:',
+          '  purpose: what it is good for; default: the value it leaves the factory with; range: what can be set, with the step or the choices; operation: how the user does or sets it, each key, menu or command in order, and what the display shows; conditions: when it starts and ends, and what it depends on or is blocked by; result: what the user sees or finds recorded afterwards.',
+          '  Give only what the code says, and add evidence for each value; leave out a name nothing is known about, and never guess. {} when the code says nothing beyond the entry.',
+        ]),
     ...(unit.refs.some((ref) => run.update?.before[ref]?.result)
       ? [
-          '- unchanged: you looked at the code, and the earlier answer still holds word for word for the entry as it is now. Give evidence at its place now; value, cells and note stay. The user is then not asked again.',
+          '- unchanged: you looked at the code, and the earlier answer still holds word for word for the entry as it is now. Give evidence at its place now; value, cells, details and note stay. The user is then not asked again.',
         ]
       : []),
-    'extra: what the build has, a user would notice, and the list does not mention: {"title", "text" (for the reader of the manual), "evidence"}. When it is a row that a detail table lacks, also "row": {"after": "<ref of the row it belongs after>", "cells": {"<column>": "<value>"}} with every column a reader needs.',
+    'extra: what the build has, a user would notice, and the list does not mention: {"title", "text" (for the reader of the manual: what it does, how it is operated, its default and range), "evidence"}. When it is a row that a detail table lacks, also "row": {"after": "<ref of the row it belongs after>", "cells": {"<column>": "<value>"}} with every column a reader needs.',
     ...reportedText(run, unit.module.name),
     'seen is compared with the file, and the line must be compiled in this build. compile_status tells what is compiled and what a macro is worth.',
   ].join('\n');
 }
+
+/** Where the writer can look for more: a place in each file, as the first is often only a constant. */
+const codePlaces = (result: CheckResult | undefined): string => {
+  const places = new Map<string, string>();
+  for (const { file, line } of result?.evidence ?? []) if (!places.has(file)) places.set(file, `${file}:${line}`);
+  return places.size > 0 ? `code: ${[...places.values()].slice(0, 3).join(', ')}` : '';
+};
 
 const factLine = (run: ManualRun, ref: string, known: ReadonlyMap<string, Difference>, mark: string): string => {
   const outcome = outcomeOf(run, ref, known);
@@ -272,6 +342,8 @@ const factLine = (run: ManualRun, ref: string, known: ReadonlyMap<string, Differ
     `${ref} ${title}: ${text}`,
     notes ? `notes: ${oneLine(notes)}` : '',
     result?.verdict === 'match' && result.value ? `value: ${oneLine(result.value)}` : '',
+    ...detailLines(result).map(oneLine),
+    codePlaces(result),
   ]
     .filter(Boolean)
     .join(' | ');
@@ -323,7 +395,17 @@ export function factsText(
 ): string {
   const rowsOfTable = (table: DetailTable) => owed.filter((ref) => ref.startsWith(`${table.id}:`));
   const inTables = new Set(run.extras.filter((extra) => extra.row).map((extra) => extra.id));
+  const guide = run.guides?.[module.chapter];
+  const lines = (guide?.questions ?? []).map((question) => {
+    const decision = known.has(question.id) ? run.decisions?.[question.id] : undefined;
+    return {
+      ...question,
+      answers: run.answers?.[question.id] ?? [],
+      decided: decision?.choice === 'value' ? decision.value : '',
+    };
+  });
   return [
+    ...(guide ? guideFacts(guide, lines) : []),
     'Entries to write (each once, by its ref in covers):',
     ...owed.filter((ref) => !ref.includes(':') && !inTables.has(ref)).map((ref) => factLine(run, ref, known, mark)),
     ...module.tables.flatMap((id) => {
@@ -344,32 +426,129 @@ export function factsText(
   ].join('\n');
 }
 
-export function writeText(
-  unit: string,
-  chapter: Chapter,
-  module: ManualModule,
-  template: string,
-  facts: string,
-  position: string,
-  mark: string
-): string {
+/** Sections shown of each other chapter; the rest of a long one says little more about it. */
+const SECTIONS_SHOWN = 10;
+
+/** What the other chapters tell: their sections, or the modules of one not written yet. */
+export function otherChapters(run: ManualRun, own: ManualModule, chapters: ReadonlyMap<string, Chapter>): string[] {
+  const lines = run.plan.modules.flatMap(({ chapter: id, name, from }) => {
+    const chapter = chapters.get(id);
+    if (!chapter || id === own.chapter) return [];
+    const sections = [...(run.written[id]?.markdown ?? '').matchAll(/^#+\s+(.+)$/gm)].map(([, title]) => title.trim());
+    const about = sections.length ? sections.slice(0, SECTIONS_SHOWN) : [...new Set([name, ...from])];
+    return [`- ${chapterLabel(chapter)}: ${about.join('; ')}`];
+  });
+  return lines.length ? ['Other chapters of this manual, and what they are about:', ...lines, ''] : [];
+}
+
+const TERMS_SHOWN = 80;
+/** Read from the chapters that stay, to hear how the manual speaks. */
+const SAMPLE_CHARS = 1500;
+
+/** The words the manual has for things so far, and the beginning of the chapters that stay. */
+export function wordsSoFar(run: ManualRun, own: ManualModule, sample: string): string[] {
+  const others = run.plan.modules.filter(({ chapter }) => chapter !== own.chapter);
+  const terms = [...new Set(others.flatMap(({ chapter }) => run.written[chapter]?.terms ?? []))];
+  return [
+    ...(terms.length
+      ? [`Words the other chapters use; call the same things exactly so: ${terms.slice(0, TERMS_SHOWN).join(', ')}`, '']
+      : []),
+    ...(sample
+      ? [
+          'From the chapters that stay as they are; the product, its parts and its covers are called here as they are there:',
+          clip(sample, SAMPLE_CHARS),
+          '',
+        ]
+      : []),
+  ];
+}
+
+/** What the user asks of every manual, in their words. */
+const rulesText = (rules: string): string[] =>
+  rules ? ['What the user asks of every manual (it wins over the advice below where they differ):', rules, ''] : [];
+
+export type WriteInput = {
+  unit: string;
+  chapter: Chapter;
+  module: ManualModule;
+  /** The chapter as the template has it. */
+  template: string;
+  facts: string;
+  /** The user's rules for manuals; empty without any. */
+  rules: string;
+  position: string;
+  /** How an open entry is marked in the text. */
+  mark: string;
+  /** The checklist the facts begin with; `ordered` when it also gives the order. */
+  guide?: ChapterGuide;
+  /** The rest of the manual, from otherChapters and wordsSoFar. */
+  others: readonly string[];
+  /** Whether there are other chapters to write. */
+  shared: boolean;
+};
+
+export function writeText({
+  unit,
+  chapter,
+  module,
+  template,
+  facts,
+  rules,
+  position,
+  mark,
+  guide,
+  others,
+  shared,
+}: WriteInput): string {
   const deeper = '#'.repeat(chapter.level + 1);
   return [
     `Unit ${unit} (${position}): write chapter ${chapterLabel(chapter)} (module "${module.name}").`,
     '',
-    'What the template has there (for another product: take its structure, wording and language, never its values):',
+    'What the template has there (for another product: take its structure, wording, language and level of detail, never its values):',
     template,
     '',
     facts,
     '',
+    ...others,
+    ...rulesText(rules),
+    'How to write it, for somebody who has the product in front of them and does not know it:',
+    '- Begin with a sentence or two on what the chapter is about, then one section for each thing the reader wants to know or do. Entries that belong together share a section; never a heading for every entry.',
+    '- A section tells, as far as the facts have it: what the function is for; how it works, when it starts and ends and what it depends on; how to operate or set it, as numbered steps that name the key, menu or command and say what the product shows then; its settings with default and range, in a table when there are three or more; what the reader sees or finds recorded afterwards; what to take care of, as a note.',
+    ...(guide
+      ? [
+          `- The checklist (Q) says what matters most to the reader: tell every line of it. ${guide.ordered ? 'Its order is the order of the chapter: the sections follow it, each entry goes to the line it belongs to, and what fits none comes after.' : "The order of the sections is that of the template's chapter; what it has no section for gets one."} Lines asked of several things, such as each load profile, are told for every one of them: a section each when there is much to say, one table with a row for each when it is values. Where an answer and an entry differ, the entry holds.`,
+        ]
+      : []),
+    '- Every purpose, default, range, operation, condition and result among the facts belongs in the text. When a section needs more, such as the order of screens, look at the code named with the entry. Leave out what neither says: no general remarks to fill a section, no guesses.',
+    '- Tell what the reader sees, does, sets or can count on. Leave out how the program does it inside: how often it checks or refreshes, its timers, counters and flags, how it orders or combines data, numbers of commands, unless the reader meets it on the display, in data read out, or when setting something. Give a value in one unit, the one a reader thinks in, and in the same one everywhere: "2.8 V", not "2800 mV" or "5 minutes (300 seconds)", also where the facts have it so.',
+    '- Say everything once. What a table tells is not told again in sentences; a sentence only adds what the table cannot say.',
+    ...(shared
+      ? [
+          `- What another chapter is about is told there. Here it gets one sentence with what matters in this chapter, and {{ref:<title of that chapter>}}: a chapter on events gives the codes of a function and when they are recorded, not how that function is set and operated when it has a chapter of its own.${guide ? ' A line of the checklist that asks for such a thing goes in told with that sentence, and also in left_out with "told in <title>", so that its values are not asked for here.' : ''}`,
+        ]
+      : []),
+    '- What the product cannot do or lacks belongs in the text only where the reader would otherwise wait for it or do something wrong, such as "missed entries are not filled in". Do not add that something is not supported, not recorded or not shown for completeness. That a value is fixed is said once, in the table or beside the value.',
+    '- Leave out codes, bits and states that are defined but never occur, and those that are reserved.',
+    '- Do not repeat the words of an entry as the text. Say what happens, in full sentences, with the same word for the same thing throughout this chapter and the manual: the product, a key, a cover, a mode, a state. Mention a table or figure in the text before it.',
+    '',
     `Submit with unit "${unit}" and data:`,
-    '{"markdown": "...", "tables": {"events": {"from": "T3", "columns": [{"title": "Code", "from": "<column of T3>"}, {"title": "Name", "values": {"T3:4": "<text>"}}], "rows": ["T3:4-40"], "like": 1}}, "covers": ["R12", "R14-R20"], "left_out": [{"ref": "R13", "why": "..."}]}',
-    `- markdown: ${deeper} and deeper headings without numbers (the chapter's own heading stays), paragraphs, "- " lists, small | tables |, **bold**. "Table: <caption>" above a table and "Figure: <caption>" below a figure, without numbers.`,
-    '- {{table:events}} alone on a line puts in a table filled from the list. Never copy its rows yourself. A column comes from the list (from), or from values with a text per ref, for example a translation. With both, values only replaces the cells of the refs it names. rows limits it, like is the template table of this chapter it should look like.',
+    `{"markdown": "...", "tables": {"events": {"from": "T3", "columns": [{"title": "Code", "from": "<column of T3>"}, {"title": "Name", "values": {"T3:4": "<text>"}}], "rows": ["T3:4-40"], "like": 1}}, "covers": ["R12", "R14-R20"], "left_out": [{"ref": "R13", "why": "..."}], "terms": ["<word>", "<word>"]${guide ? ', "told": {"Q1": "<heading it is told under>", "Q2": ["<heading>", "<heading>"]}' : ''}}`,
+    `- markdown: ${deeper} and deeper headings without numbers (the chapter's own heading stays), paragraphs, small | tables |, **bold**. "Table: <caption>" above a table and "Figure: <caption>" below a figure, without numbers. No links, code blocks or HTML.`,
+    '- Lists: "1. " for steps and "- " for points, indented by three spaces for each level below. Word counts them, so number every list from 1.',
+    '- Notes: a line that starts with "> **Note:** " or "> **Warning:** " (in the language of the manual, such as "> **注意：** "). Warning is for danger to people, the product or its data.',
+    '- {{ref:<caption or heading, exactly as written>}} inside a sentence or a table cell becomes "Table 3" for a caption, word and number, and "7.2" for a heading, the number only ("see {{ref:<caption>}}", "see section {{ref:Display list}}"; in Chinese "见{{ref:<表的标题>}}", "见第 {{ref:显示列表}} 节", "见第 {{ref:安全须知}} 章"). It takes captions and headings of this chapter and titles of other chapters. Never type such a number.',
+    '- {{table:events}} alone on a line puts in a table filled from the list. Never copy its rows yourself. A column comes from the list (from), or from values with a text per ref, for example a translation. With both, values only replaces the cells of the refs it names. Every cell a reader reads is in the language of the manual: translate those that the list has in another one. rows limits it, like is the template table of this chapter it should look like.',
     '- {{figure:1}} alone on a line keeps picture 1 of the template chapter, and {{keep_table:1}} its whole table 1, for example a table of icons with pictures. Keep one only when it is right for this product.',
+    '- {{new_figure:<what the picture must show>}} alone on a line keeps a place for a picture a person adds later, such as the layout of the keys. Use it only where the text is hard to follow without one, with a "Figure: <caption>" line below.',
     '- "merge": true on a column joins equal cells below each other, for example the names of groups.',
     '- Readers are users of the product: no function names, file names, macros or keys. Do not state what no entry and no code you read says.',
-    `- What the entries above say is decided: state it as plain fact. Say nothing about the requirement list, the code, what was checked, or that something is to be confirmed. Only an entry that is NOT DECIDED is marked ${mark}.`,
+    `- What the entries above say is decided: state it as plain fact. Where a detail of an entry differs from its text, the text holds. Say nothing about the requirement list, the code, what was checked, or that something is to be confirmed. Only an entry that is NOT DECIDED is marked ${mark}.`,
+    ...(guide
+      ? [
+          '- told names for every line of the checklist (Q) the heading of this text it is told under, exactly as written; several when it is told for several things, "" for the text before the first heading.',
+        ]
+      : []),
+    '- terms lists the words this text uses for the product, its keys, covers and parts, its modes, states, events and operations, exactly as written; the next chapters get them.',
     '- covers lists the entries the text presents (rows of filled tables count by themselves). left_out is for entries a user does not need, with the reason.',
   ].join('\n');
 }
@@ -403,23 +582,47 @@ export const problemsText = (problems: readonly string[], shown = 30): string =>
     ...(problems.length > shown ? [`- … ${problems.length - shown} more`] : []),
   ].join('\n');
 
+/** Rows of a table filled by the program that the second reader sees. */
+const REVIEW_ROWS = 60;
+
 /** What the second reader gets: the chapter as written, and what it may say. */
-export function reviewText(unit: string, chapter: Chapter, markdown: string, facts: string): string {
+export function reviewText(
+  unit: string,
+  chapter: Chapter,
+  markdown: string,
+  tables: readonly [name: string, table: FilledTable][],
+  facts: string,
+  rules: string,
+  others: readonly string[]
+): string {
   return [
     `Unit ${unit}: read chapter ${chapterLabel(chapter)} of a user manual that somebody else wrote. You only read; never write files or change code.`,
     '',
-    'The chapter ({{table:...}} and {{figure:...}} are filled in by the program and are not your concern):',
+    'The chapter ({{table:...}}, {{figure:...}}, {{new_figure:...}} and {{ref:...}} are filled in by the program and are not your concern):',
     '<<<',
     markdown,
     '>>>',
+    ...tables.flatMap(([name, { columns, rows }]) => [
+      '',
+      `{{table:${name}}} in the manual:`,
+      ...[columns, ...rows.slice(0, REVIEW_ROWS)].map((row) => `| ${row.join(' | ')} |`),
+      ...(rows.length > REVIEW_ROWS ? [`(${rows.length - REVIEW_ROWS} more rows)`] : []),
+    ]),
     '',
     'What it is based on:',
     facts,
     '',
-    'Look for sentences that a user of the product would be misled by: a value, unit, condition or order that the entries do not say or say otherwise; an entry told wrongly or in half; a contradiction in the chapter; a function name, file name or macro; a remark that is not for the reader, about the requirement list, the code, or what was checked or is to be confirmed (an entry that is NOT DECIDED is marked on purpose); a sentence that cannot be understood. Look into the code when an entry and the text can both be read in more than one way. Style is not your concern.',
+    ...others,
+    ...rulesText(rules),
+    'Look for four things:',
+    '1. Wrong: sentences that a user of the product would be misled by: a value, unit, condition or order that the entries do not say or say otherwise; an entry told wrongly or in half; a contradiction in the chapter; a function name, file name or macro; a remark that is not for the reader, about the requirement list, the code, or what was checked or is to be confirmed (an entry that is NOT DECIDED is marked on purpose); a sentence that cannot be understood; a thing that is called by another word than in the other chapters or elsewhere in this one; words of a table in another language than the manual. Look into the code when an entry and the text can both be read in more than one way. Where a detail of an entry differs from its text, the text holds.',
+    '2. Missing: what the facts have and a user needs, but the chapter does not tell: what a function is for, how to operate it step by step, a default or range, when it happens, what the product shows then. A section that only repeats its entry in other words is one of these. When there is a checklist (Q), go through it line by line: every value, object and case of an answer belongs in the text, except what another chapter is about: one sentence with a reference to that chapter is enough for it.',
+    '3. Too much: how the program does it inside: how often it checks or refreshes, its timers, counters and flags, how it orders or combines data, numbers of commands, when the reader neither sees nor sets it; the same thing told twice, such as values of a table again in sentences, or what another chapter is about; that something is not supported, not recorded or cannot be changed, when no reader would expect it.',
+    '4. Against the rules of the user, when there are any above.',
+    'Do not report a matter of taste, nor something missing that neither the facts nor the code can tell.',
     '',
     `Submit with unit "${unit}" and data (an empty list when all is right):`,
-    '{"problems": [{"quote": "<the words from the chapter, exactly>", "why": "<what is wrong, and what the entry or the code says, with its ref or file:line>"}]}',
+    '{"problems": [{"quote": "<the words from the chapter, exactly>", "why": "<what is wrong, and what the entry or the code says, with its ref or file:line>"}, {"missing": "<what the chapter does not tell, and in which section it belongs>", "why": "<the ref or file:line that has it>"}]}',
   ].join('\n');
 }
 

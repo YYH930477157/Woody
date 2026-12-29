@@ -10,7 +10,6 @@ import type {
   DocSampleFacts,
   DocSamplePart,
   DocSampleSection,
-  DocStandardKind,
 } from '@/common/types/todo/docStandards';
 
 const K = 'settings.docStandards.draft';
@@ -55,8 +54,8 @@ const sectionLine = (t: TFunction, section: DocSampleSection): string => {
  * styles and numbering, header and footer, front matter and the chapters with their tables. The
  * user reads and edits it before saving; the documentation expert follows the saved text.
  */
-export function formatDocDraft(t: TFunction, kind: DocStandardKind, facts: DocSampleFacts): string {
-  const lines: string[] = [t(`${K}.title`, { kind: t(`settings.docStandards.kinds.${kind}`), file: facts.file }), ''];
+export function formatDocDraft(t: TFunction, facts: DocSampleFacts): string {
+  const lines: string[] = [t(`${K}.title`, { file: facts.file }), ''];
 
   lines.push(`## ${t(`${K}.sections.page`)}`);
   if (facts.page) {

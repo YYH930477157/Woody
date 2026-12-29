@@ -20,13 +20,14 @@ import {
   parseXml,
   SEQ_LABEL,
   textOf,
-  W_NS,
+  type Styles,
 } from '@process/services/todo/docSample';
 import type { DocFormat } from '@/common/types/todo/docFormat';
-import type { Content, Run } from './content';
 import { applyFormat } from './format';
 import {
+  chaptersLeft,
   figuresIn,
+  isGuide,
   lookOf,
   looksOf,
   sampleRows,
@@ -38,10 +39,15 @@ import {
   type Looks,
   type WordFile,
 } from './template';
-import { renumberReferences, replaceText } from './references';
+import { cellRuns, NOTE_LABEL, plainCell, plainText, refsIn, type Content, type Run } from './text/content';
+import { createCrossRefs, placeOf, type CrossRefs } from './text/crossRefs';
+import { createLists, type Lists } from './text/lists';
+import { childOf, create, drop, edited, elementsIn, fieldXml, marked, set } from './text/properties';
+import { renumberReferences, replaceText } from './text/references';
+import { closeRuns } from './text/wording';
 import { xmlText } from './workbook';
 import { writeZip, type ZipEntry } from './zip';
-import type { Replacement } from '../types';
+import { goesEverywhere, isBlank, type Replacement } from '../types';
 
 export type FilledTable = { columns: string[]; rows: string[][]; like?: number; merge?: boolean[] };
 export type BuildChapter = { chapter: Chapter; content: Content[]; tables: Record<string, FilledTable> };
@@ -57,41 +63,105 @@ export type BuildInput = {
   mark?: string;
   /** What the user ticked in the document standards; the rest looks like the template. */
   format?: DocFormat;
+  /** The line that stands for a picture a person has to add, given what it shows. */
+  picture: (shows: string) => string;
 };
 
 const WIDTH_FALLBACK = 9000;
 const COLUMN_WEIGHT = { min: 6, max: 42 };
 
-const runXml = (look: Look, text: string, bold = false): string =>
-  `<w:r>${bold ? look.bold : look.rPr}${text
+const runXml = (rPr: string, text: string): string =>
+  `<w:r>${rPr}${text
     .split('\n')
     .map((line) => `<w:t xml:space="preserve">${xmlText(line)}</w:t>`)
     .join('<w:br/>')}</w:r>`;
 
-const paragraphXml = (look: Look, runs: Run[]): string =>
-  `<w:p>${look.pPr}${runs.map((run) => runXml(look, run.text, run.bold)).join('')}</w:p>`;
+const formatOf = (look: Look, { bold, italic }: Run): string =>
+  marked(look.rPr, ...(bold ? (['b'] as const) : []), ...(italic ? (['i'] as const) : []));
+
+const paragraphXml = (look: Look, runs: Run[], show = (run: Run) => runXml(formatOf(look, run), run.text)): string =>
+  `<w:p>${look.pPr}${runs.map(show).join('')}</w:p>`;
 
 const plainRun = (text: string): Run[] => [{ text, bold: false }];
 
-function captionXml(sample: CaptionLook | null, body: Look, text: string): string {
-  if (!sample) return paragraphXml(body, [{ text, bold: true }]);
-  if (sample.numbered) return paragraphXml(sample.look, plainRun(text));
+const CJK = /[\u3400-\u9fff]/;
+
+/** Alone on a line of its own: not indented like text, nor stretched to both sides. */
+const centered = (pPr: string, change: (properties: Element) => void = () => {}): string =>
+  edited(pPr, 'pPr', (properties) => {
+    drop(properties, 'ind');
+    set(childOf(properties, 'ind'), 'firstLineChars', '0');
+    set(childOf(properties, 'ind'), 'firstLine', '0');
+    set(childOf(properties, 'jc'), 'val', 'center');
+    change(properties);
+  });
+
+/** A caption where the template has none to look like: counted by Word all the same. */
+function ownCaption(styles: Styles, body: Look, kind: 'table' | 'figure', chinese: boolean): CaptionLook {
+  const style = [...styles.byId.values()].find(({ name }) => /^(?:caption|题注)$/i.test(name));
+  const label = chinese ? { table: '表', figure: '图' }[kind] : { table: 'Table', figure: 'Figure' }[kind];
+  const pPr = style ? `<w:pPr><w:pStyle w:val="${style.id}"/></w:pPr>` : centered(body.pPr);
+  const look = { pPr, rPr: style ? '' : marked(body.rPr, 'b') };
+  const field = fieldXml(look.rPr, `SEQ ${label} \\* ARABIC`, '<w:t>1</w:t>');
+  const [block] = elementsIn(`<w:p>${look.pPr}${runXml(look.rPr, `${label} `)}${field}</w:p>`);
+  return { position: kind === 'table' ? 'above' : 'below', block, look, numbered: false };
+}
+
+/** `mark` puts a bookmark around what references to the caption show. */
+function captionXml(sample: CaptionLook, text: string, mark: (xml: string) => string): string {
+  const { look } = sample;
+  // A caption stays with the table or picture below it.
+  const pPr = sample.position === 'above' ? edited(look.pPr, 'pPr', (el) => childOf(el, 'keepNext')) : look.pPr;
+  if (sample.numbered) return `<w:p>${pPr}${mark(runXml(look.rPr, text))}</w:p>`;
   // Numbered by a field: keep the paragraph up to the number, and the sign the template puts after it.
   const copy = sample.block.cloneNode(true) as Element;
-  const all = textOf(copy);
-  const label = SEQ_LABEL.exec(all)?.[0] ?? '';
+  const label = SEQ_LABEL.exec(textOf(copy))?.[0] ?? '';
   const sign = /\d(\D*)$/.exec(label)?.[1] || ' ';
-  const children = elementChildren(copy);
-  const last = children.findLastIndex(
-    (el) =>
-      el.localName === 'fldSimple' || descendants(el, 'fldChar').some((mark) => attr(mark, 'fldCharType') === 'end')
-  );
-  for (const el of children.slice(last + 1)) copy.removeChild(el);
   // References point to the caption of the template, not to its copies.
   for (const kind of ['bookmarkStart', 'bookmarkEnd', 'commentRangeStart', 'commentRangeEnd', 'commentReference']) {
-    for (const mark of descendants(copy, kind)) mark.parentNode?.removeChild(mark);
+    for (const el of descendants(copy, kind)) el.parentNode?.removeChild(el);
   }
-  return xmlOf(copy).replace(/<\/w:p>\s*$/, `${runXml(sample.look, `${sign.trimEnd()} ${text}`)}</w:p>`);
+  const children = elementChildren(copy);
+  const last = children.findLastIndex(
+    (el) => el.localName === 'fldSimple' || descendants(el, 'fldChar').some((end) => attr(end, 'fldCharType') === 'end')
+  );
+  const number = children.slice(0, last + 1).filter((el) => el.localName !== 'pPr');
+  return `<w:p>${pPr}${mark(number.map(xmlOf).join(''))}${runXml(look.rPr, `${sign.trimEnd()} ${text}`)}</w:p>`;
+}
+
+const NOTE = { bar: '2F5597', fill: 'EEF3FA' };
+const WARNING = { bar: 'C00000', fill: 'FDF1EF' };
+
+/** A note where the template has none to look like: a bar at the side and a light ground. */
+const ownNote = (body: Look, urgent: boolean): { look: Look; label: string } => {
+  const { bar, fill } = urgent ? WARNING : NOTE;
+  const pPr = edited(body.pPr, 'pPr', (properties) => {
+    for (const name of ['ind', 'jc', 'pBdr', 'shd']) drop(properties, name);
+    const line = childOf(properties, 'pBdr').appendChild(create(properties, 'left'));
+    for (const [name, value] of Object.entries({ val: 'single', sz: '24', space: '8', color: bar }))
+      set(line, name, value);
+    const ground = childOf(properties, 'shd');
+    for (const [name, value] of Object.entries({ val: 'clear', color: 'auto', fill })) set(ground, name, value);
+    const indent = childOf(properties, 'ind');
+    for (const [name, value] of Object.entries({ left: '240', firstLineChars: '0', firstLine: '0' }))
+      set(indent, name, value);
+  });
+  return { look: { ...body, pPr }, label: marked(body.rPr, 'b') };
+};
+
+/** The word a note starts with apart from its text, however the two were set. */
+function noteParts(runs: Run[]): { label: string; text: Run[] } {
+  const label = NOTE_LABEL.exec(runs.map((run) => run.text).join(''))?.[0] ?? '';
+  let left = label.length;
+  const text = runs.map((run) => {
+    const taken = Math.min(left, run.text.length);
+    left -= taken;
+    return { ...run, text: run.text.slice(taken) };
+  });
+  const rest = text.filter((run) => run.text || run.ref);
+  // A Chinese colon takes the room of the space that follows a Latin one.
+  if (/[：！]$/.test(label) && rest[0]) rest[0] = { ...rest[0], text: rest[0].text.trimStart() };
+  return { label, text: rest };
 }
 
 /** Characters as wide as Latin letters: a Chinese one counts twice. */
@@ -100,7 +170,10 @@ const widthOf = (text: string): number =>
 
 function columnWidths(rows: string[][], total: number): number[] {
   const weights = rows[0].map((_, column) =>
-    Math.min(COLUMN_WEIGHT.max, Math.max(COLUMN_WEIGHT.min, ...rows.map((row) => widthOf(row[column] ?? '') + 2)))
+    Math.min(
+      COLUMN_WEIGHT.max,
+      Math.max(COLUMN_WEIGHT.min, ...rows.map((row) => widthOf(plainCell(row[column] ?? '')) + 2))
+    )
   );
   const sum = weights.reduce((a, b) => a + b, 0);
   return weights.map((weight) => Math.floor((weight / sum) * total));
@@ -122,8 +195,17 @@ export function mergedRows({ rows, merge }: FilledTable): (string | null)[][] {
   });
 }
 
+/** Makes a paragraph with its references. */
+type Write = (look: Look, runs: Run[]) => string;
+
 /** A cell that looks like the sample's cell in the same place. */
-function cellXml(sample: Element | undefined, text: string | null, width: number, merge: boolean): string {
+function cellXml(
+  write: Write,
+  sample: Element | undefined,
+  text: string | null,
+  width: number,
+  merge: boolean
+): string {
   const properties = firstChild(sample, 'tcPr');
   const kept = elementChildren(properties)
     .filter((el) => !SPANS.has(el.localName))
@@ -131,10 +213,11 @@ function cellXml(sample: Element | undefined, text: string | null, width: number
     .join('');
   const paragraph = elementChildren(sample, 'p')[0];
   const span = merge ? `<w:vMerge${text === null ? '' : ' w:val="restart"'}/>` : '';
-  return `<w:tc><w:tcPr><w:tcW w:w="${width}" w:type="dxa"/>${span}${kept}</w:tcPr>${paragraphXml(lookOf(paragraph), text ? plainRun(text) : [])}</w:tc>`;
+  return `<w:tc><w:tcPr><w:tcW w:w="${width}" w:type="dxa"/>${span}${kept}</w:tcPr>${write(lookOf(paragraph), cellRuns(text ?? ''))}</w:tc>`;
 }
 
 function rowXml(
+  write: Write,
   sample: Element | null,
   texts: (string | null)[],
   widths: number[],
@@ -147,7 +230,7 @@ function rowXml(
     .join('');
   const cells = cellsOf(sample ?? undefined);
   const trPr = properties || header ? `<w:trPr>${properties}${header ? '<w:tblHeader/>' : ''}</w:trPr>` : '';
-  return `<w:tr>${trPr}${texts.map((text, index) => cellXml(cells[index] ?? cells.at(-1), text, widths[index], Boolean(merge[index]))).join('')}</w:tr>`;
+  return `<w:tr>${trPr}${texts.map((text, index) => cellXml(write, cells[index] ?? cells.at(-1), text, widths[index], Boolean(merge[index]))).join('')}</w:tr>`;
 }
 
 const GRID_TABLE = `<w:tblPr><w:tblW w:w="5000" w:type="pct"/><w:tblBorders>${[
@@ -161,42 +244,77 @@ const GRID_TABLE = `<w:tblPr><w:tblW w:w="5000" w:type="pct"/><w:tblBorders>${[
   .map((side) => `<w:${side} w:val="single" w:sz="4" w:space="0" w:color="auto"/>`)
   .join('')}</w:tblBorders></w:tblPr>`;
 
-function tableXml(sample: Element | undefined, table: FilledTable): string {
+function tableXml(write: Write, sample: Element | undefined, table: FilledTable): string {
   const samples = sample ? sampleRows(sample) : null;
   const grid = elementChildren(firstChild(sample, 'tblGrid'), 'gridCol').reduce(
     (sum, column) => sum + (Number(attr(column, 'w')) || 0),
     0
   );
   const widths = columnWidths([table.columns, ...table.rows], grid || WIDTH_FALLBACK);
-  const body = mergedRows(table).map((row) => rowXml(samples?.row ?? null, row, widths, false, table.merge));
+  const body = mergedRows(table).map((row) => rowXml(write, samples?.row ?? null, row, widths, false, table.merge));
   return (
     `<w:tbl>${samples ? xmlOf(firstChild(sample, 'tblPr')) : GRID_TABLE}` +
     `<w:tblGrid>${widths.map((width) => `<w:gridCol w:w="${width}"/>`).join('')}</w:tblGrid>` +
-    `${rowXml(samples?.header ?? null, table.columns, widths, true)}${body.join('')}</w:tbl>`
+    `${rowXml(write, samples?.header ?? null, table.columns, widths, true)}${body.join('')}</w:tbl>`
   );
 }
 
+type Writer = {
+  word: WordFile;
+  refs: CrossRefs;
+  lists: Lists;
+  /** The chapters of the template the manual has. */
+  chapters: readonly Chapter[];
+  positions: NonNullable<DocFormat['caption']>;
+  picture: BuildInput['picture'];
+  /** References whose place is not in the manual. */
+  lost: Set<string>;
+};
+
 /** The chapter's content as body elements. */
-function contentXml(
-  word: WordFile,
-  looks: Looks,
-  { chapter, content, tables }: BuildChapter,
-  positions: DocFormat['caption'] = {}
-): string {
+function contentXml(writer: Writer, { chapter, content, tables }: BuildChapter): string {
+  const { word, refs, lists, positions } = writer;
+  const looks: Looks = looksOf(word, chapter);
+  const listLook = lists.chapter(looks, looks.body);
+  const chinese = CJK.test(content.map(plainText).join(''));
   const all = tablesIn(word, chapter);
   const own = all.filter((table) => sampleRows(table));
   const anywhere = word.elements
     .slice(word.chapters[0]?.start ?? 0)
     .filter((el) => el.localName === 'tbl' && sampleRows(el));
   const figures = figuresIn(word, chapter);
-  const withCaption = (xml: string, caption: string) => {
-    const look = looks.caption('table');
-    const line = caption ? captionXml(look, looks.body, caption) : '';
+  const placeIn = (run: Run | undefined) =>
+    run?.ref === undefined ? null : placeOf(run.ref, content, writer.chapters);
+  const text = (look: Look, runs: Run[]) => {
+    const closed = closeRuns(runs, (run) => {
+      const place = placeIn(run);
+      if (!place || !('caption' in place)) return null;
+      return place.kind === 'figure' || place.kind === 'new_figure' ? 'figure' : 'table';
+    });
+    return paragraphXml(look, closed, (run) => {
+      const place = placeIn(run);
+      if (run.ref !== undefined && !place) writer.lost.add(run.ref);
+      const shown = runXml(formatOf(look, run), run.ref ?? run.text);
+      return place ? refs.field(place, shown) : shown;
+    });
+  };
+  const captionOf = (part: Extract<Content, { caption: string }>, kind: 'table' | 'figure') => {
+    const look = looks.caption(kind) ?? ownCaption(word.styles, looks.body, kind, chinese);
+    const position = positions[`${kind}_position`] ?? look.position;
+    const line = part.caption ? captionXml({ ...look, position }, part.caption, (xml) => refs.mark(part, xml)) : '';
+    return { line, position };
+  };
+  const withCaption = (xml: string, part: Extract<Content, { caption: string }>) => {
+    const { line, position } = captionOf(part, 'table');
     // Word joins tables that touch, so an empty line follows when no caption does.
     const gap = paragraphXml(looks.body, []);
-    return (positions.table_position ?? look?.position) === 'below' ? `${xml}${line || gap}` : `${line}${xml}${gap}`;
+    return position === 'below' ? `${xml}${line || gap}` : `${line}${xml}${gap}`;
   };
-  const table = (filled: FilledTable, caption: string) => {
+  const picture = (xml: string, part: Extract<Content, { caption: string }>) => {
+    const { line, position } = captionOf(part, 'figure');
+    return position === 'above' ? line + xml : xml + line;
+  };
+  const table = (filled: FilledTable, part: Extract<Content, { caption: string }>) => {
     const columns = filled.columns.length;
     // Without a choice: the chapter's table with as many columns, its first one, then any of the template's.
     const sample =
@@ -204,45 +322,47 @@ function contentXml(
       own.find((el) => cellsOf(sampleRows(el)?.header).length === columns) ??
       own[0] ??
       anywhere[0];
-    return withCaption(tableXml(sample, filled), caption);
+    return withCaption(tableXml(text, sample, filled), part);
   };
   return content
     .map((part) => {
       switch (part.kind) {
         case 'heading': {
           const look = looks.heading(part.level);
-          return look
-            ? paragraphXml(look, plainRun(part.text))
-            : paragraphXml(looks.body, [{ text: part.text, bold: true }]);
+          const run = runXml(look ? look.rPr : marked(looks.body.rPr, 'b'), part.text);
+          return `<w:p>${(look ?? looks.body).pPr}${refs.mark(part, run)}</w:p>`;
         }
         case 'para':
-          return paragraphXml(looks.body, part.runs);
-        case 'bullet':
-          return looks.bullet
-            ? paragraphXml(looks.bullet, part.runs)
-            : paragraphXml(looks.body, [{ text: '• ', bold: false }, ...part.runs]);
+          return text(looks.body, part.runs);
+        case 'item':
+          return text(listLook(part), part.runs);
+        case 'note': {
+          const { look, label } = looks.note(part.urgent) ?? ownNote(looks.body, part.urgent);
+          const { label: word_, text: rest } = noteParts(part.runs);
+          const start = word_ ? runXml(label, word_) : '';
+          return text(look, rest).replace(`<w:p>${look.pPr}`, (before) => before + start);
+        }
         case 'table':
-          return table({ columns: part.rows[0], rows: part.rows.slice(1) }, part.caption);
+          return table({ columns: part.rows[0], rows: part.rows.slice(1) }, part);
         case 'filled':
-          return table(tables[part.name], part.caption);
+          return table(tables[part.name], part);
         case 'kept':
-          return withCaption(xmlOf(all[part.number - 1] ?? null), part.caption);
+          return withCaption(xmlOf(all[part.number - 1] ?? null), part);
+        case 'figure':
+          return picture(xmlOf(figures[part.number - 1] ?? null), part);
         default: {
-          const look = looks.caption('figure');
-          const picture = xmlOf(figures[part.number - 1] ?? null);
-          const line = part.caption ? captionXml(look, looks.body, part.caption) : '';
-          return (positions.figure_position ?? look?.position) === 'above' ? line + picture : picture + line;
+          const look = {
+            pPr: centered(looks.body.pPr),
+            rPr: edited(looks.body.rPr, 'rPr', (rPr) => set(childOf(rPr, 'highlight'), 'val', 'yellow')),
+          };
+          return picture(paragraphXml(look, plainRun(writer.picture(part.shows))), part);
         }
       }
     })
     .join('');
 }
 
-/** Elements for the document, read from XML that uses the `w:` prefix. */
-function elementsFrom(doc: Document, xml: string): Node[] {
-  const root = parseXml(`<root xmlns:w="${W_NS}">${xml}</root>`).documentElement;
-  return Array.from(root.childNodes).map((node) => doc.importNode(node, true));
-}
+const elementsFrom = (doc: Document, xml: string): Node[] => elementsIn(xml).map((node) => doc.importNode(node, true));
 
 const sectionOf = (el: Element): Element | null =>
   el.localName === 'p' ? firstChild(firstChild(el, 'pPr'), 'sectPr') : el.localName === 'sectPr' ? el : null;
@@ -301,7 +421,7 @@ const withUpdateFields = (xml: string): string =>
 export type Built = {
   /** Cover texts the template does not have. */
   notFound: string[];
-  /** References to tables and figures that the manual no longer has. */
+  /** References to tables, figures and chapters that the manual does not have. */
   lost: string[];
 };
 
@@ -312,16 +432,37 @@ export async function buildWord(word: WordFile, file: string, input: BuildInput)
   const front = elements.slice(0, word.chapters[0]?.start ?? elements.length);
   // Before the new text goes in: what comes from the list and the code stays as it is.
   const inBody = new Map(
-    input.cover.filter(({ everywhere }) => everywhere).map((entry) => [entry, replaceText(body, entry.from, entry.to)])
+    input.cover.filter(goesEverywhere).map((entry) => [entry, replaceText(body, entry.from, entry.to)])
   );
   const { format } = input;
-  const pieces = input.written.map((entry) => ({
-    entry,
-    xml: contentXml(word, looksOf(word, entry.chapter), entry, format?.caption),
-  }));
+  const byHand = input.byHand?.chapters ?? [];
+  const refs = createCrossRefs(word);
+  const lists = createLists(word);
+  const writer: Writer = {
+    word,
+    refs,
+    lists,
+    chapters: chaptersLeft(
+      word,
+      input.written.map(({ chapter }) => chapter),
+      input.removed
+    ),
+    positions: format?.caption ?? {},
+    picture: input.picture,
+    lost: new Set(),
+  };
+  for (const { content, tables } of input.written) {
+    for (const name of refsIn(content, Object.values(tables))) {
+      const place = placeOf(name, content, writer.chapters);
+      if (place) refs.use(place);
+    }
+  }
+  refs.markChapters();
+  const pieces = input.written.map((entry) => ({ entry, xml: contentXml(writer, entry) }));
+  lists.save();
   const written = new Set<Node>();
   const filled: Element[] = [];
-  for (const chapter of input.byHand?.chapters ?? []) {
+  for (const chapter of byHand) {
     const line = paragraphXml(looksOf(word, chapter).body, [{ text: input.byHand!.mark, bold: true }]);
     for (const node of elementsFrom(doc, line)) body.insertBefore(node, elements[chapter.start + 1] ?? null);
   }
@@ -337,9 +478,18 @@ export async function buildWord(word: WordFile, file: string, input: BuildInput)
     replaceRange(word, entry.chapter.start + 1, entry.chapter.end, nodes);
   }
   for (const chapter of input.removed) replaceRange(word, chapter.start, chapter.end, []);
+  // Notes to the writer stay only where a person still has to write.
+  const left = new Set<Node>(Array.from(body.childNodes));
+  elements.forEach((el, index) => {
+    const wanted = byHand.some(({ start, end }) => index >= start && index < end);
+    if (left.has(el) && !wanted && isGuide(word, el)) body.removeChild(el);
+  });
+  // A blank of the template the writer took over is filled in like the others.
+  for (const { from, to } of input.cover.filter(isBlank)) replaceText(body, from, to);
   dropHalfRanges(body);
   if (format) applyFormat(word, format, written, filled);
-  const lost = renumber();
+  const lost = [...renumber(), ...writer.lost];
+  refs.fill();
 
   const edges = word.entries
     .filter((entry) => /^word\/(?:header|footer)\d*\.xml$/.test(entry.name))
@@ -355,8 +505,8 @@ export async function buildWord(word: WordFile, file: string, input: BuildInput)
     for (const { doc: header } of headers) {
       const paragraph = descendants(header, 'p').at(-1);
       if (!paragraph) continue;
-      for (const run of elementsFrom(header, runXml(lookOf(paragraph), ` ${input.mark}`, true)))
-        paragraph.appendChild(run);
+      const [run] = elementsFrom(header, runXml(marked(lookOf(paragraph).rPr, 'b'), ` ${input.mark}`));
+      paragraph.appendChild(run);
     }
     if (headers.length === 0) {
       const [line] = elementsFrom(doc, paragraphXml(lookOf(null), [{ text: input.mark, bold: true }]));

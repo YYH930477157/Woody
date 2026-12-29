@@ -1,0 +1,131 @@
+/**
+ * @license
+ * Copyright 2026 AionUi (aionui.com)
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/** What an agent reads about a chapter's checklist: the lines to answer, and the answers to write from. */
+
+import type { ChapterGuide, GuideAnswer, GuideQuestion, ManualRun } from '../../types';
+import { labelOf, openQuestions } from '../answers';
+import type { CheckUnit } from '../index';
+
+const oneLine = (text: string): string => text.replace(/\s*\n\s*/g, ' / ').trim();
+const clip = (text: string, most: number): string => (text.length > most ? `${text.slice(0, most)}…` : text);
+const KNOWN_SHOWN = 240;
+
+const saysOf = ({ state, text, names }: GuideAnswer): string =>
+  state === 'none'
+    ? `none${text ? `: ${oneLine(text)}` : ''}`
+    : [names?.join('; '), oneLine(text)].filter(Boolean).join('. ');
+
+/** Answers that are the same for several things, as one. */
+function joined(answers: readonly GuideAnswer[]): GuideAnswer[] {
+  const out = new Map<string, GuideAnswer>();
+  for (const answer of answers) {
+    const key = JSON.stringify([answer.state, answer.text, answer.names, answer.refs]);
+    const same = out.get(key);
+    out.set(key, same ? { ...same, of: [same.of, answer.of].filter(Boolean).join(', ') } : answer);
+  }
+  return [...out.values()];
+}
+
+/** An answer in short, for one who looks at the line again. */
+export const earlierAnswers = (answers: readonly GuideAnswer[]): string =>
+  clip(
+    joined(answers)
+      .map((answer) => `${answer.of ? `${answer.of}: ` : ''}${saysOf(answer)}`)
+      .join(' | '),
+    600
+  );
+
+/**
+ * The lines of a checklist for the one who reads the code. `known`: what the entries of the
+ * module already say, by ref.
+ */
+export function questionsText(run: ManualRun, unit: CheckUnit, known: readonly string[]): string[] {
+  const { names = [] } = run.guides?.[unit.module.chapter] ?? {};
+  const open = openQuestions(run, unit.questions);
+  const isOpen = (id: string) => open.some((entry) => entry.id === id);
+  const started = unit.questions.some(({ id }) => run.answers?.[id]);
+  const line = ({ id, text, names: isGroup, each }: GuideQuestion): string => {
+    const about = each ? (run.answers?.[each]?.[0]?.names ?? []) : [];
+    const what = isGroup
+      ? '[name what there is] '
+      : each
+        ? `[for each of ${each}${about.length ? `: ${about.join(', ')}` : ''}] `
+        : '';
+    const earlier = run.update?.questions?.[id] ?? [];
+    return `${id} ${what}${text}${earlier.length ? ` [the code behind it may have changed; earlier answer: ${earlierAnswers(earlier)}]` : ''}`;
+  };
+  return [
+    `The chapter is written from the answers to this checklist (${names.join(', ')}). Answer each line from the code: read all of the module, not only what the entries of the list are about.`,
+    '',
+    ...unit.questions.map(line),
+    ...(started
+      ? [
+          '',
+          `Answered already: ${
+            unit.questions
+              .filter(({ id }) => !isOpen(id))
+              .map(({ id }) => id)
+              .join(', ') || 'none in full'
+          }. Still open: ${open.map(labelOf).join(', ')}.`,
+        ]
+      : []),
+    ...(known.length
+      ? ['', 'What the entries of this module say already:', ...known.map((entry) => clip(entry, KNOWN_SHOWN))]
+      : []),
+    '',
+    `Submit with unit "${unit.id}" and data (as many answers at a time as you like; what holds is kept):`,
+    '{"answers": [{"q": "Q1", "names": ["<one>", "<another>"], "evidence": [{"file": "src/a.c", "line": 12, "seen": "<text on that line>"}]}, {"q": "Q2", "of": "<one of the names>", "text": "...", "refs": ["R3"], "evidence": [...]}, {"q": "Q9", "state": "none", "searched": ["<name>", "<text>"]}]}',
+    '- text: the whole answer for a reader of the manual: every value with its unit, every object by its name, steps in order with what the product shows; no names from the code, and not how the program does it inside. Where a line asks for a table, give every row on a line of its own, cells separated by " | ".',
+    '- names: everything of the kind that this build has, in words a reader understands, the most important first. of: one of these names, several as a list, or left out when the answer holds for all of them. Never send the same text again for each.',
+    '- refs: entries that say it, or a part of it. evidence can be left out when they say all of it.',
+    '- Leave out what is only defined in the code and never happens in this build.',
+    '- Doing nothing is an answer too: when the product does not fill in entries it missed, say so in text, with evidence of the code that runs instead.',
+    '- state "none": the product has nothing of the kind. Give in searched at least two names or texts you searched for, or evidence of what switches it off.',
+    '- state "unclear": neither the code nor the list can tell, for example because the hardware decides it. In text, ask the user one plain question, then say in one more sentence what is known; no list of what you searched. Never guess, and never write "to be confirmed" into an answer that is told.',
+    'seen is compared with the file, and the line must be compiled in this build.',
+  ];
+}
+
+/** A line of the checklist as the writer gets it; `decided` is what the user said about it. */
+export type GuideFact = GuideQuestion & { answers: GuideAnswer[]; decided: string };
+
+const seen = ({ refs }: GuideAnswer): string => (refs.length ? ` (${refs.join(', ')})` : '');
+const told = ({ answers }: GuideFact) => joined(answers.filter(({ state }) => state === 'told'));
+
+/** The checklist with its answers, for the one who writes the chapter. */
+export function guideFacts(guide: ChapterGuide, facts: readonly GuideFact[]): string[] {
+  const lines = facts.flatMap((fact): string[] => {
+    const { id, text, each, decided } = fact;
+    const answers = told(fact);
+    if (answers.length === 0 && !decided) return [];
+    const indent = each ? '  ' : '';
+    const [first] = answers;
+    const own = decided ? [`${indent}  ${oneLine(decided)}`] : [];
+    if (first && !first.of) return [`${id} ${text}: ${saysOf(first)}${seen(first)}`, ...own];
+    return [
+      `${indent}${id} ${text}:`,
+      ...answers.map((answer) => `${indent}  ${answer.of}: ${saysOf(answer)}${seen(answer)}`),
+      ...own,
+    ];
+  });
+  const missing = facts.filter(({ answers }) => answers.some(({ state }) => state === 'none'));
+  return [
+    `The checklist of this chapter (${guide.names.join(', ')}) with what the product has${guide.ordered ? ', in the order it is to be told' : ''}:`,
+    ...lines,
+    ...(missing.length
+      ? [
+          `The product has nothing of these; say so only where a reader would look for it: ${missing
+            .map(({ id, text, answers }) => {
+              const about = answers.flatMap(({ state, of }) => (state === 'none' && of ? [of] : []));
+              return `${id} ${text}${about.length ? ` (${about.join(', ')})` : ''}`;
+            })
+            .join('; ')}`,
+        ]
+      : []),
+    '',
+  ];
+}

@@ -87,7 +87,12 @@ const view = (over: Partial<ManualView> = {}): ManualView => ({
   built: null,
   ...over,
 });
-const state = (over: Partial<ManualState> = {}): ManualState => ({ template: true, run: view(), drive: null, ...over });
+const state = (over: Partial<ManualState> = {}): ManualState => ({
+  template: { name: 'Manual.docx' },
+  run: view(),
+  drive: null,
+  ...over,
+});
 const wrap = (node: React.ReactNode) =>
   render(
     <SWRConfig value={{ provider: () => new Map() }}>
@@ -241,7 +246,7 @@ describe('starting a manual', () => {
   });
 
   it('says what is still missing while it cannot start', async () => {
-    show({ template: false, run: null });
+    show({ run: null });
     const missing = () => screen.getByTestId('manual-start-missing').textContent;
     await waitFor(() => expect(missing()).toContain('missingFirst'));
     cleanup();
@@ -263,12 +268,18 @@ describe('starting a manual', () => {
     expect(mocks.start.mock.calls[0][0].output).toBe('D:\\out\\V2 final.docx');
   });
 
-  it('cannot start without a template, without a type or with a list that cannot be read', async () => {
+  it.each([
+    [{ name: 'Manual.docx' }, 'Manual.docx'],
+    [{ builtin: 'zh' as const }, 'manualDrive.start.builtin.zh'],
+  ])('names the template and needs none of the user: %o', async (template, shown) => {
     mocks.listInfo.mockResolvedValue(info);
-    show({ template: false });
-    await screen.findByText('1P');
-    expect(begin().disabled).toBe(true);
-    cleanup();
+    show({ template });
+    await waitFor(() => expect(begin().disabled).toBe(false));
+    expect(screen.getByTestId('manual-start-template').textContent).toBe(shown);
+  });
+
+  it('cannot start without a type or with a list that cannot be read', async () => {
+    mocks.listInfo.mockResolvedValue(info);
     show({ run: view({ types: [] }) });
     await screen.findByText('1P');
     expect(begin().disabled).toBe(true);

@@ -15,7 +15,7 @@ import type { TTeam } from '@/common/types/team/teamTypes';
 import type { WorkbenchDocument, WorkbenchDocumentList } from '@/common/types/todo/workbench';
 import { getConversationCreateErrorMessage } from '@renderer/pages/conversation/utils/conversationCreateError';
 import { WORKBENCH_SETTINGS_KEY, type WorkbenchEntry } from '@renderer/pages/todo/workbench/useWorkbenches';
-import { addDocExpert, docTaskFileName, docTaskMessage, findDocExpert, type DocTaskKind } from '../docTasks';
+import { addDocExpert, findDocExpert, manualFileName, manualTaskMessage } from '../docTasks';
 import { useWorkbenchDocuments } from '../useWorkbenchData';
 import LibraryPanel from './LibraryPanel';
 import ManualRun from './ManualRun';
@@ -55,13 +55,6 @@ export function useChooseRequirementsFolder(team: TTeam) {
     }
   };
 }
-
-/** The button of each of the expert's jobs. */
-const TASK_LABELS: Record<DocTaskKind, string> = {
-  manual: 'team.workbench.docs.writeManual',
-  spec: 'team.workbench.docs.writeSpec',
-  check: 'team.workbench.docs.checkRequirements',
-};
 
 const formatModified = (at: number, locale: string): string =>
   new Intl.DateTimeFormat(locale, { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).format(
@@ -173,9 +166,9 @@ export function RequirementsFolder({ workbench, compact }: { workbench: Workbenc
 }
 
 /**
- * The documentation expert's jobs, and the files the team produced. Each job is a message to the
- * expert with the folders and the file to write; the expert's chat opens afterwards. The expert
- * follows the document standards set in Settings, which the link opens.
+ * The documentation expert's user manual, and the files the team produced. Without a requirement
+ * list the task is a message to the expert with the folders and the file to write; the expert's chat
+ * opens afterwards. The expert follows the document standards set in Settings, which the link opens.
  */
 export function DocExpertPanel({
   workbench,
@@ -195,7 +188,7 @@ export function DocExpertPanel({
   const { mutate } = useSWRConfig();
   const { team, settings } = workbench;
   const expert = findDocExpert(team);
-  const [busy, setBusy] = useState<DocTaskKind | 'add' | null>(null);
+  const [busy, setBusy] = useState<'manual' | 'add' | null>(null);
   const requirementsDir = settings.requirements_dir;
   const manual = useManualRun(team.id);
   const [starting, setStarting] = useState(false);
@@ -206,7 +199,7 @@ export function DocExpertPanel({
     const separator = team.workspace.includes('\\') ? '\\' : '/';
     // Never the requirement folder: it only holds what the team was given.
     const dir = outputs?.dir ?? [team.workspace.replace(/[\\/]+$/, ''), '.woody', 'manual'].join(separator);
-    return `${dir.replace(/[\\/]+$/, '')}${separator}${docTaskFileName(t, 'manual', team.name)}`;
+    return `${dir.replace(/[\\/]+$/, '')}${separator}${manualFileName(t, team.name)}`;
   };
 
   const add = async () => {
@@ -222,16 +215,16 @@ export function DocExpertPanel({
     }
   };
 
-  const run = async (kind: DocTaskKind) => {
+  const sendTask = async () => {
     if (!expert || !requirementsDir) return;
-    setBusy(kind);
+    setBusy('manual');
     try {
-      const input = docTaskMessage(t, kind, {
+      const input = manualTaskMessage(t, {
         workbenchName: team.name,
         codeFolder: team.workspace,
         requirementsDir,
         outputDir: outputs?.dir ?? null,
-        fileName: docTaskFileName(t, kind, team.name),
+        fileName: manualFileName(t, team.name),
       });
       await ipcBridge.team.sendMessageToAgent.invoke({ team_id: team.id, slot_id: expert.slot_id, input });
       Message.success(t('team.workbench.docs.sent', { name: expert.assistant_name }));
@@ -246,29 +239,18 @@ export function DocExpertPanel({
 
   // A manual in work has its own card, with what can be done about it.
   const inWork = Boolean(manual.state?.run || manual.state?.drive);
-  const jobs: DocTaskKind[] = inWork ? ['spec', 'check'] : ['manual', 'spec', 'check'];
-  const disabledReason = !requirementsDir ? t('team.workbench.docs.needFolder') : null;
-  const action = (kind: DocTaskKind) => {
-    const button = (
-      <Button
-        size='small'
-        type={kind === 'manual' ? 'primary' : 'secondary'}
-        loading={busy === kind}
-        disabled={Boolean(disabledReason) || (busy !== null && busy !== kind)}
-        data-testid={`workbench-doc-${kind}`}
-        onClick={() => (kind === 'manual' && manual.state ? setStarting(true) : void run(kind))}
-      >
-        {t(TASK_LABELS[kind])}
-      </Button>
-    );
-    return disabledReason ? (
-      <Tooltip key={kind} content={disabledReason}>
-        <span>{button}</span>
-      </Tooltip>
-    ) : (
-      <React.Fragment key={kind}>{button}</React.Fragment>
-    );
-  };
+  const writeManual = (
+    <Button
+      size='small'
+      type='primary'
+      loading={busy === 'manual'}
+      disabled={!requirementsDir}
+      data-testid='workbench-doc-manual'
+      onClick={() => (manual.state ? setStarting(true) : void sendTask())}
+    >
+      {t('team.workbench.docs.writeManual')}
+    </Button>
+  );
 
   return (
     <div
@@ -295,9 +277,18 @@ export function DocExpertPanel({
           </Button>
         )}
       </div>
-      {expert ? (
-        <div className='flex flex-wrap gap-8px'>{jobs.map(action)}</div>
-      ) : (
+      {expert && !inWork && (
+        <div>
+          {requirementsDir ? (
+            writeManual
+          ) : (
+            <Tooltip content={t('team.workbench.docs.needFolder')}>
+              <span>{writeManual}</span>
+            </Tooltip>
+          )}
+        </div>
+      )}
+      {!expert && (
         <div className='flex items-center gap-10px flex-wrap'>
           <span className='text-12px text-t-secondary'>{t('team.workbench.docs.noExpert')}</span>
           <Button
@@ -344,7 +335,7 @@ export function DocExpertPanel({
           }}
           onWithout={() => {
             setStarting(false);
-            void run('manual');
+            void sendTask();
           }}
         />
       )}

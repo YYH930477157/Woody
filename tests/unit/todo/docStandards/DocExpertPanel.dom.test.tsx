@@ -15,9 +15,7 @@ import type { WorkbenchEntry } from '@/renderer/pages/todo/workbench/useWorkbenc
 const mocks = vi.hoisted(() => ({ manual: vi.fn(), send: vi.fn(), success: vi.fn(), error: vi.fn() }));
 
 vi.mock('react-i18next', () => ({
-  useTranslation: () => ({
-    t: (key: string, options?: Record<string, unknown>) => (options?.kind ? `${key}:${options.kind}` : key),
-  }),
+  useTranslation: () => ({ t: (key: string) => key }),
 }));
 vi.mock('@arco-design/web-react', async () => {
   const actual = await vi.importActual<typeof import('@arco-design/web-react')>('@arco-design/web-react');
@@ -48,7 +46,7 @@ const workbench: WorkbenchEntry = {
   names: ['北辰 A1'],
 };
 
-const renderPanel = () =>
+const renderPanel = (entry: WorkbenchEntry = workbench) =>
   render(
     <SWRConfig value={{ provider: () => new Map() }}>
       <MemoryRouter initialEntries={['/team/team-1']}>
@@ -56,7 +54,7 @@ const renderPanel = () =>
           <Route
             path='/team/:id'
             element={
-              <DocExpertPanel workbench={workbench} outputs={undefined} outputsLoading={false} onOpenMember={vi.fn()} />
+              <DocExpertPanel workbench={entry} outputs={undefined} outputsLoading={false} onOpenMember={vi.fn()} />
             }
           />
           <Route path='/settings/doc-standards' element={<div data-testid='standards-page' />} />
@@ -71,14 +69,19 @@ afterEach(() => {
 });
 
 describe('the documentation expert on the workbench', () => {
-  it('sends the order specification task, naming the spec standard', async () => {
+  it('sends the manual task to the expert, naming the standard', async () => {
     mocks.send.mockResolvedValue({});
     renderPanel();
-    fireEvent.click(screen.getByTestId('workbench-doc-spec'));
+    fireEvent.click(screen.getByTestId('workbench-doc-manual'));
     await waitFor(() => expect(mocks.send).toHaveBeenCalledTimes(1));
     const { input, slot_id } = mocks.send.mock.calls[0][0];
     expect(slot_id).toBe('slot-doc');
-    expect(input).toContain('team.workbench.docs.task.standard:spec');
+    expect(input).toContain('team.workbench.docs.task.standard');
+  });
+
+  it('cannot start a manual before the requirement folder is chosen', () => {
+    renderPanel({ ...workbench, settings: { ...workbench.settings, requirements_dir: null } });
+    expect((screen.getByTestId('workbench-doc-manual') as HTMLButtonElement).disabled).toBe(true);
   });
 
   it('says so when the task cannot be sent', async () => {
@@ -94,7 +97,6 @@ describe('the documentation expert on the workbench', () => {
     renderPanel();
     await screen.findByTestId('manual-run');
     expect(screen.queryByTestId('workbench-doc-manual')).toBeNull();
-    expect(screen.getByTestId('workbench-doc-spec')).toBeTruthy();
   });
 
   it('opens the document standards from the panel', async () => {

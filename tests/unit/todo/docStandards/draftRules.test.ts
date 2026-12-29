@@ -90,26 +90,26 @@ const FACTS: DocSampleFacts = {
 describe('draft rules from a sample document', () => {
   it('writes every fact with a translated line, leaving no key or placeholder behind', () => {
     for (const t of [zh, en]) {
-      const draft = formatDocDraft(t, 'manual', FACTS);
+      const draft = formatDocDraft(t, FACTS);
       expect(draft).not.toMatch(/settings\.docStandards|\{\{/);
     }
   });
 
   it('leaves fonts, fills and borders to the format choices', () => {
-    const draft = formatDocDraft(zh, 'manual', FACTS);
+    const draft = formatDocDraft(zh, FACTS);
     expect(draft).toContain('- 1 级标题：样式“heading 1”，编号形如 1\n');
     expect(draft).toContain('- 样例里有 54 个表格，格式见上面的选项');
     for (const part of ['Arial', '宋体', '磅', 'D9D9D9', '底色']) expect(draft).not.toContain(part);
   });
 
   it('says what a caption looks like and that Word numbers it', () => {
-    const draft = formatDocDraft(zh, 'manual', FACTS);
+    const draft = formatDocDraft(zh, FACTS);
     expect(draft).toContain('- 表格标题：样式“表格”，写成“Table 1 - 标题文字”\n');
     expect(draft).toContain('不要手写编号');
   });
 
   it('lists the chapters indented by level with their tables', () => {
-    expect(formatDocDraft(en, 'manual', FACTS)).toContain(
+    expect(formatDocDraft(en, FACTS)).toContain(
       '  - 7.2 Display Mode — tables: default auto scroll display list (Code | Format | Description), 1 figures'
     );
   });
@@ -126,8 +126,8 @@ describe('draft rules from a sample document', () => {
       front: { cover: [], revision_columns: null, toc: false, toc_title: null },
       outline: [],
     };
-    const draft = formatDocDraft(zh, 'spec', empty);
-    expect(draft).toContain('# 订货规范规范');
+    const draft = formatDocDraft(zh, empty);
+    expect(draft).toContain('# 用户手册规范');
     expect(draft).toContain('- 样例里没有表格');
     expect(draft).toContain('- 表格标题：样例里没有找到带编号的表格标题');
     expect(draft).not.toContain('边框');

@@ -11,7 +11,7 @@
 
 import { createHash } from 'crypto';
 import { readSheets } from '../docLibrary/excel';
-import { itemsOf, rowsFor, tableOf } from './checking';
+import { itemsOf, rowsFor, tableOf } from './checks';
 import { workbookEntries, type OutputSheet } from './office/workbook';
 import { writeZip } from './office/zip';
 import {
@@ -20,6 +20,7 @@ import {
   type Choice,
   type Decision,
   type Evidence,
+  type GuideQuestion,
   type ManualModule,
   type ManualRun,
 } from './types';
@@ -74,8 +75,17 @@ const codeText = ({ value, cells }: CheckResult): string =>
     .filter(Boolean)
     .join('\n');
 
+/** The lines of the checklist for a module's chapter. */
+export const guideQuestions = (run: ManualRun, module: ManualModule): GuideQuestion[] =>
+  run.guides?.[module.chapter]?.questions ?? [];
+const questionOf = (run: ManualRun, id: string): GuideQuestion | undefined =>
+  Object.values(run.guides ?? {})
+    .flatMap(({ questions }) => questions)
+    .find((question) => question.id === id);
+
 /** What the code does, apart from what the agent adds for the user who decides. */
 export function foundFor(run: ManualRun, ref: string, actual: string): { code: string; note: string } {
+  if (questionOf(run, ref)) return { code: '', note: actual };
   const result = run.results[ref];
   if (!result) return { code: actual, note: '' };
   return { code: codeText(result), note: [result.note, result.searched.join(', ')].filter(Boolean).join('\n') };
@@ -89,6 +99,8 @@ export function requirementText(run: ManualRun, ref: string): { title: string; t
   if (item) return { title: [item.id, item.title].filter(Boolean).join(' '), text: item.requirement || item.title };
   const extra = run.extras.find((entry) => entry.id === ref);
   if (extra) return { title: extra.title, text: '' };
+  const question = questionOf(run, ref);
+  if (question) return { title: question.text, text: '' };
   const table = tableOf(run, ref.split(':')[0]);
   const row = table?.rows.find((entry) => entry.ref === ref);
   if (!table || !row) return { title: ref, text: '' };
@@ -159,6 +171,14 @@ export function differences(run: ManualRun): Difference[] {
       ...[...items.filter((item) => item.struck && item.supported !== false), ...struckRows].map(({ ref }) =>
         entry(ref, 'struck', '', [], 'omit')
       ),
+      // Lines of the checklist that neither the code nor the list can answer.
+      ...guideQuestions(run, module).flatMap(({ id }): Difference[] => {
+        const open = (run.answers?.[id] ?? []).filter(({ state }) => state === 'unclear');
+        if (open.length === 0) return [];
+        const actual = open.map(({ of, text }) => (of ? `${of}: ${text}` : text)).join('\n');
+        const evidence = open.flatMap((answer) => answer.evidence);
+        return [{ ...entry(id, 'cannot_tell', actual, evidence, null), choices: ['omit', 'value'] }];
+      }),
     ];
   });
 }
@@ -238,7 +258,8 @@ const choiceLabels = (t: Translate): Record<Choice, string> =>
 /** The conditions around the cited code, with what the build makes of them. */
 export function conditionSheet(run: ManualRun, t: Translate): OutputSheet {
   const found = new Map<string, { condition: string; on: boolean; places: Set<string> }>();
-  const all = [...Object.values(run.results), ...run.extras].flatMap((entry) => entry.evidence);
+  const answers = Object.values(run.answers ?? {}).flat();
+  const all = [...Object.values(run.results), ...run.extras, ...answers].flatMap((entry) => entry.evidence);
   for (const { condition: written, compiled: state, leftOut, file, line } of all) {
     // Code the linker dropped is as little in the product as code left out by a condition.
     const condition = leftOut ? t(`${KEY}.leftOut`, { name: leftOut }) : written;

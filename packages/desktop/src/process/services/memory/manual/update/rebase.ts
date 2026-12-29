@@ -11,7 +11,8 @@
  */
 
 import type { ManualChanges } from '@/common/types/todo/manualRun';
-import { checkUnits, type CompiledLines } from '../checking';
+import { checkUnits } from '../checks';
+import type { CompiledLines } from '../checks/evidence';
 import { differenceMap, differenceMark, differences, refsOf, requirementText } from '../confirmation';
 import { compactRefs, expandRefs } from '../list';
 import type { Chapter } from '../office/template';
@@ -31,6 +32,7 @@ import type {
 } from '../types';
 import { factsBy } from '../writing';
 import type { ChangedPlace, CodeChanges } from './codeChanges';
+import { carryAnswers, type PlanGuides } from './guides';
 import { compareLists, type ListChanges } from './listChanges';
 
 export type UpdateInput = { list: string; sheet?: string; output: string; cover: Replacement[]; build?: string };
@@ -46,6 +48,8 @@ export type UpdateContext = {
   /** The build the answers were given for. */
   buildBefore: string | null;
   compiled: CompiledLines;
+  /** Only for a manual that has checklists. */
+  guides?: PlanGuides;
 };
 
 /** More changed definitions than this are listed by file. */
@@ -138,7 +142,9 @@ function textNow(
   text: ChapterText,
   changes: ListChanges
 ): ChapterText {
-  const extras = [...run.extras, ...(run.update?.extras ?? [])].map(({ id }) => id);
+  const lines = new Set(Object.values(next.guides ?? {}).flatMap(({ questions }) => questions.map(({ id }) => id)));
+  // Extra features and lines of the checklist keep their numbers.
+  const extras = [...[...run.extras, ...(run.update?.extras ?? [])].map(({ id }) => id), ...lines];
   const isExtra = new Set(extras);
   const refNow = (ref: string): string[] =>
     isExtra.has(ref) ? [ref] : changes.refs.has(ref) ? [changes.refs.get(ref)!] : [];
@@ -170,14 +176,15 @@ function textNow(
   };
   const facts = Object.entries(text.facts ?? factsBy(run, before, differenceMap(run)));
   const gone = facts
-    .filter(([ref, mark]) => mark && refNow(ref).length === 0)
+    .filter(([ref, mark]) => mark && !ref.startsWith('Q') && refNow(ref).length === 0)
     .map(([ref]) => {
       const { title, text: says } = requirementText(run, ref);
       return `${title}: ${says}`.replace(/\s+/g, ' ').slice(0, 200);
     });
-  const { updated: _updated, gone: goneBefore = [], ...rest } = text;
+  const { updated: _updated, gone: goneBefore = [], told, ...rest } = text;
   return {
     ...rest,
+    ...(told ? { told: Object.fromEntries(Object.entries(told).filter(([id]) => lines.has(id))) } : {}),
     tables: Object.fromEntries(Object.entries(text.tables).map(([name, spec]) => [name, tableNow(spec)])),
     covers: moved(text.covers, known, knownNow),
     left_out: text.left_out.flatMap(({ ref, why }) =>
@@ -411,10 +418,20 @@ export async function rebase(run: ManualRun, input: UpdateInput, context: Update
     }
   }
 
+  if (context.guides) {
+    await carryAnswers(run, next, {
+      chapters: ids,
+      refs: changes.refs,
+      plan: context.guides,
+      evidenceNow: async (answers) =>
+        everything ? answers.map((): null => null) : evidenceNow(answers, { code, compiled }),
+    });
+  }
+
   const seenBefore = run.update && !run.update.asked ? Object.entries(run.update.seen) : null;
   for (const [ref, mark] of seenBefore ??
     differences(run).map((entry) => [entry.ref, differenceMark(entry)] as const)) {
-    const now = ref.startsWith('E') ? ref : changes.refs.get(ref);
+    const now = /^[EQ]/.test(ref) ? ref : changes.refs.get(ref);
     if (now) update.seen[now] = mark;
   }
 
@@ -458,7 +475,8 @@ export function countRecheck(
   for (const [chapter, text] of Object.entries(run.written)) if (text.gone?.length) concerned.add(chapter);
   return {
     recheck: units.reduce(
-      (sum, { refs, unsupported, extras }) => sum + refs.length + unsupported.length + extras.length,
+      (sum, { refs, unsupported, extras, questions }) =>
+        sum + refs.length + unsupported.length + extras.length + questions.length,
       0
     ),
     chapters: chapters.filter(({ id }) => concerned.has(id)).map(labelOf),

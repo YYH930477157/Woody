@@ -1674,35 +1674,20 @@
   },
   "docStandards": {
     "title": "Document standards",
-    "intro": "The documentation expert reads the company templates, format and requirements here before it writes a user manual, an order specification or a consistency check. Templates are copied into the Woody data folder; everything here stays on this computer and is never uploaded.",
-    "kinds": {
-      "manual": "User manual",
-      "spec": "Order specification",
-      "check": "Consistency check"
-    },
+    "intro": "The documentation expert reads the company template, format and requirements here before it writes a user manual. The template is copied into the Woody data folder; everything here stays on this computer and is never uploaded.",
     "template": "Company template",
-    "templateNone": "Not set; the documentation expert uses its default format",
     "chooseTemplate": "Choose template",
     "changeTemplate": "Change template",
     "openTemplate": "Open",
     "removeTemplate": "Remove",
-    "removeConfirm": "Remove this template? The documentation expert will use its default format.",
     "templateSaved": "Template saved",
     "templateRemoved": "Template removed",
-    "templateHint": {
-      "docx": "Choose a company Word document (.docx). The documentation expert copies it and keeps the cover, revision table, page header and footer, styles and table of contents, removes the old chapters and writes the new ones in the same styles.",
-      "xlsx": "Choose a company Excel workbook (.xlsx). The documentation expert copies it and fills it in, keeping its sheets and columns."
-    },
+    "templateHint": "Choose a company Word document (.docx). The documentation expert copies it and keeps the cover, revision table, page header and footer, styles and table of contents, removes the old chapters and writes the new ones in the same styles.",
     "fileTypes": {
-      "docx": "Word document",
-      "xlsx": "Excel workbook"
+      "docx": "Word document"
     },
     "rules": "Other requirements",
-    "rulesPlaceholder": {
-      "manual": "For example:\n- How the display, load profile and events chapters are written, and with which tables\n- Wording: always \"meter\", never \"device\"\n- Every chapter starts with one sentence on its purpose",
-      "spec": "For example:\n- The columns of the tables in each section: Item | Options | Specify by client\n- Which items must give the default",
-      "check": "Write the requirements for the consistency check, for example its sheets, column names and how verdicts are written. Leave it empty to use the default format."
-    },
+    "rulesPlaceholder": "For example:\n- How the display, load profile and events chapters are written, and with which tables\n- Wording: always \"meter\", never \"device\"\n- Every chapter starts with one sentence on its purpose",
     "fromSample": "Read from a sample",
     "useSampleAsTemplate": "Use this sample as the template",
     "draftReady": "The format is ticked and the other requirements are drafted from the sample. Check them, then save.",
@@ -1714,20 +1699,22 @@
     "discard": "Discard changes",
     "unsaved": "Unsaved changes",
     "codeGuide": "Defaults in the code",
-    "codeGuideHint": "Tell the documentation expert which code files hold the defaults: feature switches and capacities, default display lists, the capture objects of load profiles and event logs, event codes, the OBIS object list. Shared by all three documents; when empty, the expert searches the code itself.",
+    "codeGuideHint": "Tell the documentation expert which code files hold the defaults: feature switches and capacities, default display lists, the capture objects of load profiles and event logs, event codes, the OBIS object list. When empty, the expert searches the code itself.",
     "codeGuidePlaceholder": "For example:\n- Feature switches, entry counts, default periods: the product configuration header\n- Default display lists, profile and event capture objects, event tables: the file with the default parameter tables\n- OBIS codes and names: the object list file\n- Event codes: the file with the event code enum",
     "errors": {
       "tooLong": "Too long: rules take at most 30000 characters, the code guide 10000",
-      "templateType": "Wrong file type: user manual and order specification templates are .docx, consistency check templates .xlsx",
+      "templateType": "Wrong file type: the template of the user manual is a .docx file",
       "templateMissing": "File not found",
       "templateTooLarge": "The file is too large (over 100 MB)",
       "sampleType": "Choose a Word document (.docx)",
       "sampleUnreadable": "Cannot read this document; it may not be a valid .docx file",
       "sampleTooLarge": "The document is too large (over 80 MB)",
-      "kind": "Unknown kind of document"
+      "kind": "Unknown kind of document",
+      "guide": "Give a name and at least one word to find the chapters by",
+      "guideTooLong": "Too long: a name has at most 40 characters, a checklist at most 30 words and 6000 characters"
     },
     "draft": {
-      "title": "# {{kind}} standard (draft from the sample \"{{file}}\"; check and edit it, then save)",
+      "title": "# User manual standard (draft from the sample \"{{file}}\"; check and edit it, then save)",
       "sections": {
         "page": "Page",
         "text": "Fonts and headings",
@@ -1812,7 +1799,6 @@
       "asTemplate": "As template",
       "follows": "Follows the template",
       "followsWith": "Follows the template: {{summary}}",
-      "byExpert": "No template: the documentation expert uses its defaults",
       "separator": ", ",
       "part": {
         "body": "Body text",
@@ -1915,6 +1901,53 @@
       "rows_split": {
         "on": "Rows may break across pages",
         "off": "Rows do not break across pages"
+      }
+    },
+    "builtin": {
+      "name": "Built-in general template (meter user manual)",
+      "language": "Template language",
+      "languages": {
+        "zh": "中文",
+        "en": "English"
+      },
+      "export": "Save a copy",
+      "exported": "Saved. Change it, then press Choose template to use your version",
+      "fileName": "User manual template.docx",
+      "hint": "No company template is chosen, so user manuals use this built-in one: cover, revision table, contents, chapters and styles, with nothing of any company in it. To use your own format, save a copy and change it, or choose a company Word document (.docx).",
+      "removeConfirm": "Remove this template? User manuals will use the built-in general template."
+    },
+    "guides": {
+      "title": "Checklists",
+      "hint": "What each kind of chapter has to tell, and what comes first. The expert answers every line from the code, writes the chapter in this order, and asks you what it cannot find out. You can change the built-in ones or add your own.",
+      "add": "Add a checklist",
+      "edit": "Edit",
+      "remove": "Delete",
+      "reset": "Restore",
+      "empty": "Not used",
+      "failed": "The checklists cannot be read",
+      "usedFor": "For chapters with one of these words in the title: {{words}}",
+      "lines": "{{count}} lines",
+      "origin": {
+        "changed": "Changed",
+        "own": "Your own"
+      },
+      "chapter": "Checklist: {{names}}",
+      "noChapter": "No checklist",
+      "removeConfirm": "Delete this checklist?",
+      "resetConfirm": "Give up your changes and restore the built-in checklist?",
+      "saved": "Saved. It is used for the next manual",
+      "editor": {
+        "titleNew": "Add a checklist",
+        "title": "Checklist: {{name}}",
+        "name": "Name",
+        "namePlaceholder": "Such as: Harmonics",
+        "words": "For chapters with one of these words in the title",
+        "wordsPlaceholder": "Type a word and press Enter",
+        "text": "What to tell",
+        "textHint": "One line for each thing, the most important first. To ask something of each of several things, write a line such as \"For each load profile:\" and list the points below it with \"- \". Leave it empty to use no checklist for these chapters.",
+        "textPlaceholder": "For each load profile:\n- Capture objects: how many there are and what they are (table)\n- Capacity: how many entries, and how many days that is\nWhat happens to missing entries when the clock is set or the power fails",
+        "save": "Save",
+        "cancel": "Cancel"
       }
     }
   }

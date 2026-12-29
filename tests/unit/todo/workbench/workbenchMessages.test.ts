@@ -35,7 +35,12 @@ vi.mock('@/renderer/pages/team/components/teamCreateModelResolver', () => ({
 import { DOC_EXPERT_ID } from '@/common/types/todo/docStandards';
 import { handOffMessage, handOffTodo } from '@/renderer/pages/todo/workbench/handOff';
 import { keepOldNameAsAlias, toWorkbench } from '@/renderer/pages/todo/workbench/useWorkbenches';
-import { addDocExpert, docTaskFileName, docTaskMessage, findDocExpert } from '@/renderer/pages/team/Workbench/docTasks';
+import {
+  addDocExpert,
+  findDocExpert,
+  manualFileName,
+  manualTaskMessage,
+} from '@/renderer/pages/team/Workbench/docTasks';
 
 let zh: TFunction;
 let en: TFunction;
@@ -152,10 +157,9 @@ describe('documentation expert tasks', () => {
 
   it('names the output after the workbench and the day, without characters Windows refuses', () => {
     const day = new Date(2026, 11, 6, 15).getTime();
-    expect(docTaskFileName(zh, 'manual', '北辰 A1', day)).toBe('北辰A1_用户手册_2026-12-06.docx');
-    expect(docTaskFileName(zh, 'check', 'A/B:C?', day)).toBe('ABC_需求与代码一致性检查_2026-12-06.xlsx');
-    expect(docTaskFileName(en, 'manual', '***', day)).toBe('project_User_Manual_2026-12-06.docx');
-    expect(docTaskFileName(zh, 'spec', '北辰 A1', day)).toBe('北辰A1_订货规范_2026-12-06.docx');
+    expect(manualFileName(zh, '北辰 A1', day)).toBe('北辰A1_用户手册_2026-12-06.docx');
+    expect(manualFileName(zh, 'A/B:C?', day)).toBe('ABC_用户手册_2026-12-06.docx');
+    expect(manualFileName(en, '***', day)).toBe('project_User_Manual_2026-12-06.docx');
   });
 
   it('gives the expert the folders and the file to write', () => {
@@ -164,35 +168,22 @@ describe('documentation expert tasks', () => {
       codeFolder: 'D:\\work\\beichen-a1',
       requirementsDir: '\\\\fileserver\\北辰A1\\需求文档',
       outputDir: 'D:\\work\\beichen-a1\\.woody\\会话文件\\2026-12-06_北辰A1\\成品',
-      fileName: '北辰A1_需求与代码一致性检查_2026-12-06.xlsx',
+      fileName: '北辰A1_用户手册_2026-12-06.docx',
     };
-    const check = docTaskMessage(zh, 'check', context);
-    expect(check.split('\n')).toEqual([
-      '请对照代码检查工作台“北辰 A1”的需求文档。',
+    const manual = manualTaskMessage(zh, context);
+    expect(manual.split('\n')).toEqual([
+      '请为工作台“北辰 A1”编写用户手册。',
       '代码：D:\\work\\beichen-a1',
       '需求文档：\\\\fileserver\\北辰A1\\需求文档',
       '先用 doc_library add 把需求文档文件夹收进文档资料库（已收录且没变的会跳过），之后用 doc_library search 按问题检索，不用反复打开原文件；引用时写明文档、章节和页码。',
-      '输出文件：在 D:\\work\\beichen-a1\\.woody\\会话文件\\2026-12-06_北辰A1\\成品 里新建 北辰A1_需求与代码一致性检查_2026-12-06.xlsx',
-      '写之前先调用 doc_standard（kind 填 check），按用户设置的公司模板和文档规范写；没有设置就按技能的默认做法。',
-      expect.stringContaining('Checking requirements against the code'),
+      '输出文件：在 D:\\work\\beichen-a1\\.woody\\会话文件\\2026-12-06_北辰A1\\成品 里新建 北辰A1_用户手册_2026-12-06.docx',
+      '写之前先调用 doc_standard（kind 填 manual），按用户设置的公司模板和文档规范写；没有设置就按技能的默认做法。',
+      expect.stringContaining('manual_run'),
     ]);
-    const manual = docTaskMessage(en, 'manual', { ...context, outputDir: null, fileName: 'x.docx' });
-    expect(manual).toContain('write the user manual');
-    expect(manual).toContain('create x.docx in your output folder');
-    expect(manual).toContain('Writing the user manual');
-  });
-
-  it('asks for the order specification with its own standard and steps', () => {
-    const spec = docTaskMessage(zh, 'spec', {
-      workbenchName: '北辰 A1',
-      codeFolder: 'D:\\work\\beichen-a1',
-      requirementsDir: 'D:\\需求',
-      outputDir: null,
-      fileName: '北辰A1_订货规范_2026-12-06.docx',
-    });
-    expect(spec).toContain('请为工作台“北辰 A1”编写订货规范。');
-    expect(spec).toContain('doc_standard（kind 填 spec）');
-    expect(spec).toContain('Writing an order specification');
+    const english = manualTaskMessage(en, { ...context, outputDir: null, fileName: 'x.docx' });
+    expect(english).toContain('write the user manual');
+    expect(english).toContain('create x.docx in your output folder');
+    expect(english).toContain('Writing the user manual');
   });
 });
 

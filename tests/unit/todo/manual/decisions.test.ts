@@ -132,7 +132,7 @@ describe('evidence for an answer', () => {
     project.call({
       op: 'submit',
       unit: 'check-2-1',
-      data: { results: [{ refs: 'R6', verdict: 'match', evidence }] },
+      data: { results: [{ refs: 'R6', verdict: 'match', details: {}, evidence }] },
     });
 
   it('does not let a compiled line stand in for one that is left out', async () => {

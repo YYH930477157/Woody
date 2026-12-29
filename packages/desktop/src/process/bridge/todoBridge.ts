@@ -35,6 +35,8 @@ import { describeDocSample } from '@process/services/todo/docSample';
 import { createDocStandardsStore, describeDocStandard } from '@process/services/todo/docStandards';
 import { answerDocLibraryTool, getDocLibrary, testEmbeddingModel } from '@process/services/memory/docLibrary';
 import { createManualService } from '@process/services/memory/manual';
+import { guidesFor, guidesText, matchGuides } from '@process/services/memory/manual/checks/guides';
+import { builtinTemplateFile, chaptersOfBuiltin } from '@process/services/memory/manual/office/builtin';
 import { chapterSources, LABEL_LEVELS } from '@process/services/memory/manual/office/sources';
 import { openWord } from '@process/services/memory/manual/office/template';
 import { createManualConversations } from '@process/services/memory/manual/workbench/conversations';
@@ -59,6 +61,7 @@ import { app, BrowserWindow, dialog, net, powerSaveBlocker, safeStorage, shell }
 import fs from 'fs';
 import path from 'path';
 import type { ICronJob } from '@/common/adapter/ipcBridge';
+import { builtinLanguageOf, type BuiltinLanguage } from '@/common/types/todo/docStandards';
 import type { TodoScanSession } from '@/common/types/todo/todoTypes';
 
 export const TODO_SCAN_JOB_NAME = 'Todo email scan';
@@ -77,6 +80,17 @@ function resumeNightDutyWhenBackendIsUp(resume: () => Promise<void>, attempt = 0
 }
 
 let scanInFlight = false;
+
+/** Asks the user where to save a file, starting in Downloads; null when they cancel. */
+async function askSavePath(name: string, filter: Electron.FileFilter): Promise<string | null> {
+  const parent = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
+  const options: Electron.SaveDialogOptions = {
+    defaultPath: path.join(app.getPath('downloads'), name),
+    filters: [filter],
+  };
+  const result = parent ? await dialog.showSaveDialog(parent, options) : await dialog.showSaveDialog(options);
+  return result.canceled || !result.filePath ? null : result.filePath;
+}
 
 export function initTodoBridge(): void {
   const store = createTodoStoreService();
@@ -128,9 +142,33 @@ export function initTodoBridge(): void {
     );
   const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
   const manualStandard = () => docStandards.get().standards.manual;
+  /** The built-in template serves until the user chooses one of their own. */
+  const builtinLanguage = (): BuiltinLanguage => builtinLanguageOf(manualStandard().builtin, i18n.language);
+  const builtinFile = (language = builtinLanguage()) =>
+    builtinTemplateFile(path.join(getTodoDir(), 'doc-standards', 'builtin'), language);
+  const manualTemplate = async (): Promise<string> => manualStandard().template?.path ?? builtinFile();
+  const manualChapters = () => {
+    const { template, chapters = [] } = manualStandard();
+    return template ? chapters : chaptersOfBuiltin(builtinLanguage(), chapters);
+  };
+  const moduleGuides = () => guidesFor(builtinLanguageOf(undefined, i18n.language), manualStandard().guides);
+  /** The checklists for an expert that writes without the program. */
+  const guidesFile = async (): Promise<string> => {
+    const file = path.join(getTodoDir(), 'doc-standards', 'checklists.md');
+    await fs.promises.mkdir(path.dirname(file), { recursive: true });
+    await fs.promises.writeFile(file, guidesText(moduleGuides()), 'utf8');
+    return file;
+  };
   const manual = createManualService({
-    template: () => manualStandard().template?.path ?? null,
-    chapters: () => manualStandard().chapters ?? [],
+    template: () => {
+      const { template, builtin } = manualStandard();
+      // A manual in work stays with its template when the language of the app changes.
+      if (!template && !builtin) docStandards.setBuiltin(builtinLanguage());
+      return manualTemplate();
+    },
+    chapters: manualChapters,
+    rules: () => manualStandard().rules,
+    guides: moduleGuides,
     format: () => manualStandard().format,
     build: buildLabel,
     builds: async (workspace) => (await getCmakeRuntime()).service.compiledBuilds(workspace).catch((): string[] => []),
@@ -193,7 +231,9 @@ export function initTodoBridge(): void {
         return { text: 'The workbench list could not be read right now.', error: true };
       }
     },
-    docStandard: async (kind) => ({ text: describeDocStandard(docStandards.get(), kind) }),
+    docStandard: async () => ({
+      text: describeDocStandard(docStandards.get(), { builtin: await builtinFile(), guides: await guidesFile() }),
+    }),
     docLibrary: (request) => answerDocLibraryTool(library.service, request),
     manualRun: (workspace, request) => manual.answer(workspace, request),
   });
@@ -201,20 +241,47 @@ export function initTodoBridge(): void {
   ipcBridge.docStandards.get.provider(() => docStandards.get());
   ipcBridge.docStandards.save.provider((input) => docStandards.save(input));
   ipcBridge.docStandards.setTemplate.provider(({ kind, path: source }) => docStandards.setTemplate(kind, source));
-  ipcBridge.docStandards.describeSample.provider(({ path: file }) => describeDocSample(file));
+  ipcBridge.docStandards.describeSample.provider(async (sample) =>
+    describeDocSample('path' in sample ? sample.path : await builtinFile(sample.builtin))
+  );
   ipcBridge.docStandards.chapters.provider(async () => {
-    const { template, chapters } = manualStandard();
-    if (!template) return [];
-    const word = await openWord(template.path);
-    return chapterSources(word.chapters, chapters ?? []).filter((chapter) => chapter.level <= LABEL_LEVELS);
+    const word = await openWord(await manualTemplate());
+    const guides = moduleGuides();
+    return chapterSources(word.chapters, manualChapters())
+      .filter((chapter) => chapter.level <= LABEL_LEVELS)
+      .map((chapter) =>
+        chapter.source === 'generated' && !chapter.inherited
+          ? { ...chapter, guides: matchGuides(guides, chapter.title, []).map(({ name }) => name) }
+          : chapter
+      );
+  });
+  ipcBridge.docStandards.guides.provider(async () => moduleGuides());
+  ipcBridge.docStandards.saveGuide.provider(async (guide) => {
+    docStandards.saveGuide(guide);
+    return moduleGuides();
+  });
+  ipcBridge.docStandards.removeGuide.provider(async ({ id }) => {
+    docStandards.removeGuide(id);
+    return moduleGuides();
   });
   ipcBridge.docStandards.saveChapters.provider(({ labels }) => docStandards.saveChapters(labels));
+  ipcBridge.docStandards.setBuiltin.provider(({ language }) => docStandards.setBuiltin(language));
+  ipcBridge.docStandards.exportBuiltin.provider(async ({ language }) => {
+    const file = await builtinFile(language);
+    const target = await askSavePath(i18n.t('settings.docStandards.builtin.fileName'), {
+      name: i18n.t('settings.docStandards.fileTypes.docx'),
+      extensions: ['docx'],
+    });
+    if (target) await fs.promises.copyFile(file, target);
+    return target;
+  });
 
   ipcBridge.manualRun.state.provider(async ({ team_id }) => {
     const workspace = await teamWorkspace(team_id);
     if (!workspace) return null;
+    const { template } = manualStandard();
     return {
-      template: Boolean(manualStandard().template),
+      template: template ? { name: template.name } : { builtin: builtinLanguage() },
       run: await manual.view(workspace),
       drive: manualDrive.state(workspace),
     };
@@ -372,15 +439,9 @@ export function initTodoBridge(): void {
   ipcBridge.plane.comment.provider(({ id, text }) => plane.comment(id, text));
   ipcBridge.plane.survey.provider(({ id, samples }) => plane.survey(id, samples));
   ipcBridge.plane.saveSurvey.provider(async ({ text, name }) => {
-    const parent = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
-    const options: Electron.SaveDialogOptions = {
-      defaultPath: path.join(app.getPath('downloads'), surveyFileName(name)),
-      filters: [{ name: 'Markdown', extensions: ['md'] }],
-    };
-    const result = parent ? await dialog.showSaveDialog(parent, options) : await dialog.showSaveDialog(options);
-    if (result.canceled || !result.filePath) return null;
-    await fs.promises.writeFile(result.filePath, text, 'utf8');
-    return result.filePath;
+    const target = await askSavePath(surveyFileName(name), { name: 'Markdown', extensions: ['md'] });
+    if (target) await fs.promises.writeFile(target, text, 'utf8');
+    return target;
   });
   plane.start();
   void plane.pruneImages();
