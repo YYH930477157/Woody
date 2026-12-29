@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { attr, descendants, firstChild, parseXml, textOf } from '@process/services/todo/docSample';
 import { chapterText, openWord, type WordFile } from '@process/services/memory/manual/office/template';
 import { parseChapter } from '@process/services/memory/manual/office/text/content';
-import { buildWord, type BuildInput } from '@process/services/memory/manual/office/word';
+import { buildWord, columnWidths, type BuildInput } from '@process/services/memory/manual/office/word';
 import { readZip, writeZip } from '@process/services/memory/manual/office/zip';
 import { writeTemplate } from '../fixtures';
 
@@ -197,4 +197,40 @@ it('writes parts that are well-formed', async () => {
   const { out } = await built({ Display: '1. A & B < C\n\n> **Note:** "x"' });
   for (const { name, data } of out.entries)
     if (name.endsWith('.xml')) expect(() => parseXml(data.toString())).not.toThrow();
+});
+
+describe('the columns of a table', () => {
+  const total = (widths: number[]) => widths.reduce((a, b) => a + b, 0);
+  const long = 'a text of many words that takes up most of the line';
+
+  it('leave room for a short word next to columns with much text', () => {
+    const [unit, ...others] = columnWidths(
+      [
+        ['Unit', 'A', 'B', 'C'],
+        ['kWh', long, long, long],
+      ],
+      9000
+    );
+    // Four letters of the head and the sides of the cell.
+    expect(unit).toBeGreaterThanOrEqual(4 * 130 + 240);
+    expect(others[0]).toBeGreaterThan(unit);
+    expect(total([unit, ...others])).toBeLessThanOrEqual(9000);
+  });
+
+  it('are shared by the amount of text where every word has room', () => {
+    expect(
+      columnWidths(
+        [
+          ['Key', 'Use'],
+          ['Up', 'Next page of the list'],
+        ],
+        9000
+      )
+    ).toEqual([1862, 7137]);
+  });
+
+  it('give way alike when the words are longer than the page is wide', () => {
+    const word = 'X'.repeat(60);
+    expect(columnWidths([[word, word]], 9000)).toEqual([4500, 4500]);
+  });
 });

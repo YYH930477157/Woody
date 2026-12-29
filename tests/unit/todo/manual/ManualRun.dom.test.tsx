@@ -70,6 +70,7 @@ const view = (over: Partial<ManualView> = {}): ManualView => ({
   output: 'D:\\out\\a.docx',
   list: 'D:\\req\\list.xlsx',
   types: ['1P'],
+  only: [],
   placed: true,
   checked: { done: 3, total: 3 },
   written: { done: 0, total: 2 },
@@ -191,6 +192,14 @@ describe('what the manual card says', () => {
     expect(screen.getByTestId('manual-run-nameless').textContent).toContain('nameless');
   });
 
+  it('says when it is only about some modules', () => {
+    card({ run: view({ only: ['Display'] }) });
+    expect(screen.getByTestId('manual-run-only').textContent).toBe('manualDrive.only');
+    cleanup();
+    card({});
+    expect(screen.queryByTestId('manual-run-only')).toBeNull();
+  });
+
   it('goes on on request and shows why that failed', async () => {
     mocks.resume.mockRejectedValue(new Error('manualRun.noTools'));
     const changed = vi.fn();
@@ -225,7 +234,7 @@ describe('starting a manual', () => {
     return started;
   };
   const begin = () => screen.getByTestId('manual-start-begin') as HTMLButtonElement;
-  const info = { sheet: 'S', sheets: ['S'], entries: 5, modules: 2, types: ['1P', '3P'] };
+  const info = { sheet: 'S', sheets: ['S'], entries: 5, modules: 2, names: ['Display', 'Events'], types: ['1P', '3P'] };
 
   it('hands over the choices, and gives up the manual in work only after saying so', async () => {
     mocks.listInfo.mockResolvedValue(info);
@@ -268,6 +277,42 @@ describe('starting a manual', () => {
     expect(mocks.start.mock.calls[0][0].output).toBe('D:\\out\\V2 final.docx');
   });
 
+  const choose = async (name: string) => {
+    fireEvent.click((await screen.findByTestId('manual-start-modules')).querySelector('.arco-select-view')!);
+    const option = await waitFor(() => {
+      const found = [...document.querySelectorAll('.arco-select-option')].find((item) => item.textContent === name);
+      if (!found) throw new Error(`${name} is not offered yet`);
+      return found;
+    });
+    fireEvent.click(option);
+  };
+
+  it('writes only the chosen modules, in a file named after them', async () => {
+    mocks.listInfo.mockResolvedValue({ ...info, names: ['Events / alarms', 'Display'] });
+    const started = show();
+    await choose('Events / alarms');
+    await screen.findByDisplayValue('new_Events alarms');
+    await choose('Display');
+    await screen.findByDisplayValue('new_manualDrive.start.modulesFile 2');
+    await waitFor(() => expect(begin().disabled).toBe(false));
+    fireEvent.click(begin());
+    await waitFor(() => expect(started).toHaveBeenCalled());
+    expect(mocks.start.mock.calls[0][0].modules).toEqual(['Events / alarms', 'Display']);
+  });
+
+  it('keeps the name the user gave, and offers no choice in a list with one module', async () => {
+    mocks.listInfo.mockResolvedValue(info);
+    show();
+    fireEvent.change(screen.getByDisplayValue('new'), { target: { value: 'mine' } });
+    await choose('Display');
+    expect(screen.getByDisplayValue('mine')).toBeTruthy();
+    cleanup();
+    mocks.listInfo.mockResolvedValue({ ...info, names: ['Display'] });
+    show();
+    await waitFor(() => expect(begin().disabled).toBe(false));
+    expect(screen.queryByTestId('manual-start-modules')).toBeNull();
+  });
+
   it.each([
     [{ name: 'Manual.docx' }, 'Manual.docx'],
     [{ builtin: 'zh' as const }, 'manualDrive.start.builtin.zh'],
@@ -292,7 +337,7 @@ describe('starting a manual', () => {
 });
 
 describe('choosing a build', () => {
-  const info = { sheet: 'S', sheets: ['S'], entries: 5, modules: 2, types: [] };
+  const info = { sheet: 'S', sheets: ['S'], entries: 5, modules: 2, names: ['Display', 'Events'], types: [] };
   const [one, two] = ['Keil m.uvprojx: One', 'Keil m.uvprojx: Two'];
   const show = async (builds: { current: string | null; choices: string[] }, run = view({ types: [] })) => {
     mocks.listInfo.mockResolvedValue(info);
@@ -333,7 +378,7 @@ describe('choosing a build', () => {
 });
 
 describe('updating a manual', () => {
-  const info = { sheet: 'S', sheets: ['S'], entries: 5, modules: 2, types: ['1P'] };
+  const info = { sheet: 'S', sheets: ['S'], entries: 5, modules: 2, names: ['Display', 'Events'], types: ['1P'] };
   const changes = {
     list: { added: 1, changed: 2, removed: 0 },
     code: 3,

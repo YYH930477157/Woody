@@ -56,6 +56,8 @@ export type ManualPlan = {
   /** Tick columns (wiring types) this manual is for; empty when the list has none. */
   types: string[];
   modules: ManualModule[];
+  /** The only modules of the list this manual is about; the others and their chapters are left out. */
+  only?: string[];
   /** The manual to write (.docx). */
   output: string;
   /** Texts to replace on the cover and in page headers and footers. */

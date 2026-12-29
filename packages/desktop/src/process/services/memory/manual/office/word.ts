@@ -69,6 +69,8 @@ export type BuildInput = {
 
 const WIDTH_FALLBACK = 9000;
 const COLUMN_WEIGHT = { min: 6, max: 42 };
+/** Room for a word in a cell, in twentieths of a point: a Latin letter, a Chinese one, and both sides of the cell. */
+const WORD_ROOM = { latin: 130, chinese: 210, sides: 240 };
 
 const runXml = (rPr: string, text: string): string =>
   `<w:r>${rPr}${text
@@ -168,15 +170,36 @@ function noteParts(runs: Run[]): { label: string; text: Run[] } {
 const widthOf = (text: string): number =>
   Math.max(0, ...text.split('\n').map((line) => [...line].reduce((sum, char) => sum + (char > '\u2e7f' ? 2 : 1), 0)));
 
-function columnWidths(rows: string[][], total: number): number[] {
-  const weights = rows[0].map((_, column) =>
-    Math.min(
-      COLUMN_WEIGHT.max,
-      Math.max(COLUMN_WEIGHT.min, ...rows.map((row) => widthOf(plainCell(row[column] ?? '')) + 2))
+/** What a cell needs so that no word or number, and no pair of Chinese characters, is broken. */
+const roomFor = (text: string): number =>
+  Math.max(
+    0,
+    ...(text.match(/[^\s\u2e80-\uffff]+|[\u2e80-\uffff]{1,2}/g) ?? []).map((word) =>
+      [...word].reduce((sum, char) => sum + (char > '\u2e7f' ? WORD_ROOM.chinese : WORD_ROOM.latin), WORD_ROOM.sides)
     )
   );
-  const sum = weights.reduce((a, b) => a + b, 0);
-  return weights.map((weight) => Math.floor((weight / sum) * total));
+
+/** Shares the width by how much text a column has, but gives each room for its longest word where that is possible. */
+export function columnWidths(rows: string[][], total: number): number[] {
+  const columns = rows[0].map((_, column) => rows.map((row) => plainCell(row[column] ?? '')));
+  const weights = columns.map((cells) =>
+    Math.min(COLUMN_WEIGHT.max, Math.max(COLUMN_WEIGHT.min, ...cells.map((cell) => widthOf(cell) + 2)))
+  );
+  const least = columns.map((cells) => Math.max(...cells.map(roomFor)));
+  const sumOf = (values: number[]) => values.reduce((a, b) => a + b, 0);
+  const share = (fixed: ReadonlySet<number>): number[] => {
+    const rest = total - sumOf(least.filter((_, column) => fixed.has(column)));
+    const sum = sumOf(weights.filter((_, column) => !fixed.has(column)));
+    return weights.map((weight, column) => (fixed.has(column) ? least[column] : Math.floor((weight / sum) * rest)));
+  };
+  if (sumOf(least) > total) return share(new Set());
+  const fixed = new Set<number>();
+  for (;;) {
+    const widths = share(fixed);
+    const narrow = widths.flatMap((width, column) => (width < least[column] ? [column] : []));
+    if (!narrow.length) return widths;
+    narrow.forEach((column) => fixed.add(column));
+  }
 }
 
 const SPANS = new Set(['tcW', 'gridSpan', 'vMerge', 'hMerge']);

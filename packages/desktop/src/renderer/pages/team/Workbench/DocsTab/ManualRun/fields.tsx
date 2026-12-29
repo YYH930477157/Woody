@@ -31,6 +31,11 @@ export function Row({ label, hint, children }: { label: string; hint?: string; c
 /** A folder with a file name that is allowed in it. */
 export const isOutput = (file: string): boolean => /[\\/][^\\/]*[^\\/\s][^\\/]*\.docx$/i.test(file);
 
+const withoutReserved = (name: string): string => name.replace(/[\\/:*?"<>|]/g, '');
+/** The file with an addition to its name. */
+export const namedFor = (file: string, addition: string): string =>
+  file.replace(/\.docx$/i, `_${withoutReserved(addition).replace(/\s+/g, ' ').trim()}.docx`);
+
 /** Where the manual goes: its name to type, and the folder it is in. */
 export function OutputRow({
   file,
@@ -44,7 +49,7 @@ export function OutputRow({
   const { t } = useTranslation();
   const at = Math.max(file.lastIndexOf('\\'), file.lastIndexOf('/'));
   const [folder, separator, name] = [file.slice(0, at), file[at] ?? '/', file.slice(at + 1).replace(/\.docx$/i, '')];
-  const change = (dir: string, next: string) => onChange(`${dir}${separator}${next.replace(/[\\/:*?"<>|]/g, '')}.docx`);
+  const change = (dir: string, next: string) => onChange(`${dir}${separator}${withoutReserved(next)}.docx`);
   const browse = async () => {
     const picked = await ipcBridge.dialog.showOpen.invoke({ properties: ['openDirectory'], defaultPath: folder });
     if (picked?.[0]) change(picked[0].replace(/[\\/]+$/, ''), name);

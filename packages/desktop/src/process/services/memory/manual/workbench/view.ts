@@ -9,6 +9,7 @@
 import type { ManualListInfo, ManualQuestions, ManualView } from '@/common/types/todo/manualRun';
 import { checkUnits } from '../checks';
 import {
+  chaptersToDecide,
   differenceMap,
   differences,
   evidenceText,
@@ -20,7 +21,6 @@ import {
   waitsForUser,
   writtenModules,
 } from '../confirmation';
-import { LABEL_LEVELS } from '../office/sources';
 import type { WordFile } from '../office/template';
 import { chapterLabel, namelessOf, notCovered } from '../texts';
 import type { ManualRun, RequirementList } from '../types';
@@ -43,6 +43,7 @@ export function viewOf(run: ManualRun): ManualView {
     output: run.plan.output,
     list: run.plan.list,
     types: run.plan.types,
+    only: run.plan.only ?? [],
     placed: !run.update || run.update.placed,
     checked: { done: units.filter((unit) => run.units_done.includes(unit.id)).length, total: units.length },
     written: { done: settled.length, total: chapters.length },
@@ -93,16 +94,14 @@ export function questionsOf(run: ManualRun, word: WordFile): ManualQuestions {
         isNew: fresh.has(difference.ref),
       })),
     emptied: word.chapters.filter(({ id }) => run.update?.emptied.includes(id)).map(chapterLabel),
-    chapters: word.chapters
-      .filter((chapter) => chapter.level <= LABEL_LEVELS || modules.has(chapter.id))
-      .map((chapter) => ({
-        id: chapter.id,
-        level: chapter.level,
-        label: chapterLabel(chapter),
-        source: modules.has(chapter.id) ? 'generated' : byHand.has(chapter.id) ? 'by_hand' : 'fixed',
-        module: modules.get(chapter.id) ?? null,
-        choice: run.chapters[chapter.id] ?? null,
-      })),
+    chapters: chaptersToDecide(run, word.chapters).map((chapter) => ({
+      id: chapter.id,
+      level: chapter.level,
+      label: chapterLabel(chapter),
+      source: modules.has(chapter.id) ? 'generated' : byHand.has(chapter.id) ? 'by_hand' : 'fixed',
+      module: modules.get(chapter.id) ?? null,
+      choice: run.chapters[chapter.id] ?? null,
+    })),
   };
 }
 
@@ -111,5 +110,12 @@ export const listInfoOf = (list: RequirementList & { candidates: string[] }): Ma
   sheets: list.candidates,
   entries: list.items.length,
   modules: new Set(list.items.map((item) => item.module.trim()).filter(Boolean)).size,
+  names: [
+    ...new Set(
+      list.items
+        .filter(({ module, supported, struck }) => module.trim() && supported !== false && !struck)
+        .map(({ module }) => module.trim())
+    ),
+  ],
   types: [...new Set(list.tables.flatMap((table) => table.marks))],
 });

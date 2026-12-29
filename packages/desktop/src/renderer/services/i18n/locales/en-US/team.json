@@ -773,6 +773,7 @@
         "note": {
           "by_hand": "A person has to fill in these chapters; a line below their headings says so: {{list}}",
           "not_covered": "These modules of the list are not in the manual: {{modules}} ({{why}})",
+          "only": "Only these modules were written: {{modules}}. All other modules and chapters are left out",
           "no_entries": "The list has nothing for chapter \"{{chapter}}\", so it stays as the template has it: {{why}}",
           "old_names": "These chapters stay as the template has them, but still name its product, and may hold its values: {{list}}",
           "highlighted": "These chapters of the template hold highlighted text, probably notes for its editors: {{list}}",
@@ -869,6 +870,7 @@
         "notesTitle": "Please have a look",
         "problemsTitle": "Problems the check found",
         "notCovered": "Modules not in the manual: {{modules}} ({{why}})",
+        "only": "Only writing: {{modules}}",
         "start": {
           "title": "Write the user manual",
           "list": "Standard requirement list",
@@ -879,6 +881,10 @@
           "sheet": "Main sheet",
           "types": "Types",
           "typesHint": "The detail tables tell types apart by tick columns; only the chosen ones are written",
+          "modules": "Only these modules",
+          "modulesAll": "All modules",
+          "modulesHint": "Leave it empty for the whole manual. Otherwise only these modules are checked and written, and the file only has their chapters: good for a first look.",
+          "modulesFile": "{{count}}_modules",
           "build": "Build",
           "buildHint": "Tells which code is compiled. To change it, choose the variant in the CMake panel and press Configure first.",
           "noBuild": "No build is configured in the CMake panel, so nothing can tell which macros are on. You can go on, but results are not checked against what is compiled.",

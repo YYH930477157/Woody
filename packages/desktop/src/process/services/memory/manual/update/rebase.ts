@@ -128,7 +128,9 @@ function planNow(
   }
   for (const [name, found] of homes) {
     const [home] = found;
-    if (found.size === 1 && home >= 0) owners[home].from.push(name);
+    if (found.size !== 1 || home < 0) continue;
+    owners[home].from.push(name);
+    if (next.only) next.only = [...next.only, name];
   }
   next.not_covered = next.not_covered!.filter(({ from, tables = [] }) => from.length + tables.length > 0);
   return next;

@@ -47,6 +47,10 @@ const rowLine = (ref: string, cells: string[]): string =>
 
 export const chapterLabel = (chapter: Chapter): string => [chapter.number, chapter.title].filter(Boolean).join(' ');
 
+/** Names of modules are compared without case. */
+export const isAmong = (names: readonly string[], name: string): boolean =>
+  names.some((entry) => entry.trim().toLowerCase() === name.trim().toLowerCase());
+
 const SOURCE_TEXT: Record<TemplateChapter['source'], string> = {
   generated: 'WRITE',
   by_hand: 'a person fills it in',
@@ -59,7 +63,9 @@ export function surveyText(
   build: string | null,
   sources: readonly TemplateChapter[],
   /** Keil and IAR targets to choose from. */
-  builds: readonly string[] = []
+  builds: readonly string[] = [],
+  /** The only modules the user wants now; empty for all. */
+  only: readonly string[] = []
 ): string {
   const labelled = sources.some((chapter) => chapter.source !== 'fixed');
   const sourceOf = (id: string): string => {
@@ -68,6 +74,7 @@ export function surveyText(
   };
   const modules = new Map<string, { yes: number; no: number; unclear: number }>();
   for (const item of list.items) {
+    if (only.length > 0 && !isAmong(only, item.module)) continue;
     const counts = modules.get(item.module) ?? { yes: 0, no: 0, unclear: 0 };
     if (item.supported === null) counts.unclear++;
     else if (item.supported) counts.yes++;
@@ -77,6 +84,9 @@ export function surveyText(
   return [
     `Main sheet: ${list.sheet}, ${list.items.length} entries.${list.candidates.length > 1 ? ` Other sheets that could be the main one: ${list.candidates.filter((name) => name !== list.sheet).join(', ')} (give sheet to choose).` : ''}`,
     '',
+    ...(only.length > 0
+      ? ['The user only wants these modules now. The others, and every chapter you do not name, are left out.']
+      : []),
     'Modules (supported / not supported / not said):',
     ...[...modules].map(([name, counts]) => `- ${name || '(empty)'}: ${counts.yes} / ${counts.no} / ${counts.unclear}`),
     '',
@@ -105,12 +115,21 @@ export function surveyText(
     'Next: ask the user which types (tick columns such as the wiring types) and which build variant this manual is for, unless the task says so. Then start with data:',
     '{"types": ["<tick column>"], "output": "<full path>.docx", "modules": [{"name": "Events", "from": ["<module names of the list>"], "tables": ["T1"], "chapter": "C7"}], "cover": [{"from": "<text on the template cover or page header>", "to": "<text for this product>"}, {"from": "<model name>", "to": "<model name>", "everywhere": true}]}',
     'Every module of the list with supported entries belongs in from of one of your modules. When the manual has no place for one, say so in "not_covered": [{"from": ["<module of the list>"], "tables": ["T9"], "why": "..."}]: the user sees it. The same holds for the detail tables.',
-    ...(sources.some((chapter) => chapter.source === 'generated')
+    ...(only.length > 0
+      ? [
+          `Give each module above the chapter${sources.some(({ source }) => source === 'generated') ? ' marked WRITE' : ''} it belongs in, with the detail tables that are about it. All other tables go together in one entry of "not_covered". Leave out "no_entries".`,
+        ]
+      : [
+          'When the user only wants some modules for now, add "only": ["<module of the list>"]: the other modules and all other chapters are left out then, and need no word in "not_covered" or "no_entries".',
+        ]),
+    ...(only.length === 0 && sources.some((chapter) => chapter.source === 'generated')
       ? [
           'Write exactly the chapters marked WRITE, one module each. One the list has nothing for goes in "no_entries": [{"chapter": "C4", "why": "..."}] and stays as the template has it; it is left out when the template only has a guide for its writer there.',
         ]
       : []),
-    'One module per chapter to write. Every other chapter stays as the template has it, with its text and values: name the chapters that describe the other product to the user, so that nobody takes them for this one. everywhere replaces a text in those chapters too; use it for a product or model name, never for a value.',
+    only.length > 0
+      ? 'One module per chapter to write.'
+      : 'One module per chapter to write. Every other chapter stays as the template has it, with its text and values: name the chapters that describe the other product to the user, so that nobody takes them for this one. everywhere replaces a text in those chapters too; use it for a product or model name, never for a value.',
   ].join('\n');
 }
 
@@ -205,6 +224,9 @@ function updateText(run: ManualRun, unit: CheckUnit): string[] {
     'This code is new or changed since the manual was written. Look only for what a user of the product would notice and the list does not have; the entries of the list are checked in other units. For a macro, look at what it switches or sets. Submit {"extra": []} when there is nothing.',
     `{"extra": [{"module": "<one of: ${run.plan.modules.map(({ name }) => name).join(', ')}>", "title": "...", "text": "<for the reader of the manual>", "evidence": [{"file": "src/a.c", "line": 12, "seen": "<text on that line>"}]}]}`,
     'When it is one of the entries the list calls not supported, also give its "ref".',
+    ...(run.plan.only
+      ? ['This manual is only about the modules named there: leave out what belongs to none of them.']
+      : []),
     ...reportedText(run),
     '',
     ...unit.places.map(
@@ -462,6 +484,15 @@ export function wordsSoFar(run: ManualRun, own: ManualModule, sample: string): s
       : []),
   ];
 }
+
+/** For a manual of only some modules: which chapters its file has, by label. */
+export const onlyChapters = (run: ManualRun, own: readonly string[]): string[] =>
+  run.plan.only
+    ? [
+        `The file only has ${own.join(', ')}. No other chapter of the template is in it, so point to none of them, neither with {{ref:...}} nor in words such as "see the chapter on safety": what the reader has to know from there is said here in a sentence.`,
+        '',
+      ]
+    : [];
 
 /** What the user asks of every manual, in their words. */
 const rulesText = (rules: string): string[] =>

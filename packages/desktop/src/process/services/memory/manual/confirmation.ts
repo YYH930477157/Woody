@@ -12,6 +12,8 @@
 import { createHash } from 'crypto';
 import { readSheets } from '../docLibrary/excel';
 import { itemsOf, rowsFor, tableOf } from './checks';
+import { LABEL_LEVELS } from './office/sources';
+import type { Chapter } from './office/template';
 import { workbookEntries, type OutputSheet } from './office/workbook';
 import { writeZip } from './office/zip';
 import {
@@ -239,6 +241,13 @@ export const differenceMap = (run: ManualRun): Map<string, Difference> =>
 /** The modules whose chapters are written: the user neither removed those nor keeps them as they are. */
 export const writtenModules = (run: ManualRun): ManualModule[] =>
   run.plan.modules.filter(({ chapter }) => run.chapters[chapter] === undefined && !run.removed_with?.includes(chapter));
+
+/** The chapters the user can remove or keep; a manual of only some modules has no others. */
+export const chaptersToDecide = (run: ManualRun, chapters: readonly Chapter[]): Chapter[] =>
+  chapters.filter(
+    ({ id, level }) =>
+      run.plan.modules.some(({ chapter }) => chapter === id) || (!run.plan.only && level <= LABEL_LEVELS)
+  );
 
 /** Differences nobody decided that show in the manual: with any left, it stays a draft. */
 export const undecided = (run: ManualRun): Difference[] => {

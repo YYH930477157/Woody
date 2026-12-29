@@ -30,6 +30,7 @@ import { acceptAnswers, openQuestions } from './checks/answers';
 import type { CompiledLines } from './checks/evidence';
 import { planGuides } from './checks/guides';
 import {
+  chaptersToDecide,
   differenceMap,
   differences,
   readConfirmation,
@@ -42,7 +43,7 @@ import {
 } from './confirmation';
 import { checkManual, coverLeft, leftFromTemplate } from './office/finalCheck';
 import { readRequirementList } from './list';
-import { chapterSources, LABEL_LEVELS } from './office/sources';
+import { chapterSources } from './office/sources';
 import { chapterText, coverTexts, hollowChapters, openWord, type Chapter, type WordFile } from './office/template';
 import { writeTrace } from './office/trace';
 import { buildWord, type Built } from './office/word';
@@ -50,8 +51,10 @@ import {
   chapterLabel,
   checkText,
   factsText,
+  isAmong,
   namelessOf,
   notCovered,
+  onlyChapters,
   placeText,
   problemsText,
   otherChapters,
@@ -116,6 +119,8 @@ export type ManualOrder = {
   list: string;
   sheet?: string;
   types: string[];
+  /** Only these modules of the list; all of them when left out. */
+  modules?: string[];
   output: string;
   review: boolean;
   /** A Keil or IAR target; the configured build when left out. */
@@ -177,6 +182,7 @@ const planSchema = z.object({
   types: z.array(z.string().trim().min(1)).default([]),
   output: z.string().trim().min(1).max(1024),
   modules: z.array(moduleSchema).min(1).max(40),
+  only: z.array(z.string().trim().min(1)).max(200).optional(),
   cover: coverSchema.default([]),
   build: z.string().trim().min(1).max(1024).optional(),
   ...leavesOut,
@@ -334,7 +340,9 @@ export function createManualService(deps: ManualDependencies) {
         ? `\n\nThis project already has a manual in work (${run.plan.output}): call next to go on with it, update to bring it to a new list or new code, or start with restart: true to give it up.`
         : '';
     return {
-      text: surveyText(list, word, build, chapterSources(word.chapters, deps.chapters?.() ?? []), builds) + note,
+      text:
+        surveyText(list, word, build, chapterSources(word.chapters, deps.chapters?.() ?? []), builds, order?.modules) +
+        note,
     };
   };
 
@@ -354,6 +362,7 @@ export function createManualService(deps: ManualDependencies) {
     const modules = new Map<string, number>();
     for (const { module, supported, struck } of list.items) {
       const name = module.trim();
+      if (plan.only && !isAmong(plan.only, name)) continue;
       if (name && supported !== false && !struck && !taken.has(name.toLowerCase()))
         modules.set(name, (modules.get(name) ?? 0) + 1);
     }
@@ -374,8 +383,8 @@ export function createManualService(deps: ManualDependencies) {
         ({ id, title }) =>
           `the detail table ${id} "${title}" is in no module: add it to tables of one, or name it in tables of not_covered with the reason`
       ),
-      ...markedChapters(word)
-        .wanted.filter(({ id }) => !none.has(id) && !plan.modules.some(({ chapter }) => chapter === id))
+      ...(plan.only ? [] : markedChapters(word).wanted)
+        .filter(({ id }) => !none.has(id) && !plan.modules.some(({ chapter }) => chapter === id))
         .map(
           (chapter) =>
             `${chapter.id} ${chapterLabel(chapter)} is to be written: give it a module, or put it in no_entries`
@@ -386,13 +395,19 @@ export function createManualService(deps: ManualDependencies) {
   /** What does not fit in a plan. An update only looks at the modules it was given. */
   const planProblems = (plan: ManualPlan, list: ManualRun['list'], word: WordFile, given = plan.modules): string[] => {
     const known = new Set(list.items.map((item) => item.module.trim().toLowerCase()));
-    const { not_covered = [], no_entries = [] } = plan;
+    const { not_covered = [], no_entries = [], only } = plan;
     const chapterFor = ({ chapter }: ManualModule) => word.chapters.find(({ id }) => id === chapter);
     const { wanted, byHand } = markedChapters(word);
     const names = wanted.map((chapter) => `${chapter.id} ${chapterLabel(chapter)}`).join(', ');
     const noModule = (from: readonly string[]) => from.filter((name) => !known.has(name.toLowerCase()));
     const noTable = (tables: readonly string[]) => tables.filter((id) => !list.tables.some((table) => table.id === id));
     return [
+      ...noModule(only ?? []).map((name) => `only: the list has no module "${name}"`),
+      ...given.flatMap(({ name, from }) =>
+        from
+          .filter((entry) => only && !isAmong(only, entry))
+          .map((entry) => `${name}: the user only wants ${only!.join(', ')} now; take "${entry}" out`)
+      ),
       ...given.flatMap((module) => [
         ...noModule(module.from).map((name) => `${module.name}: the list has no module "${name}"`),
         ...noTable(module.tables).map((id) => `${module.name}: no detail table ${id}`),
@@ -472,6 +487,7 @@ export function createManualService(deps: ManualDependencies) {
           data: {
             ...(given.data as object | undefined),
             types: order.types,
+            only: order.modules,
             output: order.output,
             build: order.build,
           },
@@ -489,12 +505,19 @@ export function createManualService(deps: ManualDependencies) {
       const issues = parsed.error.issues.map((issue) => `${issue.path.join('.') || 'data'}: ${issue.message}`);
       return refuse(`The plan is not complete:\n${problemsText(issues)}`);
     }
-    const { types, output, modules, cover, not_covered, no_entries, build } = parsed.data;
+    const { types, output, modules, cover, build } = parsed.data;
+    const only = parsed.data.only?.length ? parsed.data.only : undefined;
+    // What the user did not ask for is left out without a word.
+    const not_covered = parsed.data.not_covered
+      .map((entry) => ({ ...entry, from: entry.from.filter((name) => !only || isAmong(only, name)) }))
+      .filter(({ from, tables }) => from.length + tables.length > 0);
+    const no_entries = only ? [] : parsed.data.no_entries;
     const plan = {
       list: path.resolve(workspace, request.list),
       ...(request.sheet ? { sheet: request.sheet } : {}),
       types,
       modules,
+      ...(only ? { only } : {}),
       output,
       cover,
       not_covered,
@@ -564,9 +587,16 @@ export function createManualService(deps: ManualDependencies) {
     return hollowChapters(word, [...writtenModules(run).map((module) => chapterOf(word, module)), ...byHand]);
   };
 
+  /** Chapters with no part in a manual of only some modules: they neither hold nor are in one of its own. */
+  const outsideOf = (run: ManualRun, word: WordFile): Chapter[] => {
+    if (!run.plan.only) return [];
+    const own = run.plan.modules.map((module) => chapterOf(word, module));
+    return word.chapters.filter((chapter) => !own.some((other) => inside(chapter, other) || inside(other, chapter)));
+  };
+
   /** What the plan leaves out of the manual, in the user's words. */
   const leftOut = (run: ManualRun, word: WordFile): string[] => {
-    const hollow = hollowIn(run, word);
+    const hollow = run.plan.only ? [] : hollowIn(run, word);
     const isHollow = (id: string) => hollow.some((chapter) => chapter.id === id);
     // One line for all of them, by reason: with the built-in template there are usually several.
     const byReason = new Map<string, string[]>();
@@ -576,6 +606,7 @@ export function createManualService(deps: ManualDependencies) {
     }
     const empty = [...byReason].map(([why, names]) => (why ? `${names.join(', ')} (${why})` : names.join(', ')));
     return [
+      ...(run.plan.only ? [t(`${KEY}.note.only`, { modules: run.plan.only.join(', ') })] : []),
       ...notCovered(run).map(({ modules, why }) => t(`${KEY}.note.not_covered`, { modules: modules.join(', '), why })),
       ...(run.plan.no_entries ?? [])
         .filter(({ chapter }) => !isHollow(chapter))
@@ -592,14 +623,12 @@ export function createManualService(deps: ManualDependencies) {
   const askUser = async (workspace: string, run: ManualRun): Promise<Reply> => {
     const word = await openTemplate(run);
     const modules = new Map(run.plan.modules.map((module) => [module.chapter, module.name]));
-    const chapters = word.chapters
-      .filter((chapter) => chapter.level <= LABEL_LEVELS || modules.has(chapter.id))
-      .map((chapter) => ({
-        id: chapter.id,
-        label: chapterLabel(chapter),
-        module: modules.get(chapter.id) ?? null,
-        byHand: run.plan.by_hand?.includes(chapter.id) ?? false,
-      }));
+    const chapters = chaptersToDecide(run, word.chapters).map((chapter) => ({
+      id: chapter.id,
+      label: chapterLabel(chapter),
+      module: modules.get(chapter.id) ?? null,
+      byHand: run.plan.by_hand?.includes(chapter.id) ?? false,
+    }));
     if (!run.confirm || !(await exists(run.confirm))) {
       run.confirm = await writeOutput(run, beside(run.plan.output, t(`${KEY}.file.confirm`), '.xlsx'), (file) =>
         writeConfirmation(run, file, chapters, t)
@@ -641,9 +670,10 @@ export function createManualService(deps: ManualDependencies) {
     });
   };
 
+  const deletedIn = (run: ManualRun, word: WordFile): Chapter[] =>
+    word.chapters.filter((chapter) => run.chapters[chapter.id] === 'delete');
   const removedIn = (run: ManualRun, word: WordFile): Chapter[] => {
-    const deleted = word.chapters.filter((chapter) => run.chapters[chapter.id] === 'delete');
-    const marked = [...new Set([...deleted, ...hollowIn(run, word)])];
+    const marked = [...new Set([...deletedIn(run, word), ...hollowIn(run, word), ...outsideOf(run, word)])];
     const rewritten = writtenModules(run).map((module) => chapterOf(word, module));
     return marked.filter(
       (chapter) => ![...marked, ...rewritten].some((other) => other !== chapter && inside(chapter, other))
@@ -754,13 +784,16 @@ export function createManualService(deps: ManualDependencies) {
     const chapters = otherChapters(run, module, new Map(word.chapters.map((chapter) => [chapter.id, chapter])));
     const written = writtenModules(run).map((entry) => chapterOf(word, entry));
     const byHand = word.chapters.filter(({ id }) => run.plan.by_hand?.includes(id));
-    const others = [...hollowIn(run, word), ...removedIn(run, word), ...written, ...byHand];
+    // Without the other modules, only the chapters that would stay tell how the manual speaks.
+    const unwritten = run.plan.only ? markedChapters(word).wanted : [];
+    const others = [...hollowIn(run, word), ...deletedIn(run, word), ...unwritten, ...written, ...byHand];
     const stays = word.chapters.filter(
       (chapter) => !others.some((other) => inside(chapter, other) || inside(other, chapter))
     );
     const outer = stays.filter((chapter) => !stays.some((other) => other !== chapter && inside(chapter, other)));
     const sample = outer.map((chapter) => chapterText(word, chapter)).join('\n');
-    return { others: [...chapters, ...wordsSoFar(run, module, sample)], shared: chapters.length > 0 };
+    const inFile = onlyChapters(run, written.map(chapterLabel));
+    return { others: [...chapters, ...wordsSoFar(run, module, sample), ...inFile], shared: chapters.length > 0 };
   };
 
   /** A chapter for the second reader. */

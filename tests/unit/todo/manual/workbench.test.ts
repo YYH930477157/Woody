@@ -401,6 +401,7 @@ describe('what the workbench asks the user', () => {
       sheets: ['需求'],
       entries: 6,
       modules: 2,
+      names: ['显示', '事件'],
       types: ['单相', '三相'],
     });
   });

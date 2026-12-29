@@ -95,6 +95,8 @@ export type ManualView = {
   output: string;
   list: string;
   types: string[];
+  /** The modules of the list it is limited to; empty for the whole manual. */
+  only: string[];
   /** Everything in the list has a chapter, or a reason why it has none; only then all checks are known. */
   placed: boolean;
   checked: { done: number; total: number };
@@ -150,6 +152,8 @@ export type ManualListInfo = {
   sheets: string[];
   entries: number;
   modules: number;
+  /** Modules with something to write, to choose from. */
+  names: string[];
   /** Tick columns of the detail tables, such as wiring types. */
   types: string[];
 };
@@ -162,6 +166,8 @@ export type ManualStartInput = {
   list: string;
   sheet?: string;
   types: string[];
+  /** Only these modules of the list are checked and written; all of them when left out. */
+  modules?: string[];
   output: string;
   /** A second chat reads every chapter. */
   review: boolean;

@@ -5,12 +5,12 @@
  */
 
 import React, { useEffect, useState } from 'react';
-import { Alert, Button, Checkbox, Message, Modal, Switch } from '@arco-design/web-react';
+import { Alert, Button, Checkbox, Message, Modal, Select, Switch } from '@arco-design/web-react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { ipcBridge } from '@/common';
 import type { ManualState } from '@/common/types/todo/manualRun';
-import { BuildRow, isOutput, ListRows, OutputRow, Row, useChosenBuild, useChosenList } from './fields';
+import { BuildRow, isOutput, ListRows, namedFor, OutputRow, Row, useChosenBuild, useChosenList } from './fields';
 import { manualError, MANUAL_K } from './useManualRun';
 
 /** Chooses the requirement list, the types and the file, shows the build, and starts the manual. */
@@ -37,15 +37,21 @@ export default function StartModal({
   const { list, sheet, info } = chosen;
   const builds = useChosenBuild(team_id, state.run?.build ?? null);
   const [types, setTypes] = useState<string[]>(state.run?.types ?? []);
-  const [file, setFile] = useState(output);
+  const [modules, setModules] = useState<string[]>([]);
+  const [typed, setTyped] = useState<string | null>(null);
   const [review, setReview] = useState(true);
   const [starting, setStarting] = useState(false);
 
-  // A type of the list before says nothing about this one.
+  // A type or module of the list before says nothing about this one.
   const known = info?.types;
+  const names = info?.names;
   useEffect(() => {
     if (known) setTypes((chosen) => chosen.filter((type) => known.includes(type)));
-  }, [known]);
+    if (names) setModules((chosen) => chosen.filter((name) => names.includes(name)));
+  }, [known, names]);
+  // The name tells a manual of some modules from the whole one, until the user gives one.
+  const part = modules.length === 1 ? modules[0] : t(`${MANUAL_K}.start.modulesFile`, { count: modules.length });
+  const file = typed ?? (modules.length > 0 ? namedFor(output, part) : output);
 
   const start = async () => {
     setStarting(true);
@@ -55,6 +61,7 @@ export default function StartModal({
         list,
         ...(sheet ? { sheet } : {}),
         types,
+        ...(modules.length > 0 ? { modules } : {}),
         output: file.trim(),
         review,
         ...(builds.build ? { build: builds.build } : {}),
@@ -130,8 +137,21 @@ export default function StartModal({
             <Checkbox.Group options={known} value={types} onChange={setTypes} />
           </Row>
         )}
+        {names && names.length > 1 && (
+          <Row label={t(`${MANUAL_K}.start.modules`)} hint={t(`${MANUAL_K}.start.modulesHint`)}>
+            <Select
+              mode='multiple'
+              allowClear
+              value={modules}
+              placeholder={t(`${MANUAL_K}.start.modulesAll`)}
+              options={names}
+              onChange={setModules}
+              data-testid='manual-start-modules'
+            />
+          </Row>
+        )}
         <BuildRow {...builds} />
-        <OutputRow file={file} onChange={setFile} testId='manual-start' />
+        <OutputRow file={file} onChange={setTyped} testId='manual-start' />
         <Row label={t(`${MANUAL_K}.start.review`)} hint={t(`${MANUAL_K}.start.reviewHint`)}>
           <div>
             <Switch size='small' checked={review} onChange={setReview} aria-label={t(`${MANUAL_K}.start.review`)} />

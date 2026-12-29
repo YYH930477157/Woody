@@ -169,6 +169,11 @@ export default function ManualRun({
               })}
             </div>
           )}
+          {run.only.length > 0 && (
+            <div className='text-12px text-t-secondary break-words' data-testid='manual-run-only'>
+              {t(`${MANUAL_K}.only`, { modules: run.only.join(', ') })}
+            </div>
+          )}
           {!run.built &&
             run.not_covered.map(({ modules, why }) => (
               <div key={modules.join()} className='text-12px text-t-tertiary'>

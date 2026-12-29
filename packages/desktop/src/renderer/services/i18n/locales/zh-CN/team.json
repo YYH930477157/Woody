@@ -773,6 +773,7 @@
         "note": {
           "by_hand": "这些章节要人工填写，已在标题下标明：{{list}}",
           "not_covered": "列表里的这些模块没有写进手册：{{modules}}（{{why}}）",
+          "only": "这次只写了这些模块：{{modules}}。其他模块和章节没有放进来",
           "no_entries": "章节“{{chapter}}”在需求列表里没有对应内容，保留了模板原文：{{why}}",
           "old_names": "这些章节沿用模板原文，里面还写着模板的产品名，也可能有它的数值：{{list}}",
           "highlighted": "模板的这些章节里有高亮文字，可能是给编辑的备注：{{list}}",
@@ -869,6 +870,7 @@
         "notesTitle": "请你看一下",
         "problemsTitle": "检查发现的问题",
         "notCovered": "没有写进手册的模块：{{modules}}（{{why}}）",
+        "only": "这次只写：{{modules}}",
         "start": {
           "title": "生成用户手册",
           "list": "标准需求列表",
@@ -879,6 +881,10 @@
           "sheet": "主工作表",
           "types": "适用型号",
           "typesHint": "明细表按勾选列区分型号，只写选中的",
+          "modules": "只写这些模块",
+          "modulesAll": "全部模块",
+          "modulesHint": "不选就写整本。选了就只核对和编写这些模块，成品里也只有它们的章节，适合先看看效果。",
+          "modulesFile": "{{count}}个模块",
           "build": "构建配置",
           "buildHint": "按这个配置判断哪些代码被编译。要换配置，先在 CMake 面板里选好并点“配置”。",
           "noBuild": "CMake 面板里还没有配置过构建，无法判断哪些宏打开了。可以继续，但结论不会检查代码是否被编译。",
