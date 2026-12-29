@@ -71,12 +71,14 @@ describe('details for the reader', () => {
     const saved = await run();
     saved.results.R3.evidence = [proof(2), proof(9), proof(4, 'src/key.c')];
     await fs.writeFile(path.join(root, '.woody', 'manual', 'run.json'), JSON.stringify(saved));
-    expect((await project.call({ op: 'next' })).text).toMatch(/R3 .*\| code: src\/display\.c:2, src\/key\.c:4\n/);
+    expect((await project.call({ op: 'next' })).text).toMatch(
+      /R3 .*\| for you to look up: src\/display\.c:2, src\/key\.c:4\n/
+    );
   });
 
   it('reach the writer and the trace table', async () => {
     const text = await toWriting({ default: '10 s', operation: 'Press any key' });
-    expect(text).toMatch(/R3 .*\| default: 10 s \| operation: Press any key \| code: src\/display\.c:2/);
+    expect(text).toMatch(/R3 .*\| default: 10 s \| operation: Press any key \| for you to look up: src\/display\.c:2/);
     await write({});
     await project.call({ op: 'submit', unit: 'write-2', data: EVENTS_CHAPTER });
     await project.call({ op: 'next' });

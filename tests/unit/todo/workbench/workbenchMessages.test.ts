@@ -157,9 +157,15 @@ describe('documentation expert tasks', () => {
 
   it('names the output after the workbench and the day, without characters Windows refuses', () => {
     const day = new Date(2026, 11, 6, 15).getTime();
-    expect(manualFileName(zh, '北辰 A1', day)).toBe('北辰A1_用户手册_2026-12-06.docx');
-    expect(manualFileName(zh, 'A/B:C?', day)).toBe('ABC_用户手册_2026-12-06.docx');
-    expect(manualFileName(en, '***', day)).toBe('project_User_Manual_2026-12-06.docx');
+    expect(manualFileName(zh, '北辰 A1', undefined, day)).toBe('北辰A1_用户手册_2026-12-06.docx');
+    expect(manualFileName(zh, 'A/B:C?', undefined, day)).toBe('ABC_用户手册_2026-12-06.docx');
+    expect(manualFileName(en, '***', undefined, day)).toBe('project_User_Manual_2026-12-06.docx');
+  });
+
+  it('names the manual in its own language, whatever that of the app', () => {
+    const day = new Date(2026, 11, 6, 15).getTime();
+    expect(manualFileName(zh, '北辰 A1', 'en', day)).toBe('北辰A1_User_Manual_2026-12-06.docx');
+    expect(manualFileName(en, 'A1', 'zh', day)).toBe('A1_用户手册_2026-12-06.docx');
   });
 
   it('gives the expert the folders and the file to write', () => {

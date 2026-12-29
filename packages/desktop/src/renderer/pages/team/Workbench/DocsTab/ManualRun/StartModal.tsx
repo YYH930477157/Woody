@@ -5,15 +5,27 @@
  */
 
 import React, { useEffect, useState } from 'react';
-import { Alert, Button, Checkbox, Message, Modal, Select, Switch } from '@arco-design/web-react';
+import { Alert, Button, Message, Modal, Radio, Select, Switch } from '@arco-design/web-react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { ipcBridge } from '@/common';
+import { BUILTIN_LANGUAGES, type BuiltinLanguage } from '@/common/types/todo/docStandards';
 import type { ManualState } from '@/common/types/todo/manualRun';
-import { BuildRow, isOutput, ListRows, namedFor, OutputRow, Row, useChosenBuild, useChosenList } from './fields';
+import {
+  BuildRow,
+  isOutput,
+  ListRows,
+  namedFor,
+  OutputRow,
+  partName,
+  Row,
+  useChosenBuild,
+  useChosenList,
+} from './fields';
+import styles from './ManualRun.module.css';
 import { manualError, MANUAL_K } from './useManualRun';
 
-/** Chooses the requirement list, the types and the file, shows the build, and starts the manual. */
+/** Chooses the requirement list and the file, names the types of the product, and starts the manual. */
 export default function StartModal({
   team_id,
   state,
@@ -24,8 +36,8 @@ export default function StartModal({
 }: {
   team_id: string;
   state: ManualState;
-  /** The proposed file. */
-  output: string;
+  /** The proposed file; a manual in the built-in template is named in its language. */
+  output: (language?: BuiltinLanguage) => string;
   onClose: () => void;
   onStarted: () => void;
   /** Hands the job to the expert's chat, for projects without a standard list. */
@@ -36,22 +48,30 @@ export default function StartModal({
   const chosen = useChosenList(state.run?.list ?? '');
   const { list, sheet, info } = chosen;
   const builds = useChosenBuild(team_id, state.run?.build ?? null);
-  const [types, setTypes] = useState<string[]>(state.run?.types ?? []);
-  const [modules, setModules] = useState<string[]>([]);
+  // Names of types belong to the list they were chosen for.
+  const listKey = `${list}\n${sheet ?? ''}`;
+  const [before] = useState({ of: listKey, types: state.run?.types ?? [] });
+  const [ownTypes, setOwnTypes] = useState<typeof before | null>(null);
+  const types =
+    ownTypes?.of === listKey
+      ? ownTypes.types
+      : [...new Set([...(info?.types ?? []), ...(before.of === listKey ? before.types : [])])];
+  const builtin = 'builtin' in state.template ? state.template.builtin : undefined;
+  const [language, setLanguage] = useState(builtin);
+  // Starting over a manual of some modules must not quietly become the whole one, which takes far longer.
+  const [modules, setModules] = useState<string[]>(state.run?.only ?? []);
   const [typed, setTyped] = useState<string | null>(null);
   const [review, setReview] = useState(true);
   const [starting, setStarting] = useState(false);
 
-  // A type or module of the list before says nothing about this one.
-  const known = info?.types;
+  // A module of the list before says nothing about this one.
   const names = info?.names;
   useEffect(() => {
-    if (known) setTypes((chosen) => chosen.filter((type) => known.includes(type)));
     if (names) setModules((chosen) => chosen.filter((name) => names.includes(name)));
-  }, [known, names]);
+  }, [names]);
   // The name tells a manual of some modules from the whole one, until the user gives one.
-  const part = modules.length === 1 ? modules[0] : t(`${MANUAL_K}.start.modulesFile`, { count: modules.length });
-  const file = typed ?? (modules.length > 0 ? namedFor(output, part) : output);
+  const proposed = output(language);
+  const file = typed ?? (modules.length > 0 ? namedFor(proposed, partName(t, modules, language)) : proposed);
 
   const start = async () => {
     setStarting(true);
@@ -65,6 +85,7 @@ export default function StartModal({
         output: file.trim(),
         review,
         ...(builds.build ? { build: builds.build } : {}),
+        ...(builtin && language ? { language } : {}),
         ...(state.run ? { restart: true } : {}),
       });
       Message.success(t(`${MANUAL_K}.start.started`));
@@ -78,17 +99,16 @@ export default function StartModal({
   };
 
   // Why the button is grey, in the order of the dialog.
-  const missing = [
-    ...(info ? [] : ['list']),
-    ...(known?.length && types.length === 0 ? ['types'] : []),
-    ...(isOutput(file) ? [] : ['output']),
-  ].map((what) => t(`${MANUAL_K}.start.missing.${what}`));
+  const missing = [...(info ? [] : ['list']), ...(isOutput(file) ? [] : ['output'])].map((what) =>
+    t(`${MANUAL_K}.start.missing.${what}`)
+  );
   const again = state.run ? 'again' : 'title';
   return (
     <Modal
       visible
       title={t(`${MANUAL_K}.start.${again}`)}
       onCancel={onClose}
+      className={styles.dialog}
       style={{ width: 600 }}
       footer={
         <div className='flex items-center gap-8px'>
@@ -122,19 +142,40 @@ export default function StartModal({
         <Row label={t(`${MANUAL_K}.start.template`)}>
           <div className='flex items-center gap-8px min-w-0'>
             <span className='min-w-0 truncate text-13px' data-testid='manual-start-template'>
-              {'name' in state.template
-                ? state.template.name
-                : t(`${MANUAL_K}.start.builtin.${state.template.builtin}`)}
+              {'name' in state.template ? state.template.name : t(`${MANUAL_K}.start.builtin`)}
             </span>
             <Button size='mini' type='text' onClick={() => void navigate('/settings/doc-standards')}>
               {t(`${MANUAL_K}.start.changeTemplate`)}
             </Button>
           </div>
         </Row>
+        <Row
+          label={t(`${MANUAL_K}.start.language`)}
+          hint={builtin ? undefined : t(`${MANUAL_K}.start.languageOfTemplate`)}
+        >
+          {builtin && (
+            <Radio.Group value={language} onChange={setLanguage} data-testid='manual-start-language'>
+              {BUILTIN_LANGUAGES.map((entry) => (
+                <Radio key={entry} value={entry}>
+                  {t(`${MANUAL_K}.start.languages.${entry}`)}
+                </Radio>
+              ))}
+            </Radio.Group>
+          )}
+        </Row>
         <ListRows team_id={team_id} chosen={chosen} testId='manual-start' />
-        {known && known.length > 0 && (
+        {info && (
           <Row label={t(`${MANUAL_K}.start.types`)} hint={t(`${MANUAL_K}.start.typesHint`)}>
-            <Checkbox.Group options={known} value={types} onChange={setTypes} />
+            <Select
+              mode='multiple'
+              allowCreate
+              allowClear
+              value={types}
+              placeholder={t(`${MANUAL_K}.start.typesNone`)}
+              options={info.types}
+              onChange={(chosen: string[]) => setOwnTypes({ of: listKey, types: chosen })}
+              data-testid='manual-start-types'
+            />
           </Row>
         )}
         {names && names.length > 1 && (

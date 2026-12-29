@@ -55,6 +55,7 @@ import {
 } from '@process/services/todo/workbenchInfo';
 import { createWorkbenchStore, listDocuments } from '@process/services/todo/workbenchStore';
 import { createAppNightDutyService } from '@process/services/todo/nightDuty';
+import { showNotification } from '@process/bridge/notificationBridge';
 import { getGitBridgeRuntime } from '@process/bridge/sourceControlBridge/runtime';
 import { onConfirmedQuit } from '@process/startup/quitCleanup';
 import { app, BrowserWindow, dialog, net, powerSaveBlocker, safeStorage, shell } from 'electron';
@@ -62,6 +63,7 @@ import fs from 'fs';
 import path from 'path';
 import type { ICronJob } from '@/common/adapter/ipcBridge';
 import { builtinLanguageOf, type BuiltinLanguage } from '@/common/types/todo/docStandards';
+import type { ManualNotice } from '@/common/types/todo/manualRun';
 import type { TodoScanSession } from '@/common/types/todo/todoTypes';
 
 export const TODO_SCAN_JOB_NAME = 'Todo email scan';
@@ -146,10 +148,11 @@ export function initTodoBridge(): void {
   const builtinLanguage = (): BuiltinLanguage => builtinLanguageOf(manualStandard().builtin, i18n.language);
   const builtinFile = (language = builtinLanguage()) =>
     builtinTemplateFile(path.join(getTodoDir(), 'doc-standards', 'builtin'), language);
-  const manualTemplate = async (): Promise<string> => manualStandard().template?.path ?? builtinFile();
-  const manualChapters = () => {
+  const manualTemplate = async (language?: BuiltinLanguage): Promise<string> =>
+    manualStandard().template?.path ?? builtinFile(language);
+  const manualChapters = (language = builtinLanguage()) => {
     const { template, chapters = [] } = manualStandard();
-    return template ? chapters : chaptersOfBuiltin(builtinLanguage(), chapters);
+    return template ? chapters : chaptersOfBuiltin(language, chapters);
   };
   const moduleGuides = () => guidesFor(builtinLanguageOf(undefined, i18n.language), manualStandard().guides);
   /** The checklists for an expert that writes without the program. */
@@ -160,12 +163,13 @@ export function initTodoBridge(): void {
     return file;
   };
   const manual = createManualService({
-    template: () => {
+    template: (language) => {
       const { template, builtin } = manualStandard();
-      // A manual in work stays with its template when the language of the app changes.
+      // A manual from before they kept their language stays with its template when that of the app changes.
       if (!template && !builtin) docStandards.setBuiltin(builtinLanguage());
-      return manualTemplate();
+      return manualTemplate(language);
     },
+    language: () => (manualStandard().template ? undefined : builtinLanguage()),
     chapters: manualChapters,
     rules: () => manualStandard().rules,
     guides: moduleGuides,
@@ -184,6 +188,23 @@ export function initTodoBridge(): void {
     },
     t: (key, values) => i18n.t(key, values ?? {}),
   });
+  /** A manual takes long: the user is told where they are now, in the app or outside of it. */
+  const tellManualEnded = async (team_id: string, state: ManualNotice['state']): Promise<void> => {
+    try {
+      const workspace = state === 'done' ? await teamWorkspace(team_id) : null;
+      const run = workspace ? await manual.view(workspace) : null;
+      const differences = run?.fresh ?? 0;
+      const name = (await backendWorkbenchApi.teams()).find((entry) => entry.id === team_id)?.name ?? '';
+      ipcBridge.manualRun.ended.emit({ team_id, name, state, differences });
+      const key = 'team.workbench.docs.manualDrive.notice';
+      await showNotification({
+        title: i18n.t(`${key}.title`, { name }),
+        body: i18n.t(`${key}.${differences > 0 ? 'doneLook' : state}`, { count: differences }),
+      });
+    } catch (error) {
+      console.warn('[TodoBridge] could not tell that the manual ended:', error);
+    }
+  };
   const manualDrive = createManualDrive({
     manual,
     conversations: createManualConversations((method, url, body) => httpRequest(method, url, body), {
@@ -192,6 +213,7 @@ export function initTodoBridge(): void {
     }),
     t: (key, values) => i18n.t(key, values ?? {}),
     wait,
+    ended: (team_id, state) => void tellManualEnded(team_id, state),
     hold: () => {
       const handle = powerSaveBlocker.start('prevent-app-suspension');
       return () => powerSaveBlocker.stop(handle);
@@ -280,9 +302,10 @@ export function initTodoBridge(): void {
     const workspace = await teamWorkspace(team_id);
     if (!workspace) return null;
     const { template } = manualStandard();
+    const run = await manual.view(workspace);
     return {
-      template: template ? { name: template.name } : { builtin: builtinLanguage() },
-      run: await manual.view(workspace),
+      template: template ? { name: template.name } : { builtin: run?.language ?? builtinLanguage() },
+      run,
       drive: manualDrive.state(workspace),
     };
   });
@@ -303,9 +326,14 @@ export function initTodoBridge(): void {
   );
   ipcBridge.manualRun.stop.provider(async ({ team_id }) => manualDrive.stop(await manualWorkspace(team_id)));
   ipcBridge.manualRun.questions.provider(async ({ team_id }) => manual.questions(await manualWorkspace(team_id)));
-  ipcBridge.manualRun.decide.provider(async ({ team_id, decisions, chapters }) => {
+  ipcBridge.manualRun.decide.provider(async ({ team_id, ...given }) => {
     const workspace = await manualWorkspace(team_id);
-    await manualDrive.decide(team_id, workspace, () => manual.decided(workspace, { decisions, chapters }));
+    await manualDrive.decide(team_id, workspace, () => manual.decided(workspace, given));
+  });
+  ipcBridge.manualRun.looked.provider(async ({ team_id }) => manual.looked(await manualWorkspace(team_id)));
+  ipcBridge.manualRun.revise.provider(async ({ team_id, wishes }) => {
+    const workspace = await manualWorkspace(team_id);
+    await manualDrive.decide(team_id, workspace, () => manual.revise(workspace, wishes));
   });
   ipcBridge.manualRun.importDecisions.provider(async ({ team_id, file }) => {
     const workspace = await manualWorkspace(team_id);

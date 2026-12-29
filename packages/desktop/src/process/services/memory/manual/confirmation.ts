@@ -5,13 +5,16 @@
  */
 
 /**
- * What the user decides once: the differences between list and code, and which chapters stay. They
- * get a workbook with a decision column; what it says decides what every entry becomes in the manual.
+ * Where list and code differ, the manual says what the code does, and nobody is asked on the way.
+ * The user looks at the differences when it is finished, in the app or in a workbook with a column
+ * for the choice; what they choose otherwise, and which chapters they leave out, is written again.
  */
 
 import { createHash } from 'crypto';
 import { readSheets } from '../docLibrary/excel';
 import { itemsOf, rowsFor, tableOf } from './checks';
+import { onlyTypes } from './checks/variants';
+import { tickColumns } from './list';
 import { LABEL_LEVELS } from './office/sources';
 import type { Chapter } from './office/template';
 import { workbookEntries, type OutputSheet } from './office/workbook';
@@ -52,9 +55,25 @@ export type Difference = {
   evidence: Evidence[];
   /** What can be chosen: the code says nothing about an entry it lacks, nor the list about an extra. */
   choices: Choice[];
-  /** What happens without a decision; null waits for the user. */
-  suggested: Choice | null;
+  /** What the manual does unless the user wants it otherwise. */
+  suggested: Choice;
 };
+
+/**
+ * The code wins: the manual has what it does, and nothing it lacks. What the code cannot tell stays
+ * as the list has it. In the order the user gets to see them.
+ */
+const SUGGESTED: Record<DifferenceKind, Choice> = {
+  differs: 'code',
+  unsupported: 'code',
+  cannot_tell: 'requirement',
+  missing: 'omit',
+  not_built: 'omit',
+  extra: 'code',
+  unclear: 'code',
+  struck: 'omit',
+};
+const KINDS = Object.keys(SUGGESTED);
 
 const choicesFor = (kind: DifferenceKind, known: boolean): Choice[] => {
   const without: Choice | null =
@@ -67,7 +86,7 @@ const choicesFor = (kind: DifferenceKind, known: boolean): Choice[] => {
 };
 
 /** What the code does, for the manual; the note of an answer is only for the user who decides. */
-const codeText = ({ value, cells }: CheckResult): string =>
+export const codeText = ({ value, cells }: CheckResult): string =>
   [
     value,
     Object.entries(cells ?? {})
@@ -114,6 +133,18 @@ export function requirementText(run: ManualRun, ref: string): { title: string; t
   };
 }
 
+/** The cells that tell a row from the others of its table, such as "51 XXX.XX A Current L1"; empty for other entries. */
+export function rowName(run: ManualRun, ref: string): string {
+  const table = tableOf(run, ref.split(':')[0]);
+  const row = table?.rows.find((entry) => entry.ref === ref);
+  if (!table || !row) return '';
+  const { types } = tickColumns([table]);
+  const cells = table.columns.flatMap((column, index) =>
+    types.includes(column) || run.plan.types.includes(column) ? [] : [row.cells[index]?.trim()]
+  );
+  return cells.filter(Boolean).slice(0, 3).join(' ').slice(0, 80);
+}
+
 /** Entries of a module's list and tables that this manual is about; struck-out ones when the user wants them. */
 export const refsOf = (run: ManualRun, module: ManualRun['plan']['modules'][number]): string[] => {
   const wanted = (ref: string) => (run.decisions?.[ref]?.choice ?? 'omit') !== 'omit';
@@ -134,16 +165,11 @@ export const refsOf = (run: ManualRun, module: ManualRun['plan']['modules'][numb
 
 export function differences(run: ManualRun): Difference[] {
   return run.plan.modules.flatMap((module) => {
-    const entry = (
-      ref: string,
-      kind: DifferenceKind,
-      actual: string,
-      evidence: Evidence[],
-      suggested: Choice | null
-    ): Difference => {
+    const entry = (ref: string, kind: DifferenceKind, actual: string, evidence: Evidence[]): Difference => {
       const { title, text } = requirementText(run, ref);
       const { value, cells } = run.results[ref] ?? {};
       const choices = choicesFor(kind, Boolean(value || Object.keys(cells ?? {}).length));
+      const suggested = SUGGESTED[kind];
       return { ref, module: module.name, title, requirement: text, kind, actual, evidence, choices, suggested };
     };
     const items = itemsOf(run, module);
@@ -159,19 +185,18 @@ export function differences(run: ManualRun): Difference[] {
         const actual = [codeText(result), result.note, result.searched.join(', ')].filter(Boolean).join('\n');
         if (result.verdict === 'absent') return [];
         if (result.verdict === 'match') {
-          return unclear.has(ref) ? [entry(ref, 'unclear', actual, result.evidence, null)] : [];
+          return unclear.has(ref) ? [entry(ref, 'unclear', actual, result.evidence)] : [];
         }
-        const waits = result.verdict === 'differs' || result.verdict === 'cannot_tell';
-        return [entry(ref, result.verdict, actual, result.evidence, waits ? null : 'omit')];
+        return [entry(ref, result.verdict, actual, result.evidence)];
       }),
       ...run.extras
         .filter((extra) => extra.module === module.name)
         .map((extra) => ({
-          ...entry(extra.id, extra.ref ? 'unsupported' : 'extra', extra.text, extra.evidence, null),
+          ...entry(extra.id, extra.ref ? 'unsupported' : 'extra', extra.text, extra.evidence),
           ...(extra.ref ? { requirement: requirementText(run, extra.ref).text } : {}),
         })),
       ...[...items.filter((item) => item.struck && item.supported !== false), ...struckRows].map(({ ref }) =>
-        entry(ref, 'struck', '', [], 'omit')
+        entry(ref, 'struck', '', [])
       ),
       // Lines of the checklist that neither the code nor the list can answer.
       ...guideQuestions(run, module).flatMap(({ id }): Difference[] => {
@@ -179,59 +204,81 @@ export function differences(run: ManualRun): Difference[] {
         if (open.length === 0) return [];
         const actual = open.map(({ of, text }) => (of ? `${of}: ${text}` : text)).join('\n');
         const evidence = open.flatMap((answer) => answer.evidence);
-        return [{ ...entry(id, 'cannot_tell', actual, evidence, null), choices: ['omit', 'value'] }];
+        return [{ ...entry(id, 'cannot_tell', actual, evidence), choices: ['omit', 'value'], suggested: 'omit' }];
       }),
     ];
   });
 }
 
-/** What the user sees of a difference, as a mark: the same mark needs no second decision. */
-export const differenceMark = ({ kind, requirement, actual }: Difference): string =>
+/** What the user sees of a difference, as a mark: the same mark needs no second look. */
+const differenceMark = ({ kind, requirement, actual }: Difference): string =>
   createHash('sha1')
     .update(JSON.stringify([kind, requirement, actual]))
     .digest('base64')
     .slice(0, 12);
 
-/** Differences that came up in the update in work. */
-export const newDifferences = (run: ManualRun): Set<string> =>
-  new Set(
-    run.update
-      ? differences(run)
-          .filter((difference) => run.update!.seen[difference.ref] !== differenceMark(difference))
-          .map(({ ref }) => ref)
-      : []
-  );
+export const differenceMarks = (run: ManualRun): Record<string, string> =>
+  Object.fromEntries(differences(run).map((entry) => [entry.ref, differenceMark(entry)]));
 
-/** Whether the user has to decide before anything is written; an update only asks about what is new. */
-export const waitsForUser = (run: ManualRun): boolean =>
-  !run.decisions || Boolean(run.update && !run.update.asked && (run.update.emptied.length || newDifferences(run).size));
+/** Differences the user has not looked at; in an update, only those that came up with it. */
+export function newDifferences(run: ManualRun): Set<string> {
+  const seen = (run.update ? run.update.seen : run.looked) ?? {};
+  return new Set(
+    Object.entries(differenceMarks(run)).flatMap(([ref, mark]): string[] => (seen[ref] === mark ? [] : [ref]))
+  );
+}
+
+/** The differences as the user looks through them: what an update brought first, then by kind. */
+export function sortedDifferences(run: ManualRun): Difference[] {
+  const fresh = newDifferences(run);
+  const place = ({ ref, kind }: Difference) => (fresh.has(ref) ? 0 : KINDS.length) + KINDS.indexOf(kind);
+  return differences(run).toSorted((a, b) => place(a) - place(b));
+}
+
+/** What becomes of an entry: as the user chose, else as suggested; the code holds where nothing differs. */
+export const choiceFor = (run: ManualRun, ref: string, known: ReadonlyMap<string, Difference>): Choice =>
+  (known.has(ref) ? run.decisions?.[ref]?.choice : undefined) ?? known.get(ref)?.suggested ?? 'code';
 
 export type Outcome =
-  | { write: true; text: string; cells?: Record<string, string>; conflict?: { requirement: string; code: string } }
-  | { write: false; reason: DifferenceKind | 'omitted' | 'absent' };
+  | {
+      write: true;
+      text: string;
+      cells?: Record<string, string>;
+      /** The types of the product it holds for, when not for all. */
+      types?: string[];
+    }
+  | { write: false; reason: 'omitted' | 'absent' };
 
-/** What an entry becomes in the manual. An open difference shows both values: this is a draft then. */
+/** What an entry becomes in the manual. */
 export function outcomeOf(run: ManualRun, ref: string, known: ReadonlyMap<string, Difference>): Outcome {
   const { text } = requirementText(run, ref);
   const difference = known.get(ref);
+  const isRow = ref.includes(':');
+  const forTypes = (cells?: Record<string, string>) => {
+    const types = onlyTypes(run, ref, cells);
+    return types ? { types } : {};
+  };
   if (!difference)
-    return run.results[ref]?.verdict === 'absent' ? { write: false, reason: 'absent' } : { write: true, text };
+    return run.results[ref]?.verdict === 'absent'
+      ? { write: false, reason: 'absent' }
+      : { write: true, text, ...forTypes() };
   const result = run.results[ref];
   const code = (result ? codeText(result) : difference.actual) || text;
-  const decision = run.decisions?.[ref] ?? (difference.suggested ? { choice: difference.suggested, value: '' } : null);
-  switch (decision?.choice) {
+  switch (choiceFor(run, ref, known)) {
     case 'omit':
       return { write: false, reason: 'omitted' };
     case 'requirement':
-      return { write: true, text };
+      // Which types have an entry is only known from the code, which does not count here.
+      return { write: true, text, ...(isRow ? forTypes() : {}) };
     case 'value':
-      return { write: true, text: decision.value };
-    case 'code':
-      return { write: true, text: code, ...(result?.cells ? { cells: result.cells } : {}) };
+      return { write: true, text: run.decisions![ref].value, ...(isRow ? forTypes() : {}) };
     default:
-      return difference.kind === 'differs'
-        ? { write: true, text, conflict: { requirement: text, code } }
-        : { write: false, reason: difference.kind };
+      return {
+        write: true,
+        text: code,
+        ...(result?.cells ? { cells: result.cells } : {}),
+        ...forTypes(result?.cells),
+      };
   }
 }
 
@@ -249,12 +296,10 @@ export const chaptersToDecide = (run: ManualRun, chapters: readonly Chapter[]): 
       run.plan.modules.some(({ chapter }) => chapter === id) || (!run.plan.only && level <= LABEL_LEVELS)
   );
 
-/** Differences nobody decided that show in the manual: with any left, it stays a draft. */
-export const undecided = (run: ManualRun): Difference[] => {
+/** Differences the user should look at in the finished manual; striking an entry out was their own choice. */
+export const worthALook = (run: ManualRun): Difference[] => {
   const written = new Set(writtenModules(run).map(({ name }) => name));
-  return differences(run).filter(
-    ({ ref, module, suggested }) => written.has(module) && !suggested && !run.decisions?.[ref]
-  );
+  return differences(run).filter(({ module, kind }) => written.has(module) && kind !== 'struck');
 };
 
 const KEY = 'team.workbench.docs.manualRun';
@@ -300,12 +345,7 @@ export async function writeConfirmation(
 ): Promise<void> {
   const labels = choiceLabels(t);
   const fresh = newDifferences(run);
-  const urgency = ({ ref, suggested }: Difference) => (fresh.has(ref) ? 0 : 2) + Number(suggested !== null);
-  const rows = differences(run).toSorted((a, b) => urgency(a) - urgency(b));
-  const decidedText = ({ ref, suggested }: Difference): string => {
-    const choice = run.decisions?.[ref]?.choice ?? suggested;
-    return choice ? labels[choice] : '';
-  };
+  const rows = sortedDifferences(run);
   const chapterChoices = [t(`${KEY}.chapter.keep`), t(`${KEY}.chapter.delete`)];
   const sheets: OutputSheet[] = [
     {
@@ -330,7 +370,7 @@ export async function writeConfirmation(
         row.actual,
         t(`${KEY}.kind.${row.kind}`),
         evidenceText(row.evidence),
-        decidedText(row),
+        labels[run.decisions?.[row.ref]?.choice ?? row.suggested],
         run.decisions?.[row.ref]?.value ?? '',
         ...(run.update ? [fresh.has(row.ref) ? t(`${KEY}.isNew`) : ''] : []),
       ]),

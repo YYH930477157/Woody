@@ -224,6 +224,12 @@ describe('what the documentation expert reads', () => {
     expect(describeDocStandard(standards.get(), { builtin: file })).not.toContain(file);
   });
 
+  it('keeps the code out of a manual that no program checks', () => {
+    const text = describeDocStandard(store().get());
+    expect(text).toContain('names a source file, a line number');
+    expect(text).toContain('separate internal file beside the manual');
+  });
+
   it('says plainly when nothing is set', () => {
     const text = describeDocStandard(store().get());
     expect(text).toContain('Template: none');

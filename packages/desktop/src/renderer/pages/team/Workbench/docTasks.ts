@@ -8,7 +8,7 @@ import type { TFunction } from 'i18next';
 import dayjs from 'dayjs';
 import { ipcBridge } from '@/common';
 import type { TeamAssistant, TTeam } from '@/common/types/team/teamTypes';
-import { DOC_EXPERT_ID } from '@/common/types/todo/docStandards';
+import { DOC_EXPERT_ID, type BuiltinLanguage } from '@/common/types/todo/docStandards';
 import { resolveDefaultTeamAgentModel } from '../components/teamCreateModelResolver';
 
 /** The team's documentation expert, when it has one. */
@@ -28,11 +28,17 @@ export async function addDocExpert(team: TTeam, name: string): Promise<TeamAssis
 /** Characters Windows does not allow in file names (names typed in the app hold no control characters). */
 const UNSAFE_NAME = /[<>:"/\\|?*]+/g;
 
-/** The file of the user manual, named after the workbench and the day, e.g. 北辰A1_用户手册_2026-12-06.docx. */
-export function manualFileName(t: TFunction, workbenchName: string, now = Date.now()): string {
+/** The file of the user manual, named after the workbench and the day in the language it is written in, e.g. 北辰A1_用户手册_2026-12-06.docx. */
+export function manualFileName(
+  t: TFunction,
+  workbenchName: string,
+  language?: BuiltinLanguage,
+  now = Date.now()
+): string {
   const date = dayjs(now).format('YYYY-MM-DD');
   const project = workbenchName.replace(UNSAFE_NAME, '').replace(/\s+/g, '') || 'project';
-  return t('team.workbench.docs.manualFile', { project, date });
+  const name = language ? `manualFileIn.${language}` : 'manualFile';
+  return t(`team.workbench.docs.${name}`, { project, date });
 }
 
 export type ManualTaskContext = {

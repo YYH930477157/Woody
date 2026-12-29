@@ -13,7 +13,7 @@ import { textOf } from '@process/services/todo/docSample';
 import { chapterSources } from '@process/services/memory/manual/office/sources';
 import { openWord, type Chapter } from '@process/services/memory/manual/office/template';
 import { makeXlsx } from '../../docLibrary/fixtures';
-import { EVENTS_CHAPTER, OPEN_DISPLAY_CHAPTER, makeProject, planFor, submitAll } from '../fixtures';
+import { EVENTS_CHAPTER, FULL_DISPLAY_CHAPTER, makeProject, planFor, submitAll } from '../fixtures';
 
 let root: string;
 beforeEach(async () => {
@@ -138,13 +138,12 @@ describe('a plan for a template with sources', () => {
   it('marks chapters for a person in the finished manual and tells the user', async () => {
     const { project } = await start();
     await submitAll(project);
-    await project.call({ op: 'decide', skip: true });
-    await project.call({ op: 'submit', unit: 'write-1', data: OPEN_DISPLAY_CHAPTER });
+    await project.call({ op: 'submit', unit: 'write-1', data: FULL_DISPLAY_CHAPTER });
     await project.call({ op: 'submit', unit: 'write-2', data: EVENTS_CHAPTER });
     const { text } = await project.call({ op: 'next' });
     expect(text).toContain('The check found nothing wrong');
     expect(text).toContain('这些章节要人工填写，已在标题下标明：Service');
-    const word = await openWord(path.join(root, 'out', 'Demo_草稿.docx'));
+    const word = await openWord(path.join(root, 'out', 'Demo.docx'));
     const words = word.elements.map(textOf);
     expect(words[words.indexOf('Service') + 1]).toBe('【待人工填写】');
     // What the template says there stays for the person to start from.

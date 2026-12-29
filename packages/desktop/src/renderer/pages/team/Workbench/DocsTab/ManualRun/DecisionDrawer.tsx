@@ -5,24 +5,20 @@
  */
 
 import React, { useMemo, useState } from 'react';
-import {
-  Alert,
-  Button,
-  Drawer,
-  Empty,
-  Input,
-  Message,
-  Radio,
-  Select,
-  Spin,
-  Tabs,
-  Tag,
-  Tooltip,
-} from '@arco-design/web-react';
+import { Alert, Button, Drawer, Empty, Input, Message, Radio, Select, Spin, Tabs, Tag } from '@arco-design/web-react';
 import { useTranslation } from 'react-i18next';
+import dayjs from 'dayjs';
 import useSWR from 'swr';
 import { ipcBridge } from '@/common';
-import type { ManualChapter, ManualChoice, ManualDecision, ManualDifference } from '@/common/types/todo/manualRun';
+import type {
+  ManualChapter,
+  ManualChoice,
+  ManualCover,
+  ManualDecision,
+  ManualDifference,
+} from '@/common/types/todo/manualRun';
+import styles from './ManualRun.module.css';
+import { CoverFields, coverDraft, coverFilled, coverForSome, coverOpen } from './fields';
 import { manualError, MANUAL_K } from './useManualRun';
 
 const RUN_K = 'team.workbench.docs.manualRun';
@@ -36,17 +32,19 @@ function DifferenceCard({
   /** Tells what an update brought from what was there before. */
   marksNew: boolean;
   difference: ManualDifference;
-  decision: ManualDecision | undefined;
+  decision: ManualDecision;
   onChange: (next: ManualDecision) => void;
 }) {
   const { t } = useTranslation();
   const [evidence, setEvidence] = useState(false);
   const { ref, module, title, requirement, code, note, kind } = difference;
-  const written = decision && decision.choice !== 'value' ? difference.writes[decision.choice] : undefined;
+  const writes = decision.choice === 'value' ? undefined : difference.writes[decision.choice];
+  // What stands right above need not be said twice.
+  const written = writes && [code, requirement].includes(writes) ? undefined : writes;
   const side = (label: string, text: string) => (
     <div className='flex-1 min-w-0 rd-6px bg-fill-1 px-8px py-6px'>
       <div className='text-12px text-t-tertiary'>{label}</div>
-      <div className='text-13px leading-20px text-t-primary whitespace-pre-wrap break-words'>{text || '—'}</div>
+      <div className='text-13px leading-20px text-t-primary whitespace-pre-wrap break-words'>{text}</div>
     </div>
   );
   return (
@@ -55,7 +53,7 @@ function DifferenceCard({
       data-testid={`manual-difference-${ref}`}
     >
       <div className='flex items-center gap-8px min-w-0'>
-        <Tag size='small' color={difference.suggested ? 'gray' : 'orange'}>
+        <Tag size='small' color={kind === 'struck' ? 'gray' : 'orange'}>
           {t(`${RUN_K}.kind.${kind}`)}
         </Tag>
         {marksNew && difference.isNew && (
@@ -66,11 +64,15 @@ function DifferenceCard({
         <span className='min-w-0 truncate text-13px font-500 text-t-primary'>{title}</span>
         <span className='ms-auto shrink-0 text-12px text-t-tertiary'>{module}</span>
       </div>
-      <div className='text-12px leading-18px text-t-secondary'>{t(`${RUN_K}.kindHint.${kind}`)}</div>
-      <div className='flex gap-8px max-[720px]:flex-col'>
-        {side(t(`${MANUAL_K}.decisions.requirement`), requirement)}
-        {side(t(`${MANUAL_K}.decisions.actual`), code)}
+      <div className='text-12px leading-18px text-t-secondary'>
+        {ref.startsWith('Q') ? t(`${MANUAL_K}.decisions.noAnswer`) : t(`${RUN_K}.kindHint.${kind}`)}
       </div>
+      {(requirement || code) && (
+        <div className='flex gap-8px max-[720px]:flex-col'>
+          {requirement && side(t(`${MANUAL_K}.decisions.requirement`), requirement)}
+          {code && side(t(`${MANUAL_K}.decisions.actual`), code)}
+        </div>
+      )}
       {note && (
         <div className='text-12px leading-18px text-t-secondary whitespace-pre-wrap break-words'>
           {t(`${MANUAL_K}.decisions.note`, { note })}
@@ -80,8 +82,8 @@ function DifferenceCard({
       <div className='flex items-center gap-8px flex-wrap'>
         <Radio.Group
           size='small'
-          value={decision?.choice}
-          onChange={(choice: ManualChoice) => onChange({ choice, value: decision?.value ?? '' })}
+          value={decision.choice}
+          onChange={(choice: ManualChoice) => onChange({ choice, value: decision.value })}
         >
           {difference.choices.map((choice) => (
             <Radio key={choice} value={choice} data-testid={`manual-choice-${ref}-${choice}`}>
@@ -100,10 +102,14 @@ function DifferenceCard({
           className='px-8px py-6px rd-6px bg-primary-1 text-12px leading-18px text-t-primary whitespace-pre-wrap break-words'
           data-testid={`manual-writes-${ref}`}
         >
-          {written ? t(`${MANUAL_K}.decisions.writes`, { text: written }) : t(`${MANUAL_K}.decisions.writesNothing`)}
+          {written
+            ? t(`${MANUAL_K}.decisions.writes`, { text: written })
+            : t(`${MANUAL_K}.decisions.${difference.suggested === 'omit' ? 'writesNothing' : 'omitsKnown'}`, {
+                module,
+              })}
         </div>
       )}
-      {decision?.choice === 'value' && (
+      {decision.choice === 'value' && (
         <Input.TextArea
           value={decision.value}
           autoSize={{ minRows: 1, maxRows: 6 }}
@@ -146,7 +152,7 @@ function ChapterList({
           </span>
           <Select
             size='small'
-            className='!w-190px shrink-0'
+            className='!w-260px shrink-0'
             disabled={gone.has(chapter.id)}
             value={gone.has(chapter.id) ? 'delete' : (choices[chapter.id] ?? 'source')}
             aria-label={chapter.label}
@@ -177,18 +183,23 @@ function removedWith(chapters: ManualChapter[], choices: Record<string, 'keep' |
   return gone;
 }
 
-/** The user's one stop: what to write where list and code differ, and which chapters to leave out. */
+/** For a look at the finished manual: where list and code differ, what it says there, and which chapters it has. */
 export default function DecisionDrawer({
   team_id,
   workbook,
   updating = false,
+  types,
+  opensAt,
   onClose,
   onDecided,
 }: {
+  opensAt: 'differences' | 'chapters';
   team_id: string;
+  /** The types the manual is for. */
+  types: readonly string[];
   /** The same questions as an Excel file. */
   workbook: string | null;
-  /** The manual is being updated: most was decided before. */
+  /** The manual was updated: most was there before. */
   updating?: boolean;
   onClose: () => void;
   onDecided: () => void;
@@ -202,39 +213,37 @@ export default function DecisionDrawer({
   );
   const [made, setMade] = useState<Record<string, ManualDecision>>({});
   const [chapters, setChapters] = useState<Record<string, 'keep' | 'delete' | null>>({});
-  const [onlyOpen, setOnlyOpen] = useState(true);
+  const [coverNow, setCover] = useState<ManualCover[] | null>(null);
+  const cover = coverNow ?? coverDraft(data?.cover ?? [], dayjs().format('YYYY-MM-DD'));
+  const coverLeft = coverOpen(cover) + coverForSome(cover, types).length;
+  const [onlyNew, setOnlyNew] = useState(true);
   const [busy, setBusy] = useState(false);
 
   const differences = useMemo(() => data?.differences ?? [], [data]);
-  const decisionOf = (difference: ManualDifference): ManualDecision | undefined =>
-    made[difference.ref] ??
-    difference.decision ??
-    (difference.suggested ? { choice: difference.suggested, value: '' } : undefined);
+  const decisionBefore = ({ decision, suggested }: ManualDifference): ManualDecision =>
+    decision ?? { choice: suggested, value: '' };
+  const changedDecisions = differences.filter((difference) => {
+    const [before, now] = [decisionBefore(difference), made[difference.ref]];
+    return now && (now.choice !== before.choice || (now.choice === 'value' && now.value.trim() !== before.value));
+  });
   const chapterChoices = Object.fromEntries(
     (data?.chapters ?? []).flatMap(({ id, choice }): [string, 'keep' | 'delete'][] => {
       const chosen = id in chapters ? chapters[id] : choice;
       return chosen ? [[id, chosen]] : [];
     })
   );
-  const gone = removedWith(data?.chapters ?? [], chapterChoices);
-  // What differs in a chapter that is not written has nothing to decide.
-  const unwritten = new Set(
-    (data?.chapters ?? []).filter(({ id }) => gone.has(id) || chapterChoices[id]).map(({ module }) => module)
-  );
-  const open = differences.filter((difference) => !unwritten.has(difference.module) && !decisionOf(difference));
-  const openWithCode = open.filter((difference) => difference.choices.includes('code'));
+  const changedChapters = (data?.chapters ?? []).filter(({ id, choice }) => (chapterChoices[id] ?? null) !== choice);
+  const changes = changedDecisions.length + changedChapters.length + (coverNow ? 1 : 0);
   const { emptied = [] } = data ?? {};
-  // After an update only what is new, or was never decided, needs a look.
-  const waiting = differences.filter((difference) =>
-    updating ? difference.isNew || (!difference.suggested && !difference.decision) : !difference.suggested
-  );
-  const shown = onlyOpen ? waiting : differences;
+  const fresh = differences.filter(({ isNew }) => isNew);
+  const filtered = updating && fresh.length > 0;
+  const shown = filtered && onlyNew ? fresh : differences;
 
-  const run = async (action: () => Promise<void>) => {
+  const run = async (action: () => Promise<void>, saved: string | null = t(`${MANUAL_K}.decisions.saved`)) => {
     setBusy(true);
     try {
       await action();
-      Message.success(t(`${MANUAL_K}.decisions.saved`));
+      if (saved) Message.success(saved);
       onDecided();
     } catch (failure) {
       console.error('[Workbench] saving the decisions failed:', failure);
@@ -244,10 +253,15 @@ export default function DecisionDrawer({
     }
   };
   const submit = () => {
-    // What was only suggested stays a suggestion, as an untouched row of the workbook does.
+    if (changes === 0) {
+      void run(() => ipcBridge.manualRun.looked.invoke({ team_id }), null);
+      return;
+    }
+    // What nobody touched stays a suggestion.
+    const changed = new Set(changedDecisions.map(({ ref }) => ref));
     const decisions = Object.fromEntries(
       differences.flatMap(({ ref, decision }): [string, ManualDecision][] => {
-        const chosen = made[ref] ?? decision;
+        const chosen = changed.has(ref) ? made[ref] : decision;
         return chosen ? [[ref, chosen]] : [];
       })
     );
@@ -255,7 +269,14 @@ export default function DecisionDrawer({
       Message.warning(t(`${MANUAL_K}.decisions.valueMissing`));
       return;
     }
-    void run(() => ipcBridge.manualRun.decide.invoke({ team_id, decisions, chapters: chapterChoices }));
+    void run(() =>
+      ipcBridge.manualRun.decide.invoke({
+        team_id,
+        decisions,
+        chapters: chapterChoices,
+        ...(coverNow ? { cover: coverFilled(coverNow) } : {}),
+      })
+    );
   };
   const importWorkbook = async () => {
     const picked = await ipcBridge.dialog.showOpen.invoke({
@@ -286,25 +307,16 @@ export default function DecisionDrawer({
           <Button size='small' disabled={busy} data-testid='manual-import' onClick={() => void importWorkbook()}>
             {t(`${MANUAL_K}.decisions.importWorkbook`)}
           </Button>
-          <span className='ms-auto text-12px text-t-tertiary' data-testid='manual-open-count'>
-            {open.length > 0 && t(`${MANUAL_K}.decisions.left`, { count: open.length })}
-          </span>
-          {open.length > 0 && (
-            <Tooltip content={t(`${MANUAL_K}.decisions.submitDraftHint`)} mini>
-              <Button size='small' disabled={busy} data-testid='manual-draft' onClick={submit}>
-                {t(`${MANUAL_K}.decisions.submitDraft`)}
-              </Button>
-            </Tooltip>
-          )}
+          <span className='ms-auto' />
           <Button
             type='primary'
             size='small'
             loading={busy}
-            disabled={!data || open.length > 0}
+            disabled={!data}
             data-testid='manual-decide'
             onClick={submit}
           >
-            {t(`${MANUAL_K}.decisions.submit`)}
+            {changes > 0 ? t(`${MANUAL_K}.decisions.submit`, { count: changes }) : t(`${MANUAL_K}.decisions.fine`)}
           </Button>
         </div>
       }
@@ -314,39 +326,22 @@ export default function DecisionDrawer({
       ) : !data ? (
         <Spin className='block mx-auto my-24px' size={20} />
       ) : (
-        <Tabs defaultActiveTab='differences'>
+        <Tabs className={styles.outlined} defaultActiveTab={opensAt}>
           <Tabs.TabPane key='differences' title={t(`${MANUAL_K}.decisions.differences`)}>
             <div className='flex flex-col gap-10px'>
               <div className='text-12px leading-18px text-t-secondary'>{t(`${MANUAL_K}.decisions.hint`)}</div>
-              <div className='flex items-center gap-8px'>
-                <Radio.Group type='button' size='small' value={onlyOpen} onChange={setOnlyOpen}>
-                  <Radio value={true}>
-                    {t(`${MANUAL_K}.decisions.${updating ? 'openUpdate' : 'open'}`, { count: waiting.length })}
-                  </Radio>
+              {filtered && (
+                <Radio.Group type='button' size='small' value={onlyNew} onChange={setOnlyNew}>
+                  <Radio value={true}>{t(`${MANUAL_K}.decisions.new`, { count: fresh.length })}</Radio>
                   <Radio value={false}>{t(`${MANUAL_K}.decisions.all`, { count: differences.length })}</Radio>
                 </Radio.Group>
-                {openWithCode.length > 0 && (
-                  <Button
-                    size='small'
-                    className='!ms-auto'
-                    data-testid='manual-rest-as-code'
-                    onClick={() =>
-                      setMade((before) => ({
-                        ...before,
-                        ...Object.fromEntries(
-                          openWithCode.map(({ ref }): [string, ManualDecision] => [ref, { choice: 'code', value: '' }])
-                        ),
-                      }))
-                    }
-                  >
-                    {t(`${MANUAL_K}.decisions.restAsCode`)}
-                  </Button>
-                )}
-              </div>
+              )}
               {emptied.length > 0 && (
                 <Alert
                   type='warning'
-                  content={t(`${MANUAL_K}.decisions.emptied`, { list: emptied.join(', ') })}
+                  content={t(`${MANUAL_K}.decisions.emptied`, {
+                    list: emptied.join(t('team.workbench.docs.manualRun.and')),
+                  })}
                   data-testid='manual-emptied'
                 />
               )}
@@ -355,7 +350,7 @@ export default function DecisionDrawer({
                 <DifferenceCard
                   key={difference.ref}
                   difference={difference}
-                  decision={decisionOf(difference)}
+                  decision={made[difference.ref] ?? decisionBefore(difference)}
                   marksNew={updating}
                   onChange={(next) => setMade((before) => ({ ...before, [difference.ref]: next }))}
                 />
@@ -369,6 +364,19 @@ export default function DecisionDrawer({
               onChange={(id, choice) => setChapters((before) => ({ ...before, [id]: choice }))}
             />
           </Tabs.TabPane>
+          {cover.length > 0 && (
+            <Tabs.TabPane
+              key='cover'
+              title={
+                coverLeft > 0 ? t(`${MANUAL_K}.cover.titleOpen`, { count: coverLeft }) : t(`${MANUAL_K}.cover.title`)
+              }
+            >
+              <div className='flex flex-col gap-8px' data-testid='manual-cover'>
+                <div className='text-12px leading-18px text-t-secondary'>{t(`${MANUAL_K}.cover.hint`)}</div>
+                <CoverFields cover={cover} types={types} onChange={setCover} />
+              </div>
+            </Tabs.TabPane>
+          )}
         </Tabs>
       )}
     </Drawer>

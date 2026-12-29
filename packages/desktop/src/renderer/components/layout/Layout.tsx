@@ -35,6 +35,7 @@ import { LayoutContext } from '@renderer/hooks/context/LayoutContext';
 import { NavigationHistoryProvider } from '@renderer/hooks/context/NavigationHistoryContext';
 import { useDeepLink } from '@renderer/hooks/system/useDeepLink';
 import { useNotificationClick } from '@renderer/hooks/system/notification/useNotificationClick';
+import { useManualNotice } from '@renderer/hooks/system/notification/useManualNotice';
 import { useBrowserNotification } from '@renderer/hooks/system/notification/useBrowserNotification';
 import { useDesktopTurnNotification } from '@renderer/hooks/system/notification/useDesktopTurnNotification';
 import { useLeadOnboardingWatcher } from '@renderer/pages/team/WorkflowPresets/ModuleExperts/useLeadOnboarding';
@@ -133,6 +134,7 @@ const Layout: React.FC<{
   const { onClick } = useDebug();
   useDeepLink();
   useNotificationClick();
+  useManualNotice();
   useBrowserNotification();
   useDesktopTurnNotification();
   // A new expert team's dispatcher starts its business onboarding once the experts are done.

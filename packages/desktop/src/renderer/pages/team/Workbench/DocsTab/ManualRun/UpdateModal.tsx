@@ -5,19 +5,37 @@
  */
 
 import React, { useState } from 'react';
-import { Alert, Input, Message, Modal, Spin } from '@arco-design/web-react';
+import { Alert, Message, Modal, Select, Spin } from '@arco-design/web-react';
 import { useTranslation } from 'react-i18next';
+import dayjs from 'dayjs';
 import useSWR from 'swr';
 import { ipcBridge } from '@/common';
 import type { ManualChanges, ManualView } from '@/common/types/todo/manualRun';
-import { BuildRow, isOutput, ListRows, OutputRow, Row, useChosenBuild, useChosenList } from './fields';
+import {
+  BuildRow,
+  CoverFields,
+  coverDraft,
+  coverFilled,
+  isOutput,
+  ListRows,
+  namedFor,
+  OutputRow,
+  partName,
+  Row,
+  useChosenBuild,
+  useChosenList,
+} from './fields';
+import styles from './ManualRun.module.css';
 import { manualError, MANUAL_K } from './useManualRun';
 
 /** What is different from the last version, and what that means for the work. */
 function Changes({ changes }: { changes: ManualChanges }) {
   const { t } = useTranslation();
-  const { list, code, build, recheck, places, chapters, unplaced } = changes;
-  const nothing = list.added + list.changed + list.removed + (code ?? 1) + chapters.length === 0 && !build;
+  const { list, code, build, recheck, places, chapters, unplaced, types } = changes;
+  const nothing =
+    list.added + list.changed + list.removed + (code ?? 1) + chapters.length + unplaced.length === 0 &&
+    !build &&
+    !types;
   const text = (key: string, values?: Record<string, string | number>) => t(`${MANUAL_K}.update.${key}`, values);
   if (nothing) return <div>{text('nothing')}</div>;
   return (
@@ -31,24 +49,35 @@ function Changes({ changes }: { changes: ManualChanges }) {
             : text('buildChanged', { before: build.before, now: build.now })}
         </div>
       )}
+      {types && <div data-testid='manual-update-types'>{text('types')}</div>}
       <div className='font-500 text-t-primary'>{text('recheck', { count: recheck })}</div>
       {places > 0 && <div>{text('places', { count: places })}</div>}
-      {chapters.length > 0 && <div>{text('chapters', { list: chapters.join(', ') })}</div>}
-      {unplaced.length > 0 && <div>{text('unplaced', { list: unplaced.join(', ') })}</div>}
+      {chapters.length > 0 && (
+        <div>{text('chapters', { list: chapters.join(t('team.workbench.docs.manualRun.and')) })}</div>
+      )}
+      {unplaced.length > 0 && (
+        <div>{text('unplaced', { list: unplaced.join(t('team.workbench.docs.manualRun.and')) })}</div>
+      )}
     </>
   );
 }
+
+/** Stands for all modules that are not written yet. */
+const REST = '\n';
 
 /** Brings a manual to a new list and the code as it is now, after showing what that takes. */
 export default function UpdateModal({
   team_id,
   run,
   output,
+  whole = false,
   onClose,
   onStarted,
 }: {
   team_id: string;
   run: ManualView;
+  /** Opened to write the modules a manual of some modules lacks. */
+  whole?: boolean;
   /** The proposed file. */
   output: string;
   onClose: () => void;
@@ -59,10 +88,22 @@ export default function UpdateModal({
   const { list, sheet, info } = chosen;
   const builds = useChosenBuild(team_id, run.build);
   const { build } = builds;
-  const [file, setFile] = useState(output);
-  const [cover, setCover] = useState(run.cover);
+  const [typed, setTyped] = useState<string | null>(null);
+  const [cover, setCover] = useState(() => coverDraft(run.cover, dayjs().format('YYYY-MM-DD')));
   const [starting, setStarting] = useState(false);
-  const input = { team_id, list, ...(sheet ? { sheet } : {}), ...(build ? { build } : {}) };
+  const [more, setMore] = useState<string[]>(whole ? [REST] : []);
+  const others = run.only.length ? (info?.names ?? []).filter((name) => !run.only.includes(name)) : [];
+  const isWhole = more.includes(REST);
+  const add = isWhole ? ('all' as const) : more;
+  const only = isWhole ? [] : [...run.only, ...more];
+  const file = typed ?? (only.length > 0 ? namedFor(output, partName(t, only, run.language)) : output);
+  const input = {
+    team_id,
+    list,
+    ...(sheet ? { sheet } : {}),
+    ...(build ? { build } : {}),
+    ...(add.length ? { add } : {}),
+  };
   const changes = useSWR(
     info && !builds.isLoading ? `manual-run/changes/${JSON.stringify(input)}` : null,
     () => ipcBridge.manualRun.changes.invoke(input),
@@ -72,7 +113,7 @@ export default function UpdateModal({
   const update = async () => {
     setStarting(true);
     try {
-      await ipcBridge.manualRun.update.invoke({ ...input, output: file.trim(), cover });
+      await ipcBridge.manualRun.update.invoke({ ...input, output: file.trim(), cover: coverFilled(cover) });
       Message.success(t(`${MANUAL_K}.update.started`));
       onStarted();
     } catch (error) {
@@ -88,6 +129,7 @@ export default function UpdateModal({
     <Modal
       visible
       title={t(`${MANUAL_K}.update.title`)}
+      className={styles.dialog}
       style={{ width: 600 }}
       onCancel={onClose}
       onOk={() => void update()}
@@ -97,7 +139,26 @@ export default function UpdateModal({
     >
       <div className='flex flex-col gap-14px' data-testid='manual-update'>
         <div className='text-12px leading-18px text-t-secondary'>{t(`${MANUAL_K}.update.hint`)}</div>
+        {run.edited && <Alert type='warning' content={t(`${MANUAL_K}.edited`)} data-testid='manual-update-edited' />}
         <ListRows team_id={team_id} chosen={chosen} testId='manual-update' />
+        {others.length > 0 && (
+          <Row
+            label={t(`${MANUAL_K}.update.add`)}
+            hint={t(`${MANUAL_K}.update.addHint`, { modules: run.only.join(t('team.workbench.docs.manualRun.and')) })}
+          >
+            <Select
+              mode='multiple'
+              allowClear
+              value={more}
+              placeholder={t(`${MANUAL_K}.update.addNone`)}
+              options={[{ value: REST, label: t(`${MANUAL_K}.update.addAll`) }, ...others]}
+              onChange={(chosen: string[]) =>
+                setMore(chosen.at(-1) === REST ? [REST] : chosen.filter((name) => name !== REST))
+              }
+              data-testid='manual-update-add'
+            />
+          </Row>
+        )}
         <BuildRow {...builds} />
         {info &&
           (changes.error ? (
@@ -122,25 +183,14 @@ export default function UpdateModal({
           ))}
         {cover.length > 0 && (
           <Row label={t(`${MANUAL_K}.update.cover`)} hint={t(`${MANUAL_K}.update.coverHint`)}>
-            {cover.map((entry, index) => (
-              <div key={entry.from} className='flex items-center gap-8px'>
-                <span className='flex-1 min-w-0 truncate text-12px text-t-secondary' title={entry.from}>
-                  {entry.from}
-                </span>
-                <Input
-                  size='small'
-                  className='flex-1 min-w-0'
-                  value={entry.to}
-                  aria-label={entry.from}
-                  onChange={(to) =>
-                    setCover((before) => before.map((other, at) => (at === index ? { ...other, to } : other)))
-                  }
-                />
-              </div>
-            ))}
+            <CoverFields
+              cover={cover}
+              types={[...new Set([...run.types, ...(info?.types ?? [])])]}
+              onChange={setCover}
+            />
           </Row>
         )}
-        <OutputRow file={file} onChange={setFile} testId='manual-update' />
+        <OutputRow file={file} onChange={setTyped} testId='manual-update' />
       </div>
     </Modal>
   );

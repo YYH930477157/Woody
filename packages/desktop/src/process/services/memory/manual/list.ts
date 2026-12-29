@@ -143,15 +143,38 @@ export async function readRequirementList(
 const INTERNAL_COLUMN = /负责人|责任人|进展|进度|需求确认|owner|assignee|responsible|progress/i;
 export const isInternal = (column: string): boolean => INTERNAL_COLUMN.test(column);
 
-/** The columns that say something about the product: no tick marks, nothing about the project's work. */
-export const factColumns = (table: DetailTable): string[] =>
-  table.columns.filter((column) => !table.marks.includes(column) && !isInternal(column));
+/** Tick columns for a kind of product: its phases, wiring or model. */
+const TYPE_COLUMN =
+  /[单两三]相|型号|[表机]型|型$|接线|直接(?:式|接入|表)|直通|互感|\d\s*P(?:\d\s*W)?\b|\b(?:single|two|three|poly)[- ]?phase\b|\b[1-3][- ]?ph\b|\bwiring\b|\b(?:type|model|variant)s?\b|\bdirect connect|\bwhole current\b|\btransformer\b|\bCT\b/i;
+/** Ticks that say something about the row, whatever else is in the title. */
+const ROW_FACT = /是否|默认|使能|启用|\benabled?\b|\bdefault\b/i;
+const isTypeColumn = (title: string): boolean => TYPE_COLUMN.test(title) && !ROW_FACT.test(title);
 
-/** Whether a row is for one of the chosen types; a table without their columns is for all of them. */
-export function rowApplies(table: DetailTable, cells: readonly string[], types: readonly string[]): boolean {
-  const columns = types.map((type) => table.columns.indexOf(type)).filter((column) => column >= 0);
-  return columns.length === 0 || columns.some((column) => TICK.test(cells[column] ?? ''));
+/** The tick columns of a list: the types of the product, and those that tell something about each row. */
+export function tickColumns(tables: readonly DetailTable[]): { types: string[]; facts: string[] } {
+  const all = [...new Set(tables.flatMap(({ marks }) => marks))];
+  return { types: all.filter(isTypeColumn), facts: all.filter((title) => !isTypeColumn(title)) };
 }
+
+/**
+ * The columns that say something about the product: no types, nothing about the project's work.
+ * `types`: tick columns that stand for types, whatever their titles say.
+ */
+export const factColumns = (table: DetailTable, types: readonly string[] = []): string[] =>
+  table.columns.filter(
+    (column) =>
+      !(table.marks.includes(column) && (isTypeColumn(column) || types.includes(column))) && !isInternal(column)
+  );
+
+/** Those of `types` a row is ticked for; null in a table without a column for any of them. */
+export function typesTicked(table: DetailTable, cells: readonly string[], types: readonly string[]): string[] | null {
+  const columns = table.marks.filter((column) => types.includes(column));
+  return columns.length > 0 ? columns.filter((column) => TICK.test(cells[table.columns.indexOf(column)] ?? '')) : null;
+}
+
+/** Whether a row is for one of the types; a table without their columns is for all of them. */
+export const rowApplies = (table: DetailTable, cells: readonly string[], types: readonly string[]): boolean =>
+  typesTicked(table, cells, types)?.length !== 0;
 
 /** Refs as ranges where they follow each other in `known`, for {@link expandRefs}. */
 export function compactRefs(refs: readonly string[], known: readonly string[]): string[] {

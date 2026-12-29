@@ -14,16 +14,16 @@ const oneLine = (text: string): string => text.replace(/\s*\n\s*/g, ' / ').trim(
 const clip = (text: string, most: number): string => (text.length > most ? `${text.slice(0, most)}…` : text);
 const KNOWN_SHOWN = 240;
 
-const saysOf = ({ state, text, names }: GuideAnswer): string =>
+const saysOf = ({ state, text, names, types }: GuideAnswer): string =>
   state === 'none'
     ? `none${text ? `: ${oneLine(text)}` : ''}`
-    : [names?.join('; '), oneLine(text)].filter(Boolean).join('. ');
+    : [names?.join('; '), oneLine(text), types ? `[only for ${types.join(', ')}]` : ''].filter(Boolean).join('. ');
 
 /** Answers that are the same for several things, as one. */
 function joined(answers: readonly GuideAnswer[]): GuideAnswer[] {
   const out = new Map<string, GuideAnswer>();
   for (const answer of answers) {
-    const key = JSON.stringify([answer.state, answer.text, answer.names, answer.refs]);
+    const key = JSON.stringify([answer.state, answer.text, answer.names, answer.refs, answer.types]);
     const same = out.get(key);
     out.set(key, same ? { ...same, of: [same.of, answer.of].filter(Boolean).join(', ') } : answer);
   }
@@ -79,13 +79,18 @@ export function questionsText(run: ManualRun, unit: CheckUnit, known: readonly s
     '',
     `Submit with unit "${unit.id}" and data (as many answers at a time as you like; what holds is kept):`,
     '{"answers": [{"q": "Q1", "names": ["<one>", "<another>"], "evidence": [{"file": "src/a.c", "line": 12, "seen": "<text on that line>"}]}, {"q": "Q2", "of": "<one of the names>", "text": "...", "refs": ["R3"], "evidence": [...]}, {"q": "Q9", "state": "none", "searched": ["<name>", "<text>"]}]}',
-    '- text: the whole answer for a reader of the manual: every value with its unit, every object by its name, steps in order with what the product shows; no names from the code, and not how the program does it inside. Where a line asks for a table, give every row on a line of its own, cells separated by " | ".',
+    '- text: the whole answer for a reader of the manual: every value with its unit, every object by its name, steps in order with what the product shows; no files, line numbers or names from the code (they go in evidence), and not how the program does it inside. Where a line asks for a table, give every row on a line of its own, cells separated by " | ".',
     '- names: everything of the kind that this build has, in words a reader understands, the most important first. of: one of these names, several as a list, or left out when the answer holds for all of them. Never send the same text again for each.',
     '- refs: entries that say it, or a part of it. evidence can be left out when they say all of it.',
     '- Leave out what is only defined in the code and never happens in this build.',
     '- Doing nothing is an answer too: when the product does not fill in entries it missed, say so in text, with evidence of the code that runs instead.',
     '- state "none": the product has nothing of the kind. Give in searched at least two names or texts you searched for, or evidence of what switches it off.',
     '- state "unclear": neither the code nor the list can tell, for example because the hardware decides it. In text, ask the user one plain question, then say in one more sentence what is known; no list of what you searched. Never guess, and never write "to be confirmed" into an answer that is told.',
+    ...(run.plan.shared
+      ? [
+          `- One manual is written for all types of the product${run.plan.types.length ? ` (${run.plan.types.join(', ')})` : ''}. When an answer is not the same for all of them, text says what holds for which, each named; when it only holds for some, also give "types": ["<type>"]. Code that this build leaves out by a condition for another type counts then.`,
+        ]
+      : []),
     'seen is compared with the file, and the line must be compiled in this build.',
   ];
 }

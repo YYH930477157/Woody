@@ -670,7 +670,7 @@ async function toolManualRun(params) {
     const value = typeof params[key] === 'string' ? params[key].trim() : '';
     if (value) request[key] = value;
   }
-  for (const key of ['skip', 'restart']) if (params[key] === true || params[key] === 'true') request[key] = true;
+  if (params.restart === true || params.restart === 'true') request.restart = true;
   if (params.data !== undefined && params.data !== null) request.data = manualData(params.data);
   const workspace = (process.env.AIONUI_WORKSPACE || '').trim();
   if (workspace) request.workspace = workspace;
@@ -1024,7 +1024,7 @@ const TOOLS = [
   {
     name: 'manual_run',
     description:
-      "Writes the product's user manual (Word) from its standard requirement list (Excel) and its code, piece by piece; the state is kept in the project, so a new session goes on where the last one stopped. survey (list) shows the modules and tables of the list, the chapters of the company template and the configured build; start (list, data) begins with your plan; next gives the next piece of work with everything it needs and how to hand it in; submit (unit, data) hands it in and says what is wrong with it; decide (file, or skip) takes the user's decisions; update (list) brings a manual that was started before to a new list and the code as it is now, and only gives out what changed; status shows the progress. Follow what next says until it reports the finished files.",
+      "Writes the product's user manual (Word) from its standard requirement list (Excel) and its code, piece by piece; the state is kept in the project, so a new session goes on where the last one stopped. survey (list) shows the modules and tables of the list, the chapters of the company template and the configured build; start (list, data) begins with your plan; next gives the next piece of work with everything it needs and how to hand it in; submit (unit, data) hands it in and says what is wrong with it; decide (file) takes what the user changed in the workbook of differences after they looked at the finished manual; update (list) brings a manual that was started before to a new list and the code as it is now, and only gives out what changed; status shows the progress. Follow what next says until it reports the finished files.",
     inputSchema: {
       type: 'object',
       properties: {
@@ -1044,11 +1044,7 @@ const TOOLS = [
           description:
             'start, submit: an object in the form that survey or next describes. update: {"output": "<full path>.docx", "cover": [{"from", "to"}]} when they change.',
         },
-        file: { type: 'string', description: 'decide: the workbook the user filled in.' },
-        skip: {
-          type: 'boolean',
-          description: 'decide: true only when the user wants to see a draft before deciding.',
-        },
+        file: { type: 'string', description: 'decide: the workbook in which the user changed something.' },
         restart: { type: 'boolean', description: 'start: true only when the user gives up the manual in work.' },
       },
       required: ['op'],

@@ -10,7 +10,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { ChapterLabel } from '@/common/types/todo/docStandards';
 import { openWord } from '@process/services/memory/manual/office/template';
-import { ANSWERS, DISPLAY_CHAPTER, listFile, makeProject, planFor, submitAll } from './fixtures';
+import { ANSWERS, DISPLAY_CHAPTER, EVENTS_CHAPTER, listFile, makeProject, planFor, submitAll } from './fixtures';
 
 /** A manual of only some modules of the list, as the user chose in the workbench or told the expert. */
 
@@ -32,7 +32,8 @@ const DISPLAY_ANSWERS = Object.fromEntries(Object.entries(ANSWERS).filter(([unit
 /** What the workbench does for the user's choice. */
 async function ordered(modules: string[] | undefined, labels = LABELS): Promise<Project> {
   const project = await makeProject(root, labels);
-  const { types, output } = planFor(root);
+  const { output } = planFor(root);
+  const types = ['单相', '三相'];
   project.service.order(root, { list: path.join(root, 'list.xlsx'), types, output, modules, review: false });
   project.service.setDriven(root, true);
   return project;
@@ -149,5 +150,56 @@ describe('writing a manual of some modules', () => {
       written: { total: 1 },
       update: { unplaced: [] },
     });
+  });
+});
+
+describe('making a manual of some modules the whole one', () => {
+  const input = () => ({ list: path.join(root, 'list.xlsx'), output: planFor(root).output, cover: [] });
+
+  it('keeps what is checked and written, and asks for a place for the rest first', async () => {
+    const project = await decided();
+    await project.call({ op: 'submit', unit: 'write-1', data: DISPLAY_CHAPTER });
+    await project.call({ op: 'next' });
+    const { unplaced, recheck } = await project.service.changes(root, { ...input(), add: 'all' });
+    expect(unplaced.join()).toContain('事件');
+    // Nothing of the display is looked at again.
+    expect(recheck).toBe(0);
+
+    await project.service.update(root, { ...input(), add: 'all' });
+    expect((await project.service.step(root)).kind).toBe('place');
+    project.service.setDriven(root, true);
+    const placed = await project.call({ op: 'submit', unit: 'place', data: { modules: [events] } });
+    expect(placed.error).toBeFalsy();
+    const rest = Object.fromEntries(Object.entries(ANSWERS).filter(([unit]) => unit.startsWith('check-2')));
+    await submitAll(project, rest);
+    // Nothing waits for the user; the display chapter is still the one from before.
+    expect(await project.service.step(root)).toMatchObject({ kind: 'write', title: expect.stringContaining('Events') });
+    const { differences } = await project.service.questions(root);
+    expect(differences.find(({ ref }) => ref === 'R2')).toMatchObject({ decision: { choice: 'code' }, isNew: false });
+    const code = { choice: 'code' as const, value: '' };
+    const decisions = { R2: code, E1: { choice: 'omit' as const, value: '' }, 'T2:4': code };
+    await project.service.decided(root, { decisions, chapters: {} });
+    // The display chapter is still the one from before; only the events are left to write.
+    expect(await project.service.step(root)).toMatchObject({ kind: 'write', title: expect.stringContaining('Events') });
+    expect((await project.call({ op: 'submit', unit: 'write-2', data: EVENTS_CHAPTER })).error).toBeFalsy();
+    await project.call({ op: 'next' });
+    const view = (await project.service.view(root))!;
+    expect(view.only).toEqual([]);
+    const { chapters } = await openWord(view.built!.file);
+    expect(chapters.map(({ title }) => title)).toEqual(expect.arrayContaining(['Display', 'Events', 'Service']));
+  });
+
+  it('can take in one more module and leave the others out', async () => {
+    const project = await decided();
+    await project.service.update(root, { ...input(), add: ['事件'] });
+    expect((await project.service.view(root))!.only).toEqual(['显示', '事件']);
+    expect((await project.service.step(root)).kind).toBe('place');
+  });
+
+  it('adds nothing to a manual that is whole already, nor when nothing is chosen', async () => {
+    const project = await decided();
+    await project.service.update(root, { ...input(), add: [] });
+    expect((await project.service.view(root))!.only).toEqual(['显示']);
+    expect((await project.service.step(root)).kind).not.toBe('place');
   });
 });

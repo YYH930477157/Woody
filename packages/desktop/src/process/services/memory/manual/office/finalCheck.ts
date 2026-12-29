@@ -10,8 +10,8 @@ import { attr, descendants, hasPicture, textOf } from '@process/services/todo/do
 import { withoutNumbers } from './text/references';
 import { blockOf, coverTexts, isGuide, openWord, tableTexts, type Chapter, type WordFile } from './template';
 import { mergedRows, type BuildChapter } from './word';
-import { BLANK, goesEverywhere, type ManualRun, type Replacement } from '../types';
-import { leaksIn } from '../writing';
+import { blanksIn, goesEverywhere, type ManualRun, type Replacement } from '../types';
+import { leaksIn } from '../checks/leaks';
 
 const squeezed = (text: string): string => text.replace(/\s+/g, ' ').trim();
 const matrix = (rows: string[][]): string => JSON.stringify(rows.map((row) => row.map(squeezed)));
@@ -105,10 +105,14 @@ export async function checkManual(
  * replacements, only blanks and what may be a version, a date or a model are named.
  */
 export function coverLeft({ plan: { cover } }: ManualRun, template: WordFile): string[] {
-  return coverTexts(template).filter(
-    (text) =>
-      !cover.some(({ from }) => text.includes(from)) && (cover.length === 0 || /\d/.test(text) || BLANK.test(text))
-  );
+  const left = coverTexts(template).flatMap((text) => {
+    const replaced = cover.filter(({ from }) => text.includes(from));
+    // A line such as "版本：【版本】" is about its blank, which can stand in more places.
+    const blanks = blanksIn(text);
+    if (blanks.length) return blanks.filter((blank) => !replaced.some(({ from }) => from.includes(blank)));
+    return replaced.length === 0 && (cover.length === 0 || /\d/.test(text)) ? [text] : [];
+  });
+  return [...new Set(left)];
 }
 
 /** What a person has to look at in the parts that stay as the template has them. */

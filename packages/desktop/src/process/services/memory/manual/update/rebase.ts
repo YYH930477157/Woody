@@ -12,8 +12,9 @@
 
 import type { ManualChanges } from '@/common/types/todo/manualRun';
 import { checkUnits } from '../checks';
+import { typesNow } from '../checks/variants';
 import type { CompiledLines } from '../checks/evidence';
-import { differenceMap, differenceMark, differences, refsOf, requirementText } from '../confirmation';
+import { differenceMap, differenceMarks, refsOf, requirementText } from '../confirmation';
 import { compactRefs, expandRefs } from '../list';
 import type { Chapter } from '../office/template';
 import type {
@@ -35,7 +36,15 @@ import type { ChangedPlace, CodeChanges } from './codeChanges';
 import { carryAnswers, type PlanGuides } from './guides';
 import { compareLists, type ListChanges } from './listChanges';
 
-export type UpdateInput = { list: string; sheet?: string; output: string; cover: Replacement[]; build?: string };
+export type UpdateInput = {
+  list: string;
+  sheet?: string;
+  output: string;
+  cover: Replacement[];
+  build?: string;
+  /** For a manual of only some modules: those to add to them, or all that are left. */
+  add?: string[] | 'all';
+};
 
 export type UpdateContext = {
   at: number;
@@ -90,6 +99,8 @@ function planNow(
   const { not_covered = [], no_entries = [], by_hand = [], ...plan } = run.plan;
   const next: ManualPlan = {
     ...plan,
+    types: typesNow(run, list),
+    shared: true,
     list: input.list,
     output: input.output,
     cover: input.cover,
@@ -108,6 +119,12 @@ function planNow(
     ),
     by_hand: by_hand.flatMap((id): string[] => (ids.has(id) ? [ids.get(id)!] : [])),
   };
+  if (next.only && input.add?.length) {
+    if (input.add === 'all') delete next.only;
+    else next.only = [...new Set([...next.only, ...input.add])];
+    // What was left out until now, tables above all, can belong to what is added.
+    next.not_covered = [];
+  }
   if (input.sheet) next.sheet = input.sheet;
   else delete next.sheet;
   if (input.build) next.build = input.build;
@@ -118,6 +135,7 @@ function planNow(
   const refsBefore = new Map([...changes.refs].map(([before, now]) => [now, before]));
   const owners = [...next.modules, ...next.not_covered!];
   const ownersBefore = [...run.plan.modules, ...not_covered];
+  // By place: `owners` has fewer when what was left out is asked about again.
   const homes = new Map<string, Set<number>>();
   for (const { ref, module } of list.items) {
     const name = module.trim();
@@ -128,7 +146,7 @@ function planNow(
   }
   for (const [name, found] of homes) {
     const [home] = found;
-    if (found.size !== 1 || home < 0) continue;
+    if (found.size !== 1 || !owners[home]) continue;
     owners[home].from.push(name);
     if (next.only) next.only = [...next.only, name];
   }
@@ -271,9 +289,10 @@ async function placesNow(run: ManualRun, { code, compiled }: UpdateContext): Pro
 /** The manual in work for the list and code as they are now. `run` itself stays as it is. */
 export async function rebase(run: ManualRun, input: UpdateInput, context: UpdateContext): Promise<ManualRun> {
   const { at, list, chapters, code, build, buildBefore, compiled } = context;
-  const changes = compareLists(run.list, list, run.plan.types);
+  const changes = compareLists(run.list, list, typesNow(run, list));
   const ids = chapterMap(run, chapters);
-  const everything = !code || code.otherBuild;
+  // A manual of one type says nothing about the others: each entry is asked about them.
+  const everything = !code || code.otherBuild || !run.plan.shared;
   const chosen = (from: Record<string, 'keep' | 'delete'>) =>
     Object.fromEntries(Object.entries(from).flatMap(([id, choice]) => (ids.has(id) ? [[ids.get(id)!, choice]] : [])));
 
@@ -340,7 +359,7 @@ export async function rebase(run: ManualRun, input: UpdateInput, context: Update
   const evidence = everything
     ? [...results, ...extrasBefore].map((): null => null)
     : await evidenceNow([...results, ...extrasBefore], { code, compiled });
-  const setAside = (ref: string, before: string, reason: 'list' | 'code' | 'open') => {
+  const setAside = (ref: string, before: string, reason: 'list' | 'code' | 'open' | 'types') => {
     const earlier = run.update?.before[before];
     const result = run.results[before] ?? earlier?.result;
     const decision: Decision | undefined = run.decisions?.[before] ?? earlier?.decision;
@@ -353,7 +372,7 @@ export async function rebase(run: ManualRun, input: UpdateInput, context: Update
   answered.forEach(({ before, now }, index) => {
     const found = evidence[index];
     if (changes.changed.has(now)) return setAside(now, before, 'list');
-    if (!found) return setAside(now, before, 'code');
+    if (!found) return setAside(now, before, run.plan.shared ? 'code' : 'types');
     next.results[now] = { ...results[index], evidence: found };
     if (run.decisions?.[before]) next.decisions![now] = run.decisions[before];
   });
@@ -431,8 +450,7 @@ export async function rebase(run: ManualRun, input: UpdateInput, context: Update
   }
 
   const seenBefore = run.update && !run.update.asked ? Object.entries(run.update.seen) : null;
-  for (const [ref, mark] of seenBefore ??
-    differences(run).map((entry) => [entry.ref, differenceMark(entry)] as const)) {
+  for (const [ref, mark] of seenBefore ?? Object.entries(differenceMarks(run))) {
     const now = /^[EQ]/.test(ref) ? ref : changes.refs.get(ref);
     if (now) update.seen[now] = mark;
   }
@@ -461,6 +479,7 @@ export async function rebase(run: ManualRun, input: UpdateInput, context: Update
     places: update.places.length,
     chapters: [],
     unplaced: [],
+    ...(run.plan.shared ? {} : { types: true as const }),
   };
   return next;
 }
@@ -486,7 +505,15 @@ export function countRecheck(
 }
 
 const answerOf = (result: CheckResult | undefined): string =>
-  result ? JSON.stringify([result.verdict, result.value, result.cells ?? {}, result.note]) : '';
+  result
+    ? JSON.stringify([
+        result.verdict,
+        result.value,
+        result.cells ?? {},
+        result.note,
+        ...(result.types ? [result.types] : []),
+      ])
+    : '';
 
 /** Gives entries that were checked again with the same outcome the decision they had. */
 export function restoreDecisions(run: ManualRun, refs: readonly string[]): void {

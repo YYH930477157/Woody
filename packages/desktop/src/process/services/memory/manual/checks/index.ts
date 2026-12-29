@@ -25,6 +25,8 @@ import {
 } from '../types';
 import type { ChangedPlace } from '../update/codeChanges';
 import { conditionOf, createEvidenceCheck, evidenceSchema, isOff, issueText, type CompiledLines } from './evidence';
+import { codeInAnswer } from './leaks';
+import { onlyTypes, readTicks, readTypes } from './variants';
 
 export type CheckUnit = {
   id: string;
@@ -138,6 +140,11 @@ const detailSchema = z
 const detailsSchema = z
   .object(Object.fromEntries(DETAILS.map((name) => [name, detailSchema])))
   .transform((given) => Object.fromEntries(Object.entries(given).filter(([, text]) => text)) as Details);
+/** Types of the product, one or several. */
+export const typesSchema = z
+  .union([z.string(), z.array(z.string().max(60)).max(20)])
+  .nullish()
+  .transform((value) => [value ?? []].flat());
 const resultSchema = z.object({
   refs: z.union([z.string().min(1), z.array(z.string().min(1)).min(1)]),
   /** `unchanged`, in an update: the answer from before still holds. */
@@ -148,6 +155,7 @@ const resultSchema = z.object({
   searched: z.array(z.string().trim().min(1).max(200)).max(30).default([]),
   note: z.string().trim().max(2000).default(''),
   details: detailsSchema.optional(),
+  types: typesSchema,
 });
 /** Models give what a table row says as {column: text}, in value as well as in cells. */
 const withCells = (entry: unknown): unknown => {
@@ -164,12 +172,20 @@ const extraSchema = z.object({
   text: z.string().trim().max(4000).default(''),
   ref: z.string().trim().max(40).optional(),
   row: z.object({ after: z.string().trim().min(1), cells: z.record(z.string(), z.string().max(2000)) }).optional(),
+  types: typesSchema,
   evidence: z.array(evidenceSchema).min(1).max(20),
 });
 const checkSchema = z.object({
   results: z.array(z.unknown()).default([]),
   extra: z.array(z.unknown()).default([]),
 });
+
+/** An entry of the main sheet has no columns. */
+const NO_TABLE: DetailTable = { id: '', sheet: '', title: '', columns: [], marks: [], rows: [] };
+const sameTypes = (a: readonly string[], b: readonly string[]): boolean =>
+  a.length === b.length && a.every((type) => b.includes(type));
+const ticksIn = ({ marks }: DetailTable, cells: Record<string, string>, types: readonly string[]) =>
+  Object.fromEntries(Object.entries(cells).filter(([column]) => marks.includes(column) && types.includes(column)));
 
 /** `saved`: the entries and extra features that were kept. */
 export type Accepted = { saved: string[]; extras: string[]; problems: string[]; open: string[] };
@@ -220,28 +236,53 @@ export async function acceptCheck(
         continue;
       }
     }
+    const { shared, types: allTypes } = run.plan;
+    const named = readTypes(run, shared ? data.types : []);
+    const ticks = readTicks(table ?? NO_TABLE, data.cells ?? {}, allTypes);
+    const hasTypes = Boolean(shared && table?.marks.some((column) => allTypes.includes(column)));
     const answers = refs.map((ref): Omit<CheckResult, 'evidence'> => {
-      const { verdict, searched, details, ...rest } = data;
+      const { verdict, searched, details, types: _types, cells, ...rest } = data;
       if (verdict !== 'unchanged') {
         const kept = !table && details && Object.keys(details).length ? { details } : {};
-        return { ...rest, ...kept, verdict, searched } as Omit<CheckResult, 'evidence'>;
+        const some = !hasTypes && named.types.length > 0 && !named.all ? { types: named.types } : {};
+        const read = cells ? { cells: shared ? ticks.cells : cells } : {};
+        return { ...rest, ...read, ...kept, ...some, verdict, searched } as Omit<CheckResult, 'evidence'>;
       }
       const { evidence: _evidence, ...before } = run.update!.before[ref].result!;
       return { ...before, searched: searched.length ? searched : before.searched };
     });
-    const reasonsFor = ({ cells, ...answer }: Omit<CheckResult, 'evidence'>): string[] => {
+    const reasonsFor = ({ cells, ...answer }: Omit<CheckResult, 'evidence'>, at: number): string[] => {
       const odd = Object.keys(cells ?? {}).filter((column) => !table?.columns.includes(column));
       const present = answer.verdict === 'match' || answer.verdict === 'differs';
       const off = found.find(isOff);
+      const have = hasTypes ? onlyTypes(run, refs[at], cells) : (answer.types ?? null);
+      // The build is that of one type: what another one has is left out of it.
+      const isElsewhere =
+        Boolean(have?.length || named.types.length) ||
+        Boolean(shared && answer.details?.by_type && found.some((entry) => !isOff(entry)));
       return [
         ...wrong,
         ...(odd.length ? [`cells: no column ${odd.join(', ')}`] : []),
+        ...(named.strange.length
+          ? [`types ${named.strange.join(', ')}: the types of this product are ${allTypes.join(', ')}`]
+          : []),
+        ...(shared && ticks.odd.length ? [`cells ${ticks.odd.join(', ')}: √ or ×, whether this type has the row`] : []),
+        ...(present && have?.length === 0
+          ? ['no type of the product has it then: answer not_built or missing, or tick the types that have it']
+          : []),
+        ...(hasTypes && named.types.length > 0 && !named.all && !sameTypes(named.types, have ?? allTypes)
+          ? [
+              `the list ticks this row for ${(have ?? allTypes).join(', ')}: when that is wrong, the verdict is differs with cells for the columns of the types`,
+            ]
+          : []),
         ...((present || answer.verdict === 'not_built') && found.length === 0 && !wrong.length
           ? ['give evidence: file, line and the text seen there']
           : []),
         // A declaration in a header is compiled even where the code behind it is left out.
-        ...(off && (answer.verdict === 'match' || (answer.verdict === 'differs' && found.every(isOff)))
-          ? [`${conditionOf(off)}: cite only code that is compiled, or answer not_built`]
+        ...(off && !isElsewhere && (answer.verdict === 'match' || (answer.verdict === 'differs' && found.every(isOff)))
+          ? [
+              `${conditionOf(off)}: cite only code that is compiled, or answer not_built${shared ? '; when another type of the product has it, name the types that have it in types' : ''}`,
+            ]
           : []),
         ...(answer.verdict === 'differs' && !answer.value && !cells ? ['say in value what the code does'] : []),
         ...(present && !table && data.verdict !== 'unchanged' && !data.details
@@ -264,6 +305,11 @@ export async function acceptCheck(
           ? ['give evidence of what switches it off, or in searched at least two names or texts you searched for']
           : []),
         ...(answer.verdict === 'cannot_tell' && !answer.note ? ['say in note what is needed to decide'] : []),
+        ...codeInAnswer(
+          run,
+          [answer.value, ...Object.values(cells ?? {}), ...Object.values(answer.details ?? {})],
+          found
+        ),
       ];
     };
     const reasons = [...new Set(answers.flatMap(reasonsFor))];
@@ -307,8 +353,25 @@ export async function acceptCheck(
     // oxlint-disable-next-line no-await-in-loop -- as above
     const { found, wrong } = await evidenceFor(extra.data.evidence);
     const off = found.find(isOff);
+    const { shared, types: allTypes } = run.plan;
+    const given = extra.data.types.length ? extra.data.types : (earlier?.types ?? []);
+    const some = readTypes(run, shared ? given : []);
+    const hasTypes = Boolean(shared && rowTable?.marks.some((column) => allTypes.includes(column)));
+    const ticks = readTicks(rowTable ?? NO_TABLE, row?.cells ?? {}, allTypes);
+    if (row && shared) row.cells = ticks.cells;
     const reasons = [
       ...wrong,
+      ...(some.strange.length
+        ? [`types ${some.strange.join(', ')}: the types of this product are ${allTypes.join(', ')}`]
+        : []),
+      ...(hasTypes && (ticks.odd.length || !Object.values(ticksIn(rowTable!, ticks.cells, allTypes)).includes('√'))
+        ? [
+            `row.cells: tick the types that have it: ${rowTable!.marks
+              .filter((column) => allTypes.includes(column))
+              .map((column) => `"${column}": "√"`)
+              .join(', ')}`,
+          ]
+        : []),
       ...(id !== undefined && !earlier ? [`${id} is not in this unit`] : []),
       ...(title && text ? [] : ['give title and text']),
       ...(module ? [] : [`give module: one of ${run.plan.modules.map(({ name }) => name).join(', ')}`]),
@@ -317,7 +380,12 @@ export async function acceptCheck(
         ? [`row.after: ${row.after} is no row of this module's detail tables`]
         : []),
       ...(oddCells.length ? [`row.cells: no column ${oddCells.join(', ')}`] : []),
-      ...(off ? [`${conditionOf(off)}: when the product has it, cite only code that is compiled`] : []),
+      ...(off && some.types.length === 0 && !hasTypes
+        ? [
+            `${conditionOf(off)}: when the product has it, cite only code that is compiled${shared ? ', or name the types that have it in types' : ''}`,
+          ]
+        : []),
+      ...codeInAnswer(run, [title, text, ...Object.values(row?.cells ?? {})], found),
     ];
     if (reasons.length) {
       problems.push(`extra "${title || (id ?? index)}": ${reasons.join('; ')}`);
@@ -330,6 +398,7 @@ export async function acceptCheck(
       text,
       ...(ref ? { ref } : {}),
       ...(row ? { row: { after: row.after, cells: row.cells } as ExtraFeature['row'] } : {}),
+      ...(!hasTypes && some.types.length > 0 && !some.all ? { types: some.types } : {}),
       evidence: found,
     });
   }
@@ -337,8 +406,10 @@ export async function acceptCheck(
     const before = run.extras.find((entry) =>
       extra.id ? entry.id === extra.id : entry.module === extra.module && same(entry.title, extra.title)
     );
-    if (before) Object.assign(before, extra, { id: before.id });
-    else {
+    if (before) {
+      delete before.types;
+      Object.assign(before, extra, { id: before.id });
+    } else {
       // An id is never given twice: chapters and decisions of an earlier version may still name it.
       const taken = [...run.extras, ...(run.update?.extras ?? [])].map((entry) => Number(entry.id.slice(1)));
       extra.id ||= `E${Math.max(run.update?.lastExtra ?? 0, ...taken, 0) + 1}`;

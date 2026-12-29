@@ -31,6 +31,9 @@ import type { ChapterLabel } from '@/common/types/todo/docStandards';
 import type { LineStatus } from '@process/services/cmake/workspace/compiled';
 import { readSheets } from '@process/services/memory/docLibrary/excel';
 import { createManualService } from '@process/services/memory/manual';
+import { writeConfirmation } from '@process/services/memory/manual/confirmation';
+import { openWord } from '@process/services/memory/manual/office/template';
+import type { ManualRun } from '@process/services/memory/manual/types';
 import { workbookEntries } from '@process/services/memory/manual/office/workbook';
 import { writeZip } from '@process/services/memory/manual/office/zip';
 import zhTeam from '@renderer/services/i18n/locales/zh-CN/team.json';
@@ -270,7 +273,6 @@ export async function makeProject(
 }
 
 export const planFor = (root: string) => ({
-  types: ['单相'],
   output: path.join(root, 'out', 'Demo.docx'),
   modules: [
     { name: 'Display', from: ['显示'], tables: ['T1'], chapter: 'C2' },
@@ -309,7 +311,7 @@ export const ANSWERS: Record<string, unknown> = {
     ],
   },
   'check-1-2': {
-    results: [{ refs: 'T1:2-3', verdict: 'match', evidence: [{ file: 'src/display.c', line: 3, seen: 'lcd_items' }] }],
+    results: [{ refs: 'T1:2-4', verdict: 'match', evidence: [{ file: 'src/display.c', line: 3, seen: 'lcd_items' }] }],
   },
   'check-1-3': { extra: [] },
   'check-2-1': {
@@ -356,15 +358,21 @@ export const DISPLAY_CHAPTER = {
         { title: 'Code', from: '代码' },
         { title: 'Format', from: '格式' },
         { title: 'Description', from: 'Description' },
+        { title: 'Model', types: true },
       ],
       like: 1,
     },
   },
   covers: ['R2', 'R3'],
+  type_names: { 三相: 'Three-phase' },
 };
 
-/** The same while a difference is not decided: the text shows both values. */
-export const OPEN_DISPLAY_CHAPTER = { ...DISPLAY_CHAPTER, markdown: `${DISPLAY_CHAPTER.markdown}\n\n【待确认】` };
+/** The same with what the code has beyond the list, as it is written when the user wants nothing otherwise. */
+export const FULL_DISPLAY_CHAPTER = {
+  ...DISPLAY_CHAPTER,
+  markdown: `${DISPLAY_CHAPTER.markdown}\n\nThe meter also shows the voltage of phase 2.`,
+  covers: [...DISPLAY_CHAPTER.covers, 'E1'],
+};
 
 export const EVENTS_CHAPTER = {
   markdown: 'The device records an event when the voltage is below 180 V.\n\n{{table:events}}',
@@ -388,6 +396,17 @@ export async function submitAll(project: Awaited<ReturnType<typeof makeProject>>
     const { text } = await project.call({ op: 'submit', unit, data });
     if (!text.includes('is done')) throw new Error(text);
   }
+}
+
+/** The workbook of the differences as it is written beside a finished manual. */
+export async function makeWorkbook(root: string): Promise<string> {
+  const run = JSON.parse(await fs.readFile(path.join(root, '.woody', 'manual', 'run.json'), 'utf8')) as ManualRun;
+  const file = path.join(root, 'out', 'differences.xlsx');
+  await fs.mkdir(path.dirname(file), { recursive: true });
+  const { chapters } = await openWord(path.join(root, 'template.docx'));
+  const rows = chapters.map(({ id, title }) => ({ id, label: title, module: null, byHand: false }));
+  await writeConfirmation(run, file, rows, translate);
+  return file;
 }
 
 /** Fills the decision column the way a person does in Excel. */

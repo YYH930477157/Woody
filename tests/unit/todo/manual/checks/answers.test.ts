@@ -177,6 +177,16 @@ describe('writing by the checklist', () => {
     expect(await write(over)).toMatchObject({ error: true, text: expect.stringContaining(problem) });
   });
 
+  it('does not take the count of the lines of an answer for values, only what they say', async () => {
+    const screens = Array.from({ length: 40 }, (_, at) => `${at + 1} | screen | 8 s`);
+    const listed = { ...STAYS, text: ['No. | Screen | Time', ...screens, '41 | last screen | 77 s'].join('\n') };
+    await toWriting([MODES, listed, LIGHT, DARK]);
+    const { text } = await write();
+    expect(text).toMatch(/Q2 \(Scrolling\): 77\D/);
+    // Numbers at the start of a line that do not count it are values.
+    expect(text).not.toMatch(/\b39\b/);
+  });
+
   it('lets a line go that is left out with a reason', async () => {
     await toWriting();
     const reply = await write({

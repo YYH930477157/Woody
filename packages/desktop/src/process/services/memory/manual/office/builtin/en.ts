@@ -37,6 +37,8 @@ Table: Signs in this manual
 | Warning | Not following this can injure people, damage the equipment or lose data |
 | Note | A condition, limit or explanation needed to use the product correctly |
 
+Where the models differ, the text names the models it applies to. What names no model applies to all of them.
+
 The product is improved continually. The latest version of this manual applies.
 
 # Safety

@@ -8,7 +8,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { BUILTIN_LANGUAGES } from '@/common/types/todo/docStandards';
+import { BUILTIN_LANGUAGES, type BuiltinLanguage } from '@/common/types/todo/docStandards';
 import { attr, descendants, describeDocSample, parseXml, textOf } from '@process/services/todo/docSample';
 import {
   builtinChapters,
@@ -17,7 +17,15 @@ import {
 } from '@process/services/memory/manual/office/builtin';
 import { chapterSources } from '@process/services/memory/manual/office/sources';
 import { chapterText, isGuide, looksOf, openWord } from '@process/services/memory/manual/office/template';
-import { DISPLAY_CHAPTER, EVENTS_CHAPTER, makeProject, planFor, submitAll, writeTemplate } from '../fixtures';
+import {
+  DISPLAY_CHAPTER,
+  EVENTS_CHAPTER,
+  FULL_DISPLAY_CHAPTER,
+  makeProject,
+  planFor,
+  submitAll,
+  writeTemplate,
+} from '../fixtures';
 
 let root: string;
 beforeEach(async () => {
@@ -74,6 +82,59 @@ describe.each(BUILTIN_LANGUAGES)('the built-in template (%s)', (language) => {
   });
 });
 
+describe('the language of a manual', () => {
+  const idIn = async (language: BuiltinLanguage, title: string) =>
+    (await openWord(await builtinTemplateFile(root, language))).chapters.find((chapter) => chapter.title === title)!.id;
+  /** A manual of the display alone, ordered in the workbench. */
+  const order = async (language: BuiltinLanguage | undefined, standard: { language?: BuiltinLanguage }) => {
+    const project = await makeProject(root, [], {
+      template: (own) =>
+        standard.language ? builtinTemplateFile(root, own ?? standard.language) : path.join(root, 'template.docx'),
+      chapters: (own) => (standard.language ? builtinChapters(own ?? standard.language) : []),
+      language: () => standard.language,
+    });
+    const { output } = planFor(root);
+    const list = path.join(root, 'list.xlsx');
+    project.service.order(root, { list, types: [], output, modules: ['显示'], review: false, language });
+    project.service.setDriven(root, true);
+    return project;
+  };
+  const start = async (project: Awaited<ReturnType<typeof order>>, chapter: string) => {
+    const modules = [{ name: 'Display', from: ['显示'], tables: ['T1'], chapter }];
+    const not_covered = [{ from: [], tables: ['T2'], why: 'belongs to the events' }];
+    return project.call({ op: 'start', data: { modules, not_covered, cover: [] } });
+  };
+
+  it('is the one chosen for it, whatever is chosen for others later', async () => {
+    const standard: { language: BuiltinLanguage } = { language: 'zh' };
+    const project = await order('en', standard);
+    expect((await project.call({ op: 'survey' })).text).toContain('Safety');
+    expect((await start(project, await idIn('en', 'Display and keys'))).text).toMatch(/^Started/);
+    expect((await project.service.view(root))!.language).toBe('en');
+    // Another workbench writes in Chinese now; this one goes on, also through an update.
+    standard.language = 'zh';
+    expect((await project.call({ op: 'next' })).error).toBeFalsy();
+    const { output } = planFor(root);
+    await project.service.update(root, { list: path.join(root, 'list.xlsx'), output, cover: [] });
+    expect((await project.service.view(root))!.language).toBe('en');
+  });
+
+  it('is that of the document standards when none is chosen, and stays that', async () => {
+    const standard: { language: BuiltinLanguage } = { language: 'zh' };
+    const project = await order(undefined, standard);
+    expect((await start(project, await idIn('zh', '显示与按键'))).text).toMatch(/^Started/);
+    standard.language = 'en';
+    expect((await project.call({ op: 'next' })).error).toBeFalsy();
+    expect((await project.service.view(root))!.language).toBe('zh');
+  });
+
+  it('is none for a template of the user', async () => {
+    const project = await order(undefined, {});
+    expect((await start(project, 'C2')).text).toMatch(/^Started/);
+    expect((await project.service.view(root))!.language).toBeNull();
+  });
+});
+
 describe('the chapters of the built-in template', () => {
   it('follow the user where they chose, and are not touched by those of another template', () => {
     const own = builtinChapters('zh');
@@ -108,11 +169,13 @@ describe('a manual from the built-in template', () => {
 
   it('fills in the blanks, leaves out the guides and the chapters nothing is written for', async () => {
     const project = await start(() => builtinTemplateFile(root, 'zh'), cover);
-    await project.call({ op: 'next' });
-    await project.call({ op: 'decide', skip: true });
-    const markdown = `${DISPLAY_CHAPTER.markdown.replace(/\{\{figure:1\}\}\nFigure: .*\n/, '')}\n\n【产品名称】【待确认】`;
+    const markdown = `${FULL_DISPLAY_CHAPTER.markdown.replace(/\{\{figure:1\}\}\nFigure: .*\n/, '')}\n\n【产品名称】`;
     const tables = { list: { ...DISPLAY_CHAPTER.tables.list, like: undefined } };
-    const saved = await project.call({ op: 'submit', unit: 'write-1', data: { ...DISPLAY_CHAPTER, markdown, tables } });
+    const saved = await project.call({
+      op: 'submit',
+      unit: 'write-1',
+      data: { ...FULL_DISPLAY_CHAPTER, markdown, tables },
+    });
     expect(saved.text).toContain('is saved');
     const events = { ...EVENTS_CHAPTER, markdown: `见第 {{ref:显示与按键}} 章。\n\n${EVENTS_CHAPTER.markdown}` };
     await project.call({ op: 'submit', unit: 'write-2', data: events });
@@ -122,9 +185,13 @@ describe('a manual from the built-in template', () => {
     expect(text.match(/列表里没有\)/g)).toHaveLength(1);
     expect(text).not.toContain('引用了手册里已经没有');
     // Those nobody gave are named for the user.
-    expect(text).toMatch(/还是模板的.*版本：【版本】.*【公司名称】/);
+    expect(text).toMatch(/还是模板的.*【版本】.*【公司名称】/);
+    // The day needs nobody.
+    expect(text).not.toContain('【日期】');
+    // The blank, not each line it stands in.
+    expect(text.match(/【版本】/g)).toHaveLength(1);
 
-    const out = await openWord(path.join(root, 'out', 'Demo_草稿.docx'));
+    const out = await openWord(path.join(root, 'out', 'Demo.docx'));
     expect(out.chapters.filter(({ level }) => level === 1).map(({ title }) => title)).toEqual([
       '关于本手册',
       '安全须知',

@@ -345,6 +345,14 @@ export function describeDocStandard(
       'manual_run asks them by itself. Without manual_run, read the file, answer every line for your chapters from the code, and write the chapters in that order.'
     );
   }
+  lines.push(
+    '',
+    'The manual is for customers, who never see the code. No chapter, table, note or appendix of it names a source file, a line number, a function, variable or macro, quotes a statement, or mentions the source code, whatever your skill says. Evidence and open points go in a separate internal file beside the manual, named like it with _待确认 (or _to-confirm) at the end. Without manual_run nothing checks this for you: read the finished text once more before you report, and take out what is left.'
+  );
+  lines.push(
+    '',
+    'One manual covers all types (models) of the product; never write one for each. What holds for all is told without naming a type. Where they differ, such as a function, screen or value that only some have, say for which type it holds right where it is told, in a table with a column for the types.'
+  );
   lines.push('', 'Rules (they override your skill where they differ):');
   lines.push(standard.rules.trim() || 'None set. Follow your skill.');
   lines.push('', 'Where the code keeps the defaults the documents report:');

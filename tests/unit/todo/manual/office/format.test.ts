@@ -143,6 +143,7 @@ describe('a manual in the format ticked in the document standards', () => {
       { ...row, repeated: true },
       { ...row, repeated: false },
       { ...row, repeated: false },
+      { ...row, repeated: false },
     ]);
   });
 

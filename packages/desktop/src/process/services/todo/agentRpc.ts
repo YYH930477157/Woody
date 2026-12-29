@@ -87,7 +87,6 @@ const manualRunSchema = z
     unit: z.string().trim().min(1).max(40).optional(),
     data: z.unknown().optional(),
     file: z.string().trim().min(1).max(1024).optional(),
-    skip: z.boolean().optional(),
     restart: z.boolean().optional(),
   })
   .strict();
@@ -102,7 +101,7 @@ const INVALID: Record<Action, string> = {
   doc_library:
     'Give op: search (with query, optional k up to 20), read (with doc, and chunk with around, or section), add (with path) or list.',
   manual_run:
-    'Give op: survey (with list), start (with list and data), next, submit (with unit and data), decide (with file, or skip: true), update (with list, optional data) or status.',
+    'Give op: survey (with list), start (with list and data), next, submit (with unit and data), decide (with file), update (with list, optional data) or status.',
 };
 
 const SCHEMAS = {
@@ -210,8 +209,8 @@ export async function startTodoAgentRpc(getHandlers: () => TodoAgentHandlers | u
           const { action: _action, ...request } = parsed.data;
           send(response, 200, await current.docLibrary(request));
         } else if (parsed.data.action === 'manual_run') {
-          const { op, list, sheet, unit, data, file, skip, restart, workspace } = parsed.data;
-          const request = { op, list, sheet, unit, data, file, skip, restart };
+          const { op, list, sheet, unit, data, file, restart, workspace } = parsed.data;
+          const request = { op, list, sheet, unit, data, file, restart };
           send(response, 200, await current.manualRun(workspace, request));
         } else {
           const { action: _action, ...query } = parsed.data;

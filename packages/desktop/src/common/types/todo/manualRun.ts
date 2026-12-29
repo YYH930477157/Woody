@@ -30,8 +30,8 @@ export type ManualDifference = {
   evidence: string;
   /** What can be chosen: the code says nothing about an entry it lacks, nor the list about an extra. */
   choices: ManualChoice[];
-  /** What happens without a decision; null waits for the user. */
-  suggested: ManualChoice | null;
+  /** What the manual does unless the user wants it otherwise. */
+  suggested: ManualChoice;
   decision: ManualDecision | null;
   /** Came up in the update in work. */
   isNew: boolean;
@@ -50,11 +50,15 @@ export type ManualChapter = {
 export type ManualDecisions = {
   decisions: Record<string, ManualDecision>;
   chapters: Record<string, 'keep' | 'delete'>;
+  /** All texts of the cover that are filled in; left out when nothing about it was asked. */
+  cover?: ManualCover[];
 };
 
 export type ManualQuestions = {
   differences: ManualDifference[];
   chapters: ManualChapter[];
+  /** Texts of the cover and the page headers, as in the view. */
+  cover: ManualCover[];
   /** Chapters whose entries are all gone from the list, by label. */
   emptied: string[];
 };
@@ -70,8 +74,29 @@ export type ManualBuilt = {
   cover_left?: string[];
 };
 
-/** `everywhere` also replaces it in the chapters that stay. */
-export type ManualCover = { from: string; to: string; everywhere?: boolean };
+/**
+ * `everywhere` also replaces it in the chapters that stay; `left` marks a text that is still the
+ * template's and that nobody has said anything about.
+ */
+export type ManualCover = { from: string; to: string; everywhere?: boolean; left?: boolean };
+
+/** A blank of the template for the day, such as 【日期】. */
+export const isDateBlank = (text: string): boolean => /日期】$|\bdate\]$/i.test(text);
+
+/** Whether a text has a name as a word of its own: "DM-1" is not in "DM-100". */
+export const hasName = (text: string, name: string): boolean => {
+  const isWord = (character: string | undefined) => /[a-z0-9]/i.test(character ?? '');
+  for (let at = text.indexOf(name); at >= 0; at = text.indexOf(name, at + 1)) {
+    const isPart = (isWord(name[0]) && isWord(text[at - 1])) || (isWord(name.at(-1)) && isWord(text[at + name.length]));
+    if (name && !isPart) return true;
+  }
+  return false;
+};
+/** The types a text names when it leaves others out, though the manual is for all of them. */
+export const typesAlone = (text: string, types: readonly string[]): string[] => {
+  const named = types.filter((type) => hasName(text, type));
+  return named.length < types.length ? named : [];
+};
 
 /** What changed since a manual was written, and what an update looks at again. */
 export type ManualChanges = {
@@ -89,6 +114,8 @@ export type ManualChanges = {
   chapters: string[];
   /** Modules and tables that are new in the list and need a chapter. */
   unplaced: string[];
+  /** It was written for some types of the product and is for all of them now: everything is checked again. */
+  types?: true;
 };
 
 export type ManualView = {
@@ -103,10 +130,11 @@ export type ManualView = {
   written: { done: number; total: number };
   /** Entries per verdict, `extra` included. */
   verdicts: Record<string, number>;
-  /** All differences, and those that wait for the user. */
+  /** Points where list and code do not agree, and those of them the user has not looked at. */
   differences: number;
-  undecided: number;
-  decided: boolean;
+  fresh: number;
+  /** Lines of the checklists that neither list nor code answers. */
+  questions: number;
   /** Modules and detail tables of the list the manual leaves out, with the reason. */
   not_covered: { modules: string[]; why: string }[];
   /** Entries of the list without a module: they are in no chapter. */
@@ -120,12 +148,18 @@ export type ManualView = {
   /** Texts on the cover and in page headers with what they become; the same text for one that is still the template's. */
   cover: ManualCover[];
   built: ManualBuilt | null;
+  /** The chapters that are written, for changes to one of them. */
+  chapters: { id: string; title: string }[];
+  /** Of the built-in template it is written in; null for one of the user, and for a manual from before that was kept. */
+  language: BuiltinLanguage | null;
+  /** The finished file was changed by hand: a new one does not have that. */
+  edited: boolean;
 };
 
 /** How far Woody is with handing out the work, piece by piece. */
 export type ManualDrive = {
-  /** `waiting`: for the user's decisions; `stuck`: a piece was not finished after several tries. */
-  state: 'running' | 'waiting' | 'stopped' | 'stuck' | 'failed' | 'done';
+  /** `stuck`: a piece was not finished after several tries. */
+  state: 'running' | 'stopped' | 'stuck' | 'failed' | 'done';
   step: {
     kind: 'plan' | 'place' | 'check' | 'write' | 'review' | 'build';
     title: string;
@@ -146,6 +180,16 @@ export type ManualState = {
   drive: ManualDrive | null;
 };
 
+/** Woody stopped handing out the work: it is done or cannot go on. */
+export type ManualNotice = {
+  team_id: string;
+  /** The name of the workbench. */
+  name: string;
+  state: Exclude<ManualDrive['state'], 'running' | 'stopped'>;
+  /** Points of a finished one where list and code do not agree and that the user has not looked at. */
+  differences: number;
+};
+
 export type ManualListInfo = {
   sheet: string;
   /** Sheets that could be the main one. */
@@ -154,7 +198,7 @@ export type ManualListInfo = {
   modules: number;
   /** Modules with something to write, to choose from. */
   names: string[];
-  /** Tick columns of the detail tables, such as wiring types. */
+  /** Tick columns of the detail tables that stand for types of the product, such as its wiring. */
   types: string[];
 };
 
@@ -173,6 +217,8 @@ export type ManualStartInput = {
   review: boolean;
   /** The build to judge by, one of those listed; the configured one when left out. */
   build?: string;
+  /** The language of the built-in template, and with it of the manual. */
+  language?: BuiltinLanguage;
   /** Gives up the manual in work. */
   restart?: boolean;
 };
@@ -185,4 +231,6 @@ export type ManualUpdateInput = {
   output: string;
   cover: ManualCover[];
   build?: string;
+  /** For a manual of only some modules: those to write as well, or all that are left. */
+  add?: string[] | 'all';
 };

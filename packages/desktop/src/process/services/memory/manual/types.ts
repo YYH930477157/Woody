@@ -6,6 +6,7 @@
 
 /** What a manual run keeps on disk, and the pieces it is made of. */
 
+import type { BuiltinLanguage } from '@/common/types/todo/docStandards';
 import type { ManualBuilt, ManualChanges } from '@/common/types/todo/manualRun';
 import type { LineStatus } from '@process/services/cmake/workspace/compiled';
 import type { ChangedPlace } from './update/codeChanges';
@@ -53,8 +54,10 @@ export type ManualModule = {
 export type ManualPlan = {
   list: string;
   sheet?: string;
-  /** Tick columns (wiring types) this manual is for; empty when the list has none. */
+  /** The types of the product this manual is for: tick columns of the list, and names the user added. */
   types: string[];
+  /** It says where the types differ. One from before that was written for the chosen types alone. */
+  shared?: true;
   modules: ManualModule[];
   /** The only modules of the list this manual is about; the others and their chapters are left out. */
   only?: string[];
@@ -72,6 +75,8 @@ export type ManualPlan = {
   build?: string;
   /** A second reader with a fresh context looks at every chapter once. */
   review?: boolean;
+  /** The built-in template it is written in; left out for a template of the user. */
+  language?: BuiltinLanguage;
 };
 
 /** `everywhere` also replaces it in the chapters that stay, as for the product's name. */
@@ -79,9 +84,31 @@ export type Replacement = { from: string; to: string; everywhere?: boolean };
 
 /** A text that only keeps a place, such as 【产品名称】 or [Product name]. */
 export const BLANK = /【[^【】]+】|\[[A-Z][^[\]]*\]/;
+const BLANKS = new RegExp(BLANK, 'g');
+/** What an agent gave, with a field that is null as one it left out. */
+export const withoutNulls = (data: unknown): unknown => {
+  if (Array.isArray(data)) return data.map(withoutNulls);
+  if (typeof data !== 'object' || data === null) return data;
+  return Object.fromEntries(
+    Object.entries(data).flatMap(([key, value]) => (value === null ? [] : [[key, withoutNulls(value)]]))
+  );
+};
+
+export const blanksIn = (text: string): string[] => text.match(BLANKS) ?? [];
 export const isBlank = ({ from }: Replacement): boolean => BLANK.exec(from)?.[0] === from.trim();
 /** Blanks of a template mean the same wherever they stand. */
 export const goesEverywhere = (entry: Replacement): boolean => Boolean(entry.everywhere) || isBlank(entry);
+
+/** What the template calls its own product, for which this manual has another name. */
+export const formerNames = ({ plan }: ManualRun): Replacement[] =>
+  plan.cover.filter((entry) => entry.everywhere && !isBlank(entry) && entry.from !== entry.to);
+/** Text of the template as the manual will have it, so that nobody learns the former names from it. */
+export function inNewNames(run: ManualRun, text: string): string {
+  const former = formerNames(run).toSorted((a, b) => b.from.length - a.from.length);
+  if (former.length === 0) return text;
+  const pattern = former.map(({ from }) => from.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+  return text.replace(new RegExp(pattern, 'g'), (found) => former.find(({ from }) => from === found)!.to);
+}
 
 /** `absent`: the entry asks for something not to be there, and it is not. */
 export const VERDICTS = ['match', 'absent', 'differs', 'not_built', 'missing', 'cannot_tell'] as const;
@@ -98,7 +125,7 @@ export type Evidence = {
 };
 
 /** What a reader needs to know about an entry beyond that it is there, as the code has it. */
-export const DETAILS = ['purpose', 'default', 'range', 'operation', 'conditions', 'result'] as const;
+export const DETAILS = ['purpose', 'default', 'range', 'operation', 'conditions', 'result', 'by_type'] as const;
 export type Details = Partial<Record<(typeof DETAILS)[number], string>>;
 
 export type CheckResult = {
@@ -113,6 +140,8 @@ export type CheckResult = {
   note: string;
   /** Entries of the main sheet; only what the code says. Answers from before this was asked have none. */
   details?: Details;
+  /** The types of the product that have it, when not all do and the list has no column that says so. */
+  types?: string[];
 };
 
 /** Behavior in the code that the list does not have, or says is not supported (`ref`). */
@@ -124,6 +153,8 @@ export type ExtraFeature = {
   ref?: string;
   /** A row a detail table lacks: shown in tables filled from it, after row `after`. */
   row?: { after: string; cells: Record<string, string> };
+  /** The types of the product that have it, when not all do. */
+  types?: string[];
   evidence: Evidence[];
 };
 
@@ -154,6 +185,8 @@ export type GuideAnswer = {
   /** What it is about, for a question asked of several. */
   of?: string;
   names?: string[];
+  /** The types of the product it holds for, when not for all. */
+  types?: string[];
   /** Entries of the list that say it already. */
   refs: string[];
   evidence: Evidence[];
@@ -171,9 +204,17 @@ export type ManualTable = {
   rows?: string[];
   /**
    * `merge` joins equal cells below each other, as for a group name. `as_listed`: the words of the list
-   * stay, though they are in another language than the manual.
+   * stay, though they are in another language than the manual. `types`: for which types a row holds,
+   * filled in by the program.
    */
-  columns: { title: string; from?: string; values?: Record<string, string>; merge?: boolean; as_listed?: boolean }[];
+  columns: {
+    title: string;
+    from?: string;
+    values?: Record<string, string>;
+    merge?: boolean;
+    as_listed?: boolean;
+    types?: boolean;
+  }[];
   /** The template table to look like, counted in the chapter from 1. */
   like?: number;
 };
@@ -187,18 +228,22 @@ export type ChapterText = {
   told?: Record<string, string[]>;
   /** The words it uses for the product, its parts, keys, modes and states, for the chapters after it. */
   terms?: string[];
+  /** What it calls the types of the product, where that is another word than in the plan. */
+  type_names?: Record<string, string>;
   /** What its entries said when it was written, as marks. */
   facts?: Record<string, string>;
   /** Entries it covered that are no longer in the list. */
   gone?: string[];
   /** Written again in the latest update. */
   updated?: boolean;
+  /** What the user wants to be otherwise, in their words; it goes once the chapter is handed in again. */
+  wishes?: string;
   /** What the second reader found; `done` once nothing is left to correct, `skipped` when no review came. */
   review?: 'done' | 'skipped' | string[];
 };
 
-/** Why an entry is looked at again: `open` had no answer yet. */
-export type RecheckReason = 'new' | 'list' | 'code' | 'open';
+/** Why an entry is looked at again: `open` had no answer yet, `types` one that is not for all types. */
+export type RecheckReason = 'new' | 'list' | 'code' | 'open' | 'types';
 
 /** An update of a manual to a new list or new code: what is looked at again, and what was known. */
 export type ManualUpdate = {
@@ -217,7 +262,7 @@ export type ManualUpdate = {
   questions?: Record<string, GuideAnswer[]>;
   /** New and changed code, to look through for features the list does not have. */
   places: ChangedPlace[];
-  /** The differences the user has seen, as marks: only others make the manual wait. */
+  /** The differences the user was told of before, as marks: only others are new. */
   seen: Record<string, string>;
   /** Entries that are no longer in the list. */
   removed: { ref: string; title: string; module: string }[];
@@ -225,7 +270,7 @@ export type ManualUpdate = {
   emptied: string[];
   /** Everything in the new list has a chapter, or a reason why it has none. */
   placed: boolean;
-  /** The user has decided since. */
+  /** The user was told of what it brought: the manual was finished since. */
   asked: boolean;
 };
 
@@ -242,15 +287,17 @@ export type ManualRun = {
   guides?: Record<string, ChapterGuide>;
   /** What the code says to each line, by its number. */
   answers?: Record<string, GuideAnswer[]>;
-  /** The confirmation workbook, once written. */
+  /** The workbook of the differences, once written. */
   confirm: string | null;
-  /** Null until the user decided or chose to see a draft first. */
+  /** What the user wants otherwise than suggested; null as long as they changed nothing. */
   decisions: Record<string, Decision> | null;
   /** The chapters of the template at the start, by level and title: their ids are only their order. */
   outline?: string[];
   /** The marks of the code the answers were given for: a file in the same folder. */
   code?: string;
   update?: ManualUpdate;
+  /** The differences the user looked at, as marks; in an update those are in `update.seen`. */
+  looked?: Record<string, string>;
   /** Template chapters the user removes from this manual, or keeps as they are. */
   chapters: Record<string, 'keep' | 'delete'>;
   /** Chapters that go because one around them is removed. */

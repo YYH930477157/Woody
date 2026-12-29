@@ -24,29 +24,21 @@ export function shownState({ run, drive }: ManualState): Shown {
   // A new manual that could not be planned: the one before it is still there, but not what the user asked for.
   if (drive?.step?.kind === 'plan' && ['stopped', 'stuck', 'failed'].includes(drive.state)) return drive.state;
   if (run?.built) return run.built.draft ? 'draft' : 'done';
-  if (run && !run.decided && isChecked(run)) return 'waiting';
-  return drive && drive.state !== 'waiting' && drive.state !== 'done' ? drive.state : 'idle';
+  return drive && drive.state !== 'done' ? drive.state : 'idle';
 }
 
-const STEPS = ['check', 'decide', 'write', 'finish'] as const;
+const STEPS = ['check', 'write', 'finish'] as const;
 
-/** Check, decide, write, done: the one in work is marked, with how far it is. */
+/** Check, write, done: the one in work is marked, with how far it is. */
 export function ManualSteps({ state: { run, drive }, shown }: { state: ManualState; shown: Shown }) {
   const { t } = useTranslation();
   const text = (key: string, values?: Record<string, number>) => t(`${MANUAL_K}.steps.${key}`, values);
   const planning = !run || drive?.step?.kind === 'plan';
   const checked = !planning && isChecked(run);
-  const at = !checked ? 0 : run.built ? 3 : run.decided ? 2 : 1;
+  const at = !checked ? 0 : run.built ? 2 : 1;
   const notes: Record<(typeof STEPS)[number], string> = {
     check: planning ? text('planning') : text('count', run.checked),
-    decide: !checked
-      ? ''
-      : run.undecided > 0
-        ? text('undecided', { count: run.undecided })
-        : run.decided
-          ? text('decided')
-          : '',
-    write: !checked || !run.decided ? '' : text('count', run.written),
+    write: checked ? text('count', run.written) : '',
     finish: !planning && run.built?.draft ? t(`${MANUAL_K}.state.draft`) : '',
   };
   return (
@@ -95,11 +87,12 @@ export function guidance(t: TFunction, { run, drive }: ManualState, shown: Shown
   const next = (key: string, values?: Record<string, number>) => t(`${MANUAL_K}.next.${key}`, values);
   switch (shown) {
     case 'running':
-      return next(drive?.step && ['plan', 'place', 'check'].includes(drive.step.kind) ? 'checking' : 'writing');
-    case 'waiting':
-      return run!.undecided > 0 ? next('waiting', { count: run!.undecided }) : next('waitingNone');
-    case 'draft':
-      return run!.undecided > 0 ? next('draft', { count: run!.undecided }) : next('draftOpen');
+      // Between two pieces there is no step for a moment.
+      if (!drive?.step) return next(run && isChecked(run) ? 'writing' : 'checking');
+      return next(['plan', 'place', 'check'].includes(drive.step.kind) ? 'checking' : 'writing');
+    case 'done':
+      if (run!.fresh === 0) return next(run!.update ? 'updated' : 'done');
+      return next(run!.update ? 'updatedLook' : 'doneLook', { count: run!.fresh });
     case 'failed':
       if (!drive?.message) return next('failed');
       return drive.message.startsWith('manualRun.') ? manualError(t, new Error(drive.message)) : drive.message;
@@ -119,12 +112,10 @@ export function ManualNumbers({ run }: { run: ManualView }) {
   const total = verdicts.reduce((sum, [verdict, count]) => sum + (verdict === 'extra' ? 0 : count), 0);
   if (total === 0) return null;
   const same = verdicts.reduce((sum, [verdict, count]) => sum + (AGREE.includes(verdict) ? count : 0), 0);
-  const left = run.differences - run.undecided;
   const parts = [
     text('checked', total, { same, differ: total - same }),
     ...(run.verdicts.extra ? [text('extra', run.verdicts.extra)] : []),
-    ...(run.undecided > 0 ? [text('undecided', run.undecided)] : []),
-    ...(!run.decided && left > 0 ? [text('left_out', left)] : []),
+    ...(run.questions > 0 ? [text('questions', run.questions)] : []),
   ];
   return (
     <div className='flex flex-col gap-6px'>

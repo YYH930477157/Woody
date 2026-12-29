@@ -9,7 +9,7 @@
  * entries are paired by what they say, never by their place.
  */
 
-import { factColumns, rowApplies } from '../list';
+import { factColumns, typesTicked } from '../list';
 import type { DetailRow, DetailTable, RequirementItem, RequirementList } from '../types';
 
 export type ListChanges = {
@@ -90,25 +90,28 @@ function itemScore(a: RequirementItem, b: RequirementItem): number {
 }
 
 /** A column in which every row has a text of its own, in both versions: it names the rows. */
-function keyColumn(before: DetailTable, now: DetailTable): string | undefined {
+function keyColumn(before: DetailTable, now: DetailTable, types: readonly string[]): string | undefined {
   const isKey = (table: DetailTable, column: string) => {
     const at = table.columns.indexOf(column);
     const cells = table.rows.map((row) => row.cells[at]);
     return at >= 0 && cells.every(Boolean) && new Set(cells).size === cells.length;
   };
-  return factColumns(before).find((column) => isKey(before, column) && isKey(now, column));
+  return factColumns(before, types).find((column) => isKey(before, column) && isKey(now, column));
 }
 
 function tableRows(before: DetailTable, now: DetailTable, types: readonly string[]): Pairing<DetailRow> {
   // A column that is new only matters where it says something.
-  const columns = [...new Set([...factColumns(before), ...factColumns(now)])];
+  const columns = [...new Set([...factColumns(before, types), ...factColumns(now, types)])];
   const cellsOf = (row: DetailRow, table: DetailTable) =>
     columns.map((column) => row.cells[table.columns.indexOf(column)] ?? '');
   const owner = new Map([before, now].flatMap((table) => table.rows.map((row) => [row, table] as const)));
-  const key = keyColumn(before, now);
+  const key = keyColumn(before, now, types);
   const says = (row: DetailRow) => {
     const table = owner.get(row)!;
-    return JSON.stringify([cellsOf(row, table), row.struck, rowApplies(table, row.cells, types)]);
+    const ticked = typesTicked(table, row.cells, types);
+    // All of them is the same as a table that does not tell them apart.
+    const isAll = !ticked || table.marks.every((column) => !types.includes(column) || ticked.includes(column));
+    return JSON.stringify([cellsOf(row, table), row.struck, isAll ? null : ticked]);
   };
   return pair(before.rows, now.rows, says, (a, b) => {
     const [left, right] = [cellsOf(a, before), cellsOf(b, now)];
@@ -142,7 +145,7 @@ function pairTables(before: readonly DetailTable[], now: readonly DetailTable[])
   return pairs;
 }
 
-/** `types`: the tick columns the manual is for; the other ones do not matter to it. */
+/** `types`: the types of the product the manual is for now; other tick columns for types do not matter to it. */
 export function compareLists(before: RequirementList, now: RequirementList, types: readonly string[]): ListChanges {
   const items = pair(before.items, now.items, itemSays, itemScore);
   const tables = pairTables(before.tables, now.tables);

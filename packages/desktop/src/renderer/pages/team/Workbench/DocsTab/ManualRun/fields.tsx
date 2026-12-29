@@ -6,12 +6,20 @@
 
 /** What starting and updating a manual both ask for: the requirement list and the build. */
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Alert, Button, Input, Select } from '@arco-design/web-react';
+import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import useSWR from 'swr';
 import { ipcBridge } from '@/common';
-import type { ManualBuilds, ManualListInfo } from '@/common/types/todo/manualRun';
+import type { BuiltinLanguage } from '@/common/types/todo/docStandards';
+import {
+  isDateBlank,
+  typesAlone,
+  type ManualBuilds,
+  type ManualCover,
+  type ManualListInfo,
+} from '@/common/types/todo/manualRun';
 import { useWorkbenchDocuments } from '../../useWorkbenchData';
 import { MANUAL_K } from './useManualRun';
 
@@ -35,6 +43,74 @@ const withoutReserved = (name: string): string => name.replace(/[\\/:*?"<>|]/g, 
 /** The file with an addition to its name. */
 export const namedFor = (file: string, addition: string): string =>
   file.replace(/\.docx$/i, `_${withoutReserved(addition).replace(/\s+/g, ' ').trim()}.docx`);
+
+/** A text of the template that only keeps a place, such as 【版本】 or [Version]. */
+const PLACE = /^(?:【([^【】]+)】|\[([^[\]]+)\])$/;
+/** The cover with what is still to be filled in left empty, and today as its date. */
+export const coverDraft = (cover: readonly ManualCover[], today: string): ManualCover[] =>
+  cover.map((entry) => {
+    if (!PLACE.test(entry.from) || entry.to !== entry.from) return { ...entry };
+    return { ...entry, to: isDateBlank(entry.from) ? today : '' };
+  });
+/** What is settled; a place left empty stays as the template has it. */
+export const coverFilled = (cover: readonly ManualCover[]): ManualCover[] =>
+  cover.filter(({ from, to }) => !PLACE.test(from) || to.trim()).map(({ left: _left, ...entry }) => entry);
+/** Places without a text, and texts that are still those of the template. */
+export const coverOpen = (cover: readonly ManualCover[]): number =>
+  cover.filter(({ from, to, left }) => (PLACE.test(from) ? !to.trim() : left && to === from)).length;
+
+/** Texts of the cover that name only some of the types the manual is for. */
+export const coverForSome = (cover: readonly ManualCover[], types: readonly string[]): ManualCover[] =>
+  cover.filter(({ to }) => typesAlone(to, types).length > 0);
+
+/** The texts of the cover and the page headers, each with what it becomes. */
+export function CoverFields({
+  cover,
+  types,
+  onChange,
+}: {
+  cover: ManualCover[];
+  /** The types the manual is for. */
+  types: readonly string[];
+  onChange: (cover: ManualCover[]) => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <>
+      {cover.map((entry, index) => {
+        const [, chinese, english] = PLACE.exec(entry.from) ?? [];
+        const place = chinese ?? english;
+        const alone = typesAlone(entry.to, types);
+        return (
+          <div key={entry.from} className='flex flex-wrap items-center gap-8px'>
+            <span className='flex-1 min-w-0 truncate text-12px text-t-secondary' title={entry.from}>
+              {place ?? entry.from}
+            </span>
+            <Input
+              size='small'
+              className='flex-[2] min-w-0'
+              value={entry.to}
+              placeholder={place ? t(`${MANUAL_K}.cover.empty`) : undefined}
+              aria-label={entry.from}
+              onChange={(to) => onChange(cover.map((other, at) => (at === index ? { ...other, to } : other)))}
+            />
+            {alone.length > 0 && (
+              <span className='w-full text-12px leading-18px text-warning' data-testid='manual-cover-type'>
+                {t(`${MANUAL_K}.cover.oneType`, { types: alone.join(t('team.workbench.docs.manualRun.and')) })}
+              </span>
+            )}
+          </div>
+        );
+      })}
+    </>
+  );
+}
+
+/** How the file of a manual of some modules is told from the whole one, in the language of the manual. */
+export const partName = (t: TFunction, modules: readonly string[], language?: BuiltinLanguage | null): string =>
+  modules.length === 1
+    ? modules[0]
+    : t(`${MANUAL_K}.start.${language ? `modulesFileIn.${language}` : 'modulesFile'}`, { count: modules.length });
 
 /** Where the manual goes: its name to type, and the folder it is in. */
 export function OutputRow({
@@ -105,6 +181,12 @@ export function ListRows({ team_id, chosen, testId }: { team_id: string; chosen:
   const { list: folder } = useWorkbenchDocuments(team_id, 'requirements', true);
   const lists = (folder?.files ?? []).filter((file) => LIST_EXTENSIONS.includes(file.ext));
   const { list, sheet, info, failed, setList, setSheet } = chosen;
+  // With one list there is nothing to choose.
+  const only = !list && lists.length === 1 ? lists[0].path : null;
+  useEffect(() => {
+    if (only) setList(only);
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- once per list found, not per render
+  }, [only]);
   const options = [...new Set([...(list ? [list] : []), ...lists.map((entry) => entry.path)])];
   const browse = async () => {
     const picked = await ipcBridge.dialog.showOpen.invoke({

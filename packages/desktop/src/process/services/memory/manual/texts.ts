@@ -10,6 +10,8 @@ import type { TemplateChapter } from '@/common/types/todo/docStandards';
 import { itemsOf, rowsFor, tableOf, type CheckUnit } from './checks';
 import { guideFacts, questionsText } from './checks/guides/texts';
 import { outcomeOf, requirementText, type Difference } from './confirmation';
+import { typeNames } from './checks/variants';
+import { compactRefs, tickColumns } from './list';
 import { coverTexts, type Chapter, type WordFile } from './office/template';
 import type { FilledTable } from './office/word';
 import {
@@ -57,6 +59,15 @@ const SOURCE_TEXT: Record<TemplateChapter['source'], string> = {
   fixed: 'stays',
 };
 
+/** Its tick columns by what they mean. */
+function ticksText(table: DetailTable): string {
+  const { types, facts } = tickColumns([table]);
+  return [
+    types.length ? `; ticked for the types of the product that have the row: ${types.join(', ')}` : '',
+    facts.length ? `; ticked where it holds for the row: ${facts.join(', ')}` : '',
+  ].join('');
+}
+
 export function surveyText(
   list: RequirementList & { candidates: string[] },
   word: WordFile,
@@ -93,7 +104,7 @@ export function surveyText(
     'Detail tables:',
     ...list.tables.map(
       (table) =>
-        `- ${table.id} ${table.sheet}${table.title === table.sheet ? '' : ` > ${clip(table.title, 60)}`}: ${table.rows.length} rows; columns ${table.columns.map((column) => clip(column, 40)).join(' | ')}${table.marks.length ? `; tick columns: ${table.marks.join(', ')}` : ''}`
+        `- ${table.id} ${table.sheet}${table.title === table.sheet ? '' : ` > ${clip(table.title, 60)}`}: ${table.rows.length} rows; columns ${table.columns.map((column) => clip(column, 40)).join(' | ')}${ticksText(table)}`
     ),
     '',
     `Chapters of the template${labelled ? ', with what the document standards say about them' : ''}:`,
@@ -103,17 +114,18 @@ export function surveyText(
         (chapter) => `${'  '.repeat(chapter.level - 1)}- ${chapter.id} ${chapterLabel(chapter)}${sourceOf(chapter.id)}`
       ),
     '',
-    'Texts on its cover and in its page headers and footers (put those that name its product or version in cover, and every blank such as 【产品名称】 or [Product name] that you can fill in):',
+    'Texts on its cover and in its page headers and footers (put those that name its product or version in cover, and every blank such as 【产品名称】 or [Product name] that you can fill in; the manual is for all types, so the product is not called by the name of one of them):',
     ...coverTexts(word).map((text) => `- ${clip(text, 120)}`),
     '',
     build
       ? `Configured build: ${build}. Evidence is checked against what it compiles.`
       : builds.length
-        ? `This project has ${builds.length} Keil or IAR targets: ${builds.join('; ')}. Ask the user which one the manual is for, unless the task says so, and give it in data as "build": "<the target, as named here>". Evidence is checked against what it compiles.`
+        ? `This project has ${builds.length} Keil or IAR targets: ${builds.join('; ')}. Ask the user which one to check the code against, unless the task says so, and give it in data as "build": "<the target, as named here>". Evidence is checked against what it compiles.`
         : 'No build is configured in Woody for this project, so nothing can tell which #if branches are compiled. Ask the user to choose the variant and press Configure in the CMake panel first; go on without it only when they say so.',
     '',
-    'Next: ask the user which types (tick columns such as the wiring types) and which build variant this manual is for, unless the task says so. Then start with data:',
-    '{"types": ["<tick column>"], "output": "<full path>.docx", "modules": [{"name": "Events", "from": ["<module names of the list>"], "tables": ["T1"], "chapter": "C7"}], "cover": [{"from": "<text on the template cover or page header>", "to": "<text for this product>"}, {"from": "<model name>", "to": "<model name>", "everywhere": true}]}',
+    'One manual is written for all types (models) of the product, and says where they differ. Never ask which type it is for, and never plan one manual for each.',
+    'Next: ask the user which build variant the code is checked against, unless the task says so. Then start with data ("types" only for types of the product that no column above stands for, by the names readers know; leave it out otherwise):',
+    '{"types": [], "output": "<full path>.docx", "modules": [{"name": "Events", "from": ["<module names of the list>"], "tables": ["T1"], "chapter": "C7"}], "cover": [{"from": "<text on the template cover or page header>", "to": "<text for this product>"}, {"from": "<model name>", "to": "<model name>", "everywhere": true}]}',
     'Every module of the list with supported entries belongs in from of one of your modules. When the manual has no place for one, say so in "not_covered": [{"from": ["<module of the list>"], "tables": ["T9"], "why": "..."}]: the user sees it. The same holds for the detail tables.',
     ...(only.length > 0
       ? [
@@ -138,6 +150,7 @@ const RECHECK_TEXT: Record<RecheckReason, string> = {
   list: 'the list says something else now',
   code: 'the code behind it may have changed',
   open: 'not answered yet',
+  types: 'the manual is for all types of the product now: see which of them have it, and where they differ',
 };
 
 const detailLines = (result: CheckResult | undefined): string[] =>
@@ -307,6 +320,8 @@ export function checkText(run: ManualRun, unit: CheckUnit, build: string | null,
     ...(table
       ? [
           `Rows of ${table.id} "${table.title}" (sheet ${table.sheet}). Find the table or list in the code that they come from and compare row by row.`,
+          ...rowMarksText(table, run.plan.types),
+          ...typeMarksText(run, table),
           '',
           `ref | ${table.columns.join(' | ')}`,
           ...table.rows
@@ -325,45 +340,81 @@ export function checkText(run: ManualRun, unit: CheckUnit, build: string | null,
     '- absent: the entry says that the product does NOT have something ("not supported", "none"), and the build does not have it. Give evidence of what switches it off, or searched.',
     '- not_built: the entry asks for it and the code is there, but this build leaves it out. Give evidence.',
     '- missing: not found. Give searched (at least two names or texts).',
-    '- cannot_tell: give note with what is needed to decide.',
+    '- cannot_tell: give note with what is missing to tell. The manual then has the text of the list, and the user is told of it.',
     ...(table
       ? []
       : [
           'details, with match and differs: the manual is written from them, so read the code around the entry and give what a user of the product needs to know, in full words and units and without names from the code:',
           '  purpose: what it is good for; default: the value it leaves the factory with; range: what can be set, with the step or the choices; operation: how the user does or sets it, each key, menu or command in order, and what the display shows; conditions: when it starts and ends, and what it depends on or is blocked by; result: what the user sees or finds recorded afterwards.',
+          ...(run.plan.shared
+            ? [
+                '  by_type: what is not the same for all types of the product, each named, such as "<type>: 5 s; <type>: 8 s"; left out when nothing differs.',
+              ]
+            : []),
           '  Give only what the code says, and add evidence for each value; leave out a name nothing is known about, and never guess. {} when the code says nothing beyond the entry.',
         ]),
     ...(unit.refs.some((ref) => run.update?.before[ref]?.result)
       ? [
-          '- unchanged: you looked at the code, and the earlier answer still holds word for word for the entry as it is now. Give evidence at its place now; value, cells, details and note stay. The user is then not asked again.',
+          '- unchanged: you looked at the code, and the earlier answer still holds word for word for the entry as it is now. Give evidence at its place now; value, cells, details and note stay. The user is then not told of it again.',
         ]
       : []),
-    'extra: what the build has, a user would notice, and the list does not mention: {"title", "text" (for the reader of the manual: what it does, how it is operated, its default and range), "evidence"}. When it is a row that a detail table lacks, also "row": {"after": "<ref of the row it belongs after>", "cells": {"<column>": "<value>"}} with every column a reader needs.',
+    ...typesText(run, table),
+    'extra: what the build has, a user would notice, and the list does not mention. It goes in the manual, so leave out what only the factory or a developer uses, such as test modes and debug commands: {"title", "text" (for the reader of the manual: what it does, how it is operated, its default and range), "evidence"}. When it is a row that a detail table lacks, also "row": {"after": "<ref of the row it belongs after>", "cells": {"<column>": "<value>"}} with every column a reader needs.',
     ...reportedText(run, unit.module.name),
+    'value, cells, details, title and text are words for the manual: no file, line number, function, variable or macro in them. Those go in evidence and note only.',
     'seen is compared with the file, and the line must be compiled in this build. compile_status tells what is compiled and what a macro is worth.',
   ].join('\n');
+}
+
+/** How to tell what only some types of the product have. */
+function typesText({ plan }: ManualRun, table?: DetailTable): string[] {
+  if (!plan.shared) return [];
+  const ticked = table?.marks.filter((column) => plan.types.includes(column)) ?? [];
+  return [
+    `One manual is written for all types of the product${plan.types.length ? `: ${plan.types.join(', ')}` : ''}. Its readers have to be told what holds for which type, so look for differences between them: conditions in the code (#if, or a check while it runs) for the type, the wiring or the model.`,
+    '- The build is the code of one type. What it leaves out by a condition that stands for another type is in the product all the same: it is a match or differs, and you may cite that line. not_built is for what no type has.',
+    ticked.length
+      ? '- The columns of the types say which of them have the row. When the code says otherwise, the verdict is differs, with a √ or × in cells for each of these columns that is wrong.'
+      : `- types: ["<type>"${plan.types.length ? ', one or more of the names above' : ', in words a reader knows, always the same ones'}], beside verdict, names those that have it when not all of them do. Leave it out when all have it. An extra takes types too.`,
+  ];
+}
+
+/** What the columns of the types say about the rows of a table. */
+const typeMarksText = ({ plan }: ManualRun, table: DetailTable): string[] => {
+  const columns = plan.shared ? table.marks.filter((column) => plan.types.includes(column)) : [];
+  return columns.length ? [`${columns.join(', ')}: a tick means that this type of the product has the row.`] : [];
+};
+
+/** What ticks about a row mean; nobody writes a cross where one is missing. */
+function rowMarksText(table: DetailTable, types: readonly string[]): string[] {
+  const marks = tickColumns([table]).facts.filter((column) => !types.includes(column));
+  return marks.length
+    ? [
+        `${marks.join(', ')}: a tick means yes, an empty cell no. This is about the row, so it counts like its other cells.`,
+      ]
+    : [];
 }
 
 /** Where the writer can look for more: a place in each file, as the first is often only a constant. */
 const codePlaces = (result: CheckResult | undefined): string => {
   const places = new Map<string, string>();
   for (const { file, line } of result?.evidence ?? []) if (!places.has(file)) places.set(file, `${file}:${line}`);
-  return places.size > 0 ? `code: ${[...places.values()].slice(0, 3).join(', ')}` : '';
+  return places.size > 0 ? `for you to look up: ${[...places.values()].slice(0, 3).join(', ')}` : '';
 };
 
-const factLine = (run: ManualRun, ref: string, known: ReadonlyMap<string, Difference>, mark: string): string => {
+const onlyText = (types: readonly string[] | undefined): string => (types ? `ONLY FOR ${types.join(', ')}` : '');
+
+const factLine = (run: ManualRun, ref: string, known: ReadonlyMap<string, Difference>): string => {
   const outcome = outcomeOf(run, ref, known);
   if (!outcome.write) return '';
   const { title } = requirementText(run, ref);
   const notes = run.list.items.find((item) => item.ref === ref)?.notes ?? '';
   const result = run.results[ref];
-  const text = outcome.conflict
-    ? `NOT DECIDED, write both and mark them ${mark} | requirement: ${oneLine(outcome.conflict.requirement)} | code: ${oneLine(outcome.conflict.code)}`
-    : oneLine(outcome.text);
   return [
-    `${ref} ${title}: ${text}`,
+    `${ref} ${title}: ${oneLine(outcome.text)}`,
     notes ? `notes: ${oneLine(notes)}` : '',
     result?.verdict === 'match' && result.value ? `value: ${oneLine(result.value)}` : '',
+    onlyText(outcome.types),
     ...detailLines(result).map(oneLine),
     codePlaces(result),
   ]
@@ -377,6 +428,7 @@ const TABLE_ROWS_SHOWN = 3;
 function gapsIn(table: DetailTable, refs: readonly string[]): string[] {
   const rows = table.rows.filter((row) => refs.includes(row.ref));
   const gaps = table.columns.flatMap((column, index) => {
+    if (table.marks.includes(column)) return [];
     const empty = rows.filter((row) => !row.cells[index]);
     return empty.length > 0 && empty.length <= rows.length / 10
       ? [`${column}: ${empty.map(({ ref }) => ref).join(', ')}`]
@@ -385,7 +437,30 @@ function gapsIn(table: DetailTable, refs: readonly string[]): string[] {
   return gaps.length ? [`Empty in the list, give values for them when you show the column: ${gaps.join('; ')}`] : [];
 }
 
-/** What was decided about rows; the filled table shows it, except where no column does. */
+/** Rows that only some types of the product have, by these types. */
+function typeRowsText(
+  run: ManualRun,
+  table: DetailTable,
+  refs: readonly string[],
+  known: ReadonlyMap<string, Difference>
+): string[] {
+  const added = run.extras.filter((extra) => extra.row?.after.startsWith(`${table.id}:`)).map(({ id }) => id);
+  const groups = new Map<string, string[]>();
+  for (const ref of [...refs, ...added]) {
+    const outcome = outcomeOf(run, ref, known);
+    const only = outcome.write ? (outcome.types ?? null) : null;
+    if (only) groups.set(only.join(', '), [...(groups.get(only.join(', ')) ?? []), ref]);
+  }
+  if (groups.size === 0) return typeMarksText(run, table);
+  const all = table.rows.map(({ ref }) => ref);
+  return [
+    `Not all types of the product have every row: ${[...groups]
+      .map(([types, own]) => `only ${types}: ${compactRefs(own, [...all, ...added]).join(', ')}`)
+      .join('; ')}. Show it with a column {"title": "<such as Model>", "types": true}, which the program fills in.`,
+  ];
+}
+
+/** Rows that are not as the list has them; the filled table shows it, except where no column does. */
 function decidedRows(
   run: ManualRun,
   table: DetailTable,
@@ -395,7 +470,7 @@ function decidedRows(
   const added = run.extras.filter((extra) => extra.row?.after.startsWith(`${table.id}:`));
   const lines = [
     ...refs
-      .filter((ref) => known.has(ref) && run.decisions?.[ref])
+      .filter((ref) => known.has(ref))
       .map((ref) => {
         const outcome = outcomeOf(run, ref, known);
         return `${ref}: ${clip(oneLine(outcome.write ? outcome.text : ''), CELL_SHOWN)}`;
@@ -404,16 +479,29 @@ function decidedRows(
       .filter((extra) => outcomeOf(run, extra.id, known).write)
       .map((extra) => `${extra.id} (new row after ${extra.row!.after}): ${clip(oneLine(extra.text), CELL_SHOWN)}`),
   ];
-  return lines.length ? ['Decided rows, shown by the filled table:', ...lines] : [];
+  return lines.length ? ['Rows that are not as the list has them, shown by the filled table:', ...lines] : [];
 }
 
 /** The facts of a chapter: its entries one per line, and the tables that can be filled from the list. */
+/** What the user keeps out of the manual although the product has it: other chapters must not tell it either. */
+function unwanted(run: ManualRun, known: ReadonlyMap<string, Difference>): string[] {
+  const lines = [...known.values()]
+    .filter(({ ref, suggested }) => suggested !== 'omit' && run.decisions?.[ref]?.choice === 'omit')
+    .map(({ title, actual }) => `- ${title}: ${clip(actual, 200)}`);
+  return lines.length
+    ? [
+        'The user wants these nowhere in the manual, though the product has them. Do not tell them here either, even where an answer or an entry speaks of them:',
+        ...lines,
+        '',
+      ]
+    : [];
+}
+
 export function factsText(
   run: ManualRun,
   module: ManualModule,
   owed: readonly string[],
-  known: ReadonlyMap<string, Difference>,
-  mark: string
+  known: ReadonlyMap<string, Difference>
 ): string {
   const rowsOfTable = (table: DetailTable) => owed.filter((ref) => ref.startsWith(`${table.id}:`));
   const inTables = new Set(run.extras.filter((extra) => extra.row).map((extra) => extra.id));
@@ -427,9 +515,10 @@ export function factsText(
     };
   });
   return [
+    ...unwanted(run, known),
     ...(guide ? guideFacts(guide, lines) : []),
     'Entries to write (each once, by its ref in covers):',
-    ...owed.filter((ref) => !ref.includes(':') && !inTables.has(ref)).map((ref) => factLine(run, ref, known, mark)),
+    ...owed.filter((ref) => !ref.includes(':') && !inTables.has(ref)).map((ref) => factLine(run, ref, known)),
     ...module.tables.flatMap((id) => {
       const table = tableOf(run, id);
       if (!table) return [];
@@ -441,6 +530,8 @@ export function factsText(
         `ref | ${table.columns.join(' | ')}`,
         ...shown.map((row) => rowLine(row.ref, row.cells)),
         ...(refs.length > shown.length ? ['…'] : []),
+        ...rowMarksText(table, run.plan.types),
+        ...typeRowsText(run, table, refs, known),
         ...gapsIn(table, refs),
         ...decidedRows(run, table, refs, known),
       ];
@@ -498,6 +589,28 @@ export const onlyChapters = (run: ManualRun, own: readonly string[]): string[] =
 const rulesText = (rules: string): string[] =>
   rules ? ['What the user asks of every manual (it wins over the advice below where they differ):', rules, ''] : [];
 
+/** What the writer of a manual for all types has to know about them. */
+export function typesFor(run: ManualRun, own: ManualModule, isFirst: boolean): string[] {
+  const { shared, types } = run.plan;
+  if (!shared) return [];
+  const called = Object.entries(typeNames(run, own.chapter));
+  return [
+    `One manual for all types of the product${types.length ? `: ${types.join(', ')}` : ''}. Its reader has one of them, and must see at once what holds for theirs:`,
+    '- What the facts say without naming a type holds for all of them: tell it once, without naming any.',
+    '- What is ONLY FOR some, and every value under by_type, is told with the type it holds for, right where it stands: in the sentence ("On three-phase meters, ..."), in a table with a column for each type or with a column that has "types": true, or in a section for this type that says so in its first sentence. Never leave such a difference out, never tell it as if it held for all, and never write a section twice for two types.',
+    ...(isFirst
+      ? [
+          `- This is the first chapter that is written: unless a chapter that stays says it, begin with a sentence on ${types.length ? 'which types the manual is for, and ' : ''}that differences between the types are marked, and what is not marked holds for all.`,
+        ]
+      : []),
+    ...(called.length
+      ? [`- The other chapters call the types so: ${called.map(([type, name]) => `${type} is "${name}"`).join(', ')}.`]
+      : []),
+    '- "type_names": {"<type as in the facts>": "<what this text calls it>"} in the data, for a type that this text calls otherwise, such as in another language. A column with "types": true uses these names, and the text has to have them exactly so.',
+    '',
+  ];
+}
+
 export type WriteInput = {
   unit: string;
   chapter: Chapter;
@@ -516,6 +629,8 @@ export type WriteInput = {
   others: readonly string[];
   /** Whether there are other chapters to write. */
   shared: boolean;
+  /** From typesFor. */
+  types: readonly string[];
 };
 
 export function writeText({
@@ -530,6 +645,7 @@ export function writeText({
   guide,
   others,
   shared,
+  types,
 }: WriteInput): string {
   const deeper = '#'.repeat(chapter.level + 1);
   return [
@@ -541,6 +657,7 @@ export function writeText({
     facts,
     '',
     ...others,
+    ...types,
     ...rulesText(rules),
     'How to write it, for somebody who has the product in front of them and does not know it:',
     '- Begin with a sentence or two on what the chapter is about, then one section for each thing the reader wants to know or do. Entries that belong together share a section; never a heading for every entry.',
@@ -572,8 +689,8 @@ export function writeText({
     '- {{figure:1}} alone on a line keeps picture 1 of the template chapter, and {{keep_table:1}} its whole table 1, for example a table of icons with pictures. Keep one only when it is right for this product.',
     '- {{new_figure:<what the picture must show>}} alone on a line keeps a place for a picture a person adds later, such as the layout of the keys. Use it only where the text is hard to follow without one, with a "Figure: <caption>" line below.',
     '- "merge": true on a column joins equal cells below each other, for example the names of groups.',
-    '- Readers are users of the product: no function names, file names, macros or keys. Do not state what no entry and no code you read says.',
-    `- What the entries above say is decided: state it as plain fact. Where a detail of an entry differs from its text, the text holds. Say nothing about the requirement list, the code, what was checked, or that something is to be confirmed. Only an entry that is NOT DECIDED is marked ${mark}.`,
+    '- Readers are users of the product and never see its code. The text has no file, no line number, no name of a function, variable or macro, no statement or value as the code writes it, and no words such as "according to the source code", "the function" or "line 120". The places after "for you to look up" are for you alone. Text that has any of this is refused. Do not state what no entry and no code you read says.',
+    `- What the entries above say is decided: state it as plain fact. Where a detail of an entry differs from its text, the text holds. Say nothing about the requirement list, the code, what was checked, or that something is to be confirmed. Only what a reader needs and really cannot be written yet is marked ${mark}; the manual is a draft then.`,
     ...(guide
       ? [
           '- told names for every line of the checklist (Q) the heading of this text it is told under, exactly as written; several when it is told for several things, "" for the text before the first heading.',
@@ -646,8 +763,8 @@ export function reviewText(
     ...others,
     ...rulesText(rules),
     'Look for four things:',
-    '1. Wrong: sentences that a user of the product would be misled by: a value, unit, condition or order that the entries do not say or say otherwise; an entry told wrongly or in half; a contradiction in the chapter; a function name, file name or macro; a remark that is not for the reader, about the requirement list, the code, or what was checked or is to be confirmed (an entry that is NOT DECIDED is marked on purpose); a sentence that cannot be understood; a thing that is called by another word than in the other chapters or elsewhere in this one; words of a table in another language than the manual. Look into the code when an entry and the text can both be read in more than one way. Where a detail of an entry differs from its text, the text holds.',
-    '2. Missing: what the facts have and a user needs, but the chapter does not tell: what a function is for, how to operate it step by step, a default or range, when it happens, what the product shows then. A section that only repeats its entry in other words is one of these. When there is a checklist (Q), go through it line by line: every value, object and case of an answer belongs in the text, except what another chapter is about: one sentence with a reference to that chapter is enough for it.',
+    '1. Wrong: sentences that a user of the product would be misled by: a value, unit, condition or order that the entries do not say or say otherwise; an entry told wrongly or in half; something told as if it held for all types of the product, when the facts say ONLY FOR or by_type, or for another type than there; a contradiction in the chapter; anything from the code: a file, a line number, a name of a function, variable or macro, a statement, a mention of the source; a remark that is not for the reader, about the requirement list, the code, or what was checked or is to be confirmed (an entry that is NOT DECIDED is marked on purpose); a sentence that cannot be understood; a thing that is called by another word than in the other chapters or elsewhere in this one; words of a table in another language than the manual. Look into the code when an entry and the text can both be read in more than one way. Where a detail of an entry differs from its text, the text holds.',
+    '2. Missing: what the facts have and a user needs, but the chapter does not tell: what a function is for, how to operate it step by step, a default or range, what differs from one type of the product to another, when it happens, what the product shows then. A section that only repeats its entry in other words is one of these. When there is a checklist (Q), go through it line by line: every value, object and case of an answer belongs in the text, except what another chapter is about: one sentence with a reference to that chapter is enough for it.',
     '3. Too much: how the program does it inside: how often it checks or refreshes, its timers, counters and flags, how it orders or combines data, numbers of commands, when the reader neither sees nor sets it; the same thing told twice, such as values of a table again in sentences, or what another chapter is about; that something is not supported, not recorded or cannot be changed, when no reader would expect it.',
     '4. Against the rules of the user, when there are any above.',
     'Do not report a matter of taste, nor something missing that neither the facts nor the code can tell.',

@@ -10,8 +10,10 @@
  */
 
 import { z } from 'zod';
-import { itemsOf, rowsFor, tableOf, type Accepted, type CheckUnit } from './index';
+import { itemsOf, rowsFor, tableOf, typesSchema, type Accepted, type CheckUnit } from './index';
 import { conditionOf, createEvidenceCheck, evidenceSchema, isOff, issueText, type CompiledLines } from './evidence';
+import { codeInAnswer } from './leaks';
+import { readTypes } from './variants';
 import { expandRefs } from '../list';
 import { ANSWER_STATES, type GuideAnswer, type GuideQuestion, type ManualModule, type ManualRun } from '../types';
 
@@ -53,6 +55,7 @@ const answerSchema = z.object({
     .default(''),
   state: z.enum(ANSWER_STATES).default('told'),
   refs: texts,
+  types: typesSchema,
   evidence: z.array(evidenceSchema).max(20).default([]),
   searched: z.array(z.string().trim().min(1).max(200)).max(30).default([]),
 });
@@ -93,7 +96,7 @@ export async function acceptAnswers(
   const known = refsIn(run, unit.module);
   const answers = (run.answers ??= {});
   const saved: string[] = [];
-  for (const { q, of, names, refs: pointed, evidence, ...answer } of ordered) {
+  for (const { q, of, names, refs: pointed, types: givenTypes, evidence, ...answer } of ordered) {
     const question = questionOf(q);
     if (!question) {
       problems.push(`${q}: not in this unit`);
@@ -110,6 +113,12 @@ export async function acceptAnswers(
     const { found, wrong } = await evidenceFor(evidence);
     const off = found.find(isOff);
     const isTold = answer.state === 'told';
+    const { shared, types: allTypes } = run.plan;
+    const named = readTypes(run, shared ? givenTypes : []);
+    // One text for several types cites the code of each, and the build only has that of one.
+    const isElsewhere =
+      named.types.length > 0 ||
+      Boolean(shared && allTypes.some((type) => answer.text.includes(type)) && found.some((entry) => !isOff(entry)));
     const doubt = isTold ? DOUBT.exec(answer.text)?.[0] : undefined;
     const reasons = [
       ...wrong,
@@ -132,11 +141,19 @@ export async function acceptAnswers(
       ...(isTold && found.length === 0 && refs.length === 0 && !wrong.length
         ? ['give evidence: file, line and the text seen there, or the refs of the entries that say it']
         : []),
-      ...(isTold && off ? [`${conditionOf(off)}: cite only code that is compiled`] : []),
+      ...(named.strange.length
+        ? [`types ${named.strange.join(', ')}: the types of this product are ${allTypes.join(', ')}`]
+        : []),
+      ...(isTold && off && !isElsewhere
+        ? [
+            `${conditionOf(off)}: cite only code that is compiled${shared ? '; when it is the code of another type of the product, name the types it holds for in types' : ''}`,
+          ]
+        : []),
       ...(answer.state === 'none' && found.length === 0 && !wrong.length && answer.searched.length < 2
         ? ['give evidence of what switches it off, or in searched at least two names or texts you searched for']
         : []),
       ...(answer.state === 'unclear' && !answer.text ? ['say in text what the user has to tell'] : []),
+      ...codeInAnswer(run, [answer.text, ...names], found),
     ];
     if (reasons.length) {
       problems.push(`${labelOf({ id, of: listOf(of).join(', ') })}: ${reasons.join('; ')}`);
@@ -144,6 +161,7 @@ export async function acceptAnswers(
     }
     const kept: GuideAnswer = {
       ...(answer as Pick<GuideAnswer, 'state' | 'text' | 'searched'>),
+      ...(named.types.length > 0 && !named.all ? { types: named.types } : {}),
       refs,
       evidence: found,
     };

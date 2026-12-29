@@ -33,6 +33,7 @@ import type {
   ManualChanges,
   ManualDecisions,
   ManualListInfo,
+  ManualNotice,
   ManualQuestions,
   ManualStartInput,
   ManualState,
@@ -1944,7 +1945,7 @@ export const manualRun = {
   listInfo: replyProvider<ManualListInfo, { list: string; sheet?: string }>('manual-run.list-info'),
   start: replyProvider<void, ManualStartInput>('manual-run.start'),
   /** What an update to this list and the code as it is now would look at again. */
-  changes: replyProvider<ManualChanges, Pick<ManualUpdateInput, 'team_id' | 'list' | 'sheet' | 'build'>>(
+  changes: replyProvider<ManualChanges, Pick<ManualUpdateInput, 'team_id' | 'list' | 'sheet' | 'build' | 'add'>>(
     'manual-run.changes'
   ),
   /** Brings the manual to a new list and the code as it is now, then goes on. */
@@ -1955,8 +1956,14 @@ export const manualRun = {
   questions: replyProvider<ManualQuestions, { team_id: string }>('manual-run.questions'),
   /** Saves the user's decisions and goes on. */
   decide: replyProvider<void, { team_id: string } & ManualDecisions>('manual-run.decide'),
+  /** The user went through the differences and wants nothing otherwise. */
+  looked: replyProvider<void, { team_id: string }>('manual-run.looked'),
+  /** Has chapters written again as the user wants them, by chapter. */
+  revise: replyProvider<void, { team_id: string; wishes: Record<string, string> }>('manual-run.revise'),
   /** The same from the workbook the user filled in. */
   importDecisions: replyProvider<void, { team_id: string; file: string }>('manual-run.import-decisions'),
+  /** The work ended, wherever the user is in the app. */
+  ended: bridge.buildEmitter<ManualNotice>('manual-run.ended'),
 };
 
 /**

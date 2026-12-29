@@ -17,9 +17,10 @@ import {
   ANSWERS,
   DISPLAY_CHAPTER,
   EVENTS_CHAPTER,
-  OPEN_DISPLAY_CHAPTER,
+  FULL_DISPLAY_CHAPTER,
   decideInWorkbook,
   makeProject,
+  makeWorkbook,
   planFor,
   submitAll,
   writeTemplate,
@@ -39,8 +40,11 @@ afterEach(async () => {
 const toWriting = async (answers = ANSWERS) => {
   await project.call({ op: 'start', list: 'list.xlsx', data: planFor(root), restart: true });
   await submitAll(project, answers);
-  const confirm = /workbook: (.*\.xlsx)/.exec((await project.call({ op: 'next' })).text)![1];
-  const file = await decideInWorkbook(confirm, { R2: ['按代码写'], 'T2:4': ['按代码写'], E1: ['不写'] });
+  const file = await decideInWorkbook(await makeWorkbook(root), {
+    R2: ['按代码写'],
+    'T2:4': ['按代码写'],
+    E1: ['不写'],
+  });
   await project.call({ op: 'decide', file });
 };
 
@@ -78,16 +82,14 @@ describe('what a manual takes over from the template', () => {
   ])('tells which cover texts are still those of the template: $named', async ({ cover, named }) => {
     await project.call({ op: 'start', list: 'list.xlsx', data: { ...planFor(root), cover } });
     await submitAll(project);
-    await project.call({ op: 'next' });
-    await project.call({ op: 'decide', skip: true });
-    await project.call({ op: 'submit', unit: 'write-1', data: OPEN_DISPLAY_CHAPTER });
+    await project.call({ op: 'submit', unit: 'write-1', data: FULL_DISPLAY_CHAPTER });
     await project.call({ op: 'submit', unit: 'write-2', data: EVENTS_CHAPTER });
     const { text } = await project.call({ op: 'next' });
     const note = /封面和页眉页脚里这些文字还是模板的.*：(.*)/.exec(text)?.[1];
-    expect(note?.split('; ') ?? []).toEqual(named);
+    expect(note?.split('、') ?? []).toEqual(named);
     // The user can give them in the dialog of an update.
     const view = await project.service.view(root);
-    expect(view!.cover).toEqual([...cover, ...named.map((from) => ({ from, to: from }))]);
+    expect(view!.cover).toEqual([...cover, ...named.map((from) => ({ from, to: from, left: true }))]);
   });
 
   it('corrects numbers of tables in chapters that stay, and tells what else to look at', async () => {
@@ -141,7 +143,6 @@ describe('what the list has for a filled table', () => {
       'check-1-1': { results: [{ refs: 'R3', verdict: 'match', details: {}, evidence }] },
       'check-1-2': { results: [{ refs: 'T1:2-14', verdict: 'match', evidence }] },
     });
-    await project.call({ op: 'decide', skip: true });
   });
   const submit = (columns: object[]) =>
     project.call({

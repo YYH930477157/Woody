@@ -1,0 +1,12 @@
+/* The drawer is as white as its inputs, so they need an outline at rest, as in dialogs. */
+.outlined :global(.arco-input):not(:focus),
+.outlined :global(.arco-textarea):not(:focus),
+.outlined :global(.arco-select:not(.arco-select-focused) .arco-select-view) {
+  border-color: var(--border-base);
+}
+
+/* A long dialog scrolls inside, so that its buttons stay on the screen. */
+.dialog :global(.arco-modal-content) {
+  max-height: calc(100vh - 190px);
+  overflow-y: auto;
+}

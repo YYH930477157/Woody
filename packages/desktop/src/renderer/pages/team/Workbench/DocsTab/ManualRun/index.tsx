@@ -9,15 +9,16 @@ import { Button, Message, Tag, Tooltip } from '@arco-design/web-react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { ipcBridge } from '@/common';
+import { useManualOnScreen } from '@/renderer/hooks/system/notification/useManualNotice';
 import { emitter } from '@/renderer/utils/emitter';
 import type { ManualState } from '@/common/types/todo/manualRun';
 import DecisionDrawer from './DecisionDrawer';
 import { guidance, isChecked, ManualNumbers, ManualSteps, shownState, type Shown } from './Guide';
+import ReviseModal from './ReviseModal';
 import { manualError, MANUAL_K } from './useManualRun';
 
 const COLOR: Record<Shown, string> = {
   running: 'arcoblue',
-  waiting: 'orange',
   stopped: 'gray',
   stuck: 'orange',
   failed: 'red',
@@ -38,12 +39,13 @@ export default function ManualRun({
   state: ManualState;
   onChanged: () => void;
   onRestart: () => void;
-  /** Brings the manual to a new list or new code. */
-  onUpdate: () => void;
+  /** Brings the manual to a new list or new code, or adds the modules it was started without. */
+  onUpdate: (whole?: boolean) => void;
 }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const [deciding, setDeciding] = useState(false);
+  const [looking, setLooking] = useState<'differences' | 'chapters' | null>(null);
+  const [revising, setRevising] = useState(false);
   const [busy, setBusy] = useState(false);
   const { run, drive } = state;
   const chat = drive?.conversation_id ?? null;
@@ -51,6 +53,7 @@ export default function ManualRun({
   useEffect(() => {
     emitter.emit('chat.history.refresh');
   }, [chat]);
+  useManualOnScreen(team_id);
   if (!run && !drive) return null;
   const shown = shownState(state);
 
@@ -66,15 +69,26 @@ export default function ManualRun({
       onChanged();
     }
   };
+  // What stands on the card may be seconds old: the file can have been changed in Word since.
+  const look = (at: 'differences' | 'chapters'): void => {
+    onChanged();
+    setLooking(at);
+  };
   const openFile = (file: string): void => {
     ipcBridge.shell.openFile.invoke(file).catch((): void => {
       Message.error(t('team.workbench.docs.openFailed'));
     });
   };
 
+  const showFile = (file: string): void => {
+    ipcBridge.shell.showItemInFolder.invoke(file).catch((): void => {
+      Message.error(t('team.workbench.docs.openFailed'));
+    });
+  };
+
   const checked = Boolean(run && isChecked(run));
   const canResume = ['stopped', 'stuck', 'failed', 'idle'].includes(shown);
-  const asks = shown === 'waiting' || (shown === 'draft' && run!.undecided > 0);
+  const hasDifferences = Boolean(run && run.differences + run.questions > 0);
   const main = canResume ? (
     <Button
       size='small'
@@ -85,14 +99,17 @@ export default function ManualRun({
     >
       {t(`${MANUAL_K}.resume`)}
     </Button>
-  ) : asks ? (
-    <Button size='small' type='primary' data-testid='manual-run-decide' onClick={() => setDeciding(true)}>
-      {t(`${MANUAL_K}.openDecisions`)}
-    </Button>
   ) : run?.built ? (
-    <Button size='small' type='primary' data-testid='manual-run-open' onClick={() => openFile(run.built!.file)}>
-      {t(`${MANUAL_K}.openManual`)}
-    </Button>
+    <div className='flex items-center gap-8px flex-wrap'>
+      {hasDifferences && (
+        <Button size='small' data-testid='manual-run-decide' onClick={() => look('differences')}>
+          {t(`${MANUAL_K}.openDecisions`)}
+        </Button>
+      )}
+      <Button size='small' type='primary' data-testid='manual-run-open' onClick={() => openFile(run.built!.file)}>
+        {t(`${MANUAL_K}.openManual`)}
+      </Button>
+    </div>
   ) : null;
 
   return (
@@ -126,9 +143,9 @@ export default function ManualRun({
         </div>
       </div>
       <ManualSteps state={state} shown={shown} />
-      <div className='flex items-center gap-12px'>
+      <div className='flex flex-col items-start gap-8px'>
         <div
-          className={`flex-1 min-w-0 text-13px leading-20px break-words ${shown === 'failed' ? 'text-danger' : 'text-t-primary'}`}
+          className={`self-stretch text-13px leading-20px break-words ${shown === 'failed' ? 'text-danger' : 'text-t-primary'}`}
           data-testid='manual-run-next'
         >
           {guidance(t, state, shown)}
@@ -169,20 +186,23 @@ export default function ManualRun({
               })}
             </div>
           )}
-          {run.only.length > 0 && (
+          {/* The notes of a finished one say it. */}
+          {!run.built && run.only.length > 0 && (
             <div className='text-12px text-t-secondary break-words' data-testid='manual-run-only'>
-              {t(`${MANUAL_K}.only`, { modules: run.only.join(', ') })}
+              {t(`${MANUAL_K}.only`, { modules: run.only.join(t('team.workbench.docs.manualRun.and')) })}
             </div>
           )}
           {!run.built &&
             run.not_covered.map(({ modules, why }) => (
               <div key={modules.join()} className='text-12px text-t-tertiary'>
-                {t(`${MANUAL_K}.notCovered`, { modules: modules.join(', '), why })}
+                {t(`${MANUAL_K}.notCovered`, { modules: modules.join(t('team.workbench.docs.manualRun.and')), why })}
               </div>
             ))}
           {!run.built && run.nameless.length > 0 && (
             <div className='text-12px text-warning break-words' data-testid='manual-run-nameless'>
-              {t('team.workbench.docs.manualRun.note.nameless', { list: run.nameless.join('; ') })}
+              {t('team.workbench.docs.manualRun.note.nameless', {
+                list: run.nameless.join(t('team.workbench.docs.manualRun.andLong')),
+              })}
             </div>
           )}
         </>
@@ -208,27 +228,57 @@ export default function ManualRun({
       )}
       {shown !== 'running' && (
         <div className='flex items-center gap-4px flex-wrap pt-8px border-0 border-t border-solid border-[var(--border-base)]'>
-          {run?.built && asks && (
-            <Button size='mini' type='text' data-testid='manual-run-open' onClick={() => openFile(run.built!.file)}>
-              {t(`${MANUAL_K}.openDraft`)}
-            </Button>
-          )}
           {run?.built && (
-            <Button size='mini' type='text' onClick={() => openFile(run.built!.trace)}>
-              {t(`${MANUAL_K}.openTrace`)}
+            <Button size='mini' type='text' data-testid='manual-run-folder' onClick={() => showFile(run.built!.file)}>
+              {t(`${MANUAL_K}.openFolder`)}
             </Button>
           )}
-          {run && checked && !asks && (
-            <Button size='mini' type='text' data-testid='manual-run-decide' onClick={() => setDeciding(true)}>
+          {run?.built && run.chapters.length > 0 && (
+            <Tooltip content={t(`${MANUAL_K}.revise.open`)} mini>
+              <Button
+                size='mini'
+                type='text'
+                data-testid='manual-run-revise'
+                onClick={() => {
+                  onChanged();
+                  setRevising(true);
+                }}
+              >
+                {t(`${MANUAL_K}.revise.title`)}
+              </Button>
+            </Tooltip>
+          )}
+          {run && checked && (
+            <Button size='mini' type='text' data-testid='manual-run-layout' onClick={() => look('chapters')}>
               {t(`${MANUAL_K}.reviewDecisions`)}
             </Button>
           )}
           {run && (
             <Tooltip content={t(`${MANUAL_K}.openUpdateHint`)} mini>
-              <Button size='mini' type='text' data-testid='manual-run-update' onClick={onUpdate}>
+              <Button
+                size='mini'
+                type='text'
+                data-testid='manual-run-update'
+                onClick={() => {
+                  onChanged();
+                  onUpdate();
+                }}
+              >
                 {t(`${MANUAL_K}.openUpdate`)}
               </Button>
             </Tooltip>
+          )}
+          {run?.built && run.only.length > 0 && (
+            <Tooltip content={t(`${MANUAL_K}.wholeHint`)} mini>
+              <Button size='mini' type='text' data-testid='manual-run-whole' onClick={() => onUpdate(true)}>
+                {t(`${MANUAL_K}.whole`)}
+              </Button>
+            </Tooltip>
+          )}
+          {run?.built && (
+            <Button size='mini' type='text' onClick={() => openFile(run.built!.trace)}>
+              {t(`${MANUAL_K}.openTrace`)}
+            </Button>
           )}
           <Tooltip content={t(`${MANUAL_K}.startNewHint`)} mini>
             <Button size='mini' type='text' data-testid='manual-run-restart' onClick={onRestart}>
@@ -237,14 +287,27 @@ export default function ManualRun({
           </Tooltip>
         </div>
       )}
-      {deciding && run && (
+      {revising && run && (
+        <ReviseModal
+          team_id={team_id}
+          run={run}
+          onClose={() => setRevising(false)}
+          onStarted={() => {
+            setRevising(false);
+            onChanged();
+          }}
+        />
+      )}
+      {looking && run && (
         <DecisionDrawer
           team_id={team_id}
           workbook={run.confirm}
+          types={run.types}
           updating={run.update !== null}
-          onClose={() => setDeciding(false)}
+          opensAt={looking}
+          onClose={() => setLooking(null)}
           onDecided={() => {
-            setDeciding(false);
+            setLooking(null);
             onChanged();
           }}
         />

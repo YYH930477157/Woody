@@ -7,6 +7,7 @@
 /** The internal workbook beside a manual: where every entry went and why, never for customers. */
 
 import {
+  choiceFor,
   conditionSheet,
   differenceMap,
   evidenceText,
@@ -108,13 +109,16 @@ export function writeTrace(run: ManualRun, file: string, word: WordFile, t: Tran
       title,
       text,
       found ? found.text : [result?.value, result?.note].filter(Boolean).join('\n'),
-      DETAILS.flatMap((name) => {
-        const text = result?.details?.[name];
-        return text ? [`${t(`${KEY}.detail.${name}`)}: ${text}`] : [];
-      }).join('\n'),
+      [
+        ...(outcome.write && outcome.types ? [`${t(`${KEY}.detail.types`)}: ${outcome.types.join(', ')}`] : []),
+        ...DETAILS.flatMap((name) => {
+          const text = result?.details?.[name];
+          return text ? [`${t(`${KEY}.detail.${name}`)}: ${text}`] : [];
+        }),
+      ].join('\n'),
       t(`${KEY}.kind.${difference?.kind ?? (result?.verdict === 'absent' ? 'absent' : 'match')}`),
       evidenceText((result ?? found)?.evidence ?? []),
-      run.decisions?.[ref] ? t(`${KEY}.choice.${run.decisions[ref].choice}`) : '',
+      difference ? t(`${KEY}.choice.${choiceFor(run, ref, known)}`) : '',
       place,
     ];
   });

@@ -12,6 +12,7 @@ import { useNavigate } from 'react-router-dom';
 import { useSWRConfig } from 'swr';
 import { ipcBridge } from '@/common';
 import type { TTeam } from '@/common/types/team/teamTypes';
+import type { BuiltinLanguage } from '@/common/types/todo/docStandards';
 import type { WorkbenchDocument, WorkbenchDocumentList } from '@/common/types/todo/workbench';
 import { getConversationCreateErrorMessage } from '@renderer/pages/conversation/utils/conversationCreateError';
 import { WORKBENCH_SETTINGS_KEY, type WorkbenchEntry } from '@renderer/pages/todo/workbench/useWorkbenches';
@@ -192,14 +193,14 @@ export function DocExpertPanel({
   const requirementsDir = settings.requirements_dir;
   const manual = useManualRun(team.id);
   const [starting, setStarting] = useState(false);
-  const [updating, setUpdating] = useState(false);
+  const [updating, setUpdating] = useState<'same' | 'whole' | null>(null);
 
   /** Where the manual goes unless the user says otherwise. */
-  const manualOutput = () => {
+  const manualOutput = (language?: BuiltinLanguage) => {
     const separator = team.workspace.includes('\\') ? '\\' : '/';
     // Never the requirement folder: it only holds what the team was given.
     const dir = outputs?.dir ?? [team.workspace.replace(/[\\/]+$/, ''), '.woody', 'manual'].join(separator);
-    return `${dir.replace(/[\\/]+$/, '')}${separator}${manualFileName(t, team.name)}`;
+    return `${dir.replace(/[\\/]+$/, '')}${separator}${manualFileName(t, team.name, language)}`;
   };
 
   const add = async () => {
@@ -308,17 +309,18 @@ export function DocExpertPanel({
           state={manual.state}
           onChanged={() => void manual.refresh()}
           onRestart={() => setStarting(true)}
-          onUpdate={() => setUpdating(true)}
+          onUpdate={(whole) => setUpdating(whole ? 'whole' : 'same')}
         />
       )}
       {updating && manual.state?.run && (
         <UpdateModal
           team_id={team.id}
           run={manual.state.run}
-          output={manualOutput()}
-          onClose={() => setUpdating(false)}
+          output={manualOutput('builtin' in manual.state.template ? manual.state.template.builtin : undefined)}
+          whole={updating === 'whole'}
+          onClose={() => setUpdating(null)}
           onStarted={() => {
-            setUpdating(false);
+            setUpdating(null);
             void manual.refresh();
           }}
         />
@@ -327,7 +329,7 @@ export function DocExpertPanel({
         <StartModal
           team_id={team.id}
           state={manual.state}
-          output={manualOutput()}
+          output={manualOutput}
           onClose={() => setStarting(false)}
           onStarted={() => {
             setStarting(false);

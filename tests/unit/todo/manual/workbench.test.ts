@@ -15,10 +15,9 @@ import type { ManualOrder } from '@process/services/memory/manual';
 import { makeXlsx } from '../docLibrary/fixtures';
 import {
   ANSWERS,
-  DISPLAY_CHAPTER,
   EVENTS_CHAPTER,
   LIST_ROWS,
-  OPEN_DISPLAY_CHAPTER,
+  FULL_DISPLAY_CHAPTER,
   makeProject,
   planFor,
   submitAll,
@@ -30,6 +29,7 @@ const PORT = ['红外口', 'C-1', '是', '通信', '', '', '可以通过红外�
 let root: string;
 let project: Awaited<ReturnType<typeof makeProject>>;
 beforeEach(async () => {
+  ended.mockClear();
   root = await fs.mkdtemp(path.join(os.tmpdir(), 'manual-workbench-'));
   project = await makeProject(root);
 });
@@ -39,7 +39,7 @@ afterEach(async () => {
 
 const order = (change: Partial<ManualOrder> = {}): ManualOrder => ({
   list: path.join(root, 'list.xlsx'),
-  types: ['单相'],
+  types: ['单相', '三相'],
   output: path.join(root, 'out', 'Demo.docx'),
   review: false,
   ...change,
@@ -50,7 +50,7 @@ function makeAgent(handIn: Record<string, unknown> = {}) {
   const chats: { name: string; units: string[]; archived: boolean }[] = [];
   const work = async (index: number, text: string): Promise<string> => {
     if (text.includes('定计划')) {
-      const { types: _types, output: _output, ...plan } = planFor(root);
+      const { output: _output, ...plan } = planFor(root);
       await project.call({ op: 'survey' });
       await project.call({ op: 'start', data: plan });
       return '';
@@ -59,7 +59,7 @@ function makeAgent(handIn: Record<string, unknown> = {}) {
     chats[index].units.push(unit);
     const answers: Record<string, unknown> = {
       ...ANSWERS,
-      'write-1': DISPLAY_CHAPTER,
+      'write-1': FULL_DISPLAY_CHAPTER,
       'write-2': EVENTS_CHAPTER,
       'review-1': { problems: [] },
       'review-2': { problems: [] },
@@ -83,39 +83,37 @@ function makeAgent(handIn: Record<string, unknown> = {}) {
   };
 }
 const driveWith = (conversations: ReturnType<typeof makeAgent>['conversations']) =>
-  createManualDrive({ manual: project.service, conversations, t: translate, wait: async () => {} });
+  createManualDrive({ manual: project.service, conversations, t: translate, wait: async () => {}, ended });
+const ended = vi.fn();
 const settled = (drive: ReturnType<typeof driveWith>, state: string) =>
   vi.waitFor(() => expect(drive.state(root)?.state).toBe(state), { timeout: 10_000 });
 
 describe('handing out the work on a manual', () => {
-  it('stops for the decisions, with a fresh chat per module that is put away afterwards', async () => {
+  it('goes from the plan to the files by itself, with a fresh chat per module and chapter', async () => {
     const agent = makeAgent();
     const drive = driveWith(agent.conversations);
-    drive.start('team', root, order());
-    await settled(drive, 'waiting');
-    expect(agent.chats.map(({ name }) => name)).toEqual([
+    drive.start('team', root, order({ review: true }));
+    await settled(drive, 'done');
+    expect(agent.chats.slice(0, 3).map(({ name }) => name)).toEqual([
       '用户手册：定计划',
       '用户手册：核对 Display',
       '用户手册：核对 Events',
     ]);
     expect(agent.chats[1].units).toEqual(['check-1-1', 'check-1-2', 'check-1-3']);
+    expect(agent.chats.slice(3).flatMap(({ units }) => units)).toEqual(['write-1', 'review-1', 'write-2', 'review-2']);
     expect(agent.chats.every(({ archived }) => archived)).toBe(true);
-    // The user's choices hold, whatever the agent hands in.
-    expect(await project.service.view(root)).toMatchObject({ types: ['单相'], checked: { done: 5, total: 5 } });
+    // The user hears of it once, at the end.
+    expect(ended.mock.calls).toEqual([['team', 'done']]);
   });
 
-  it('writes and reviews every chapter after the decisions, and builds the files itself', async () => {
-    const agent = makeAgent();
-    const drive = driveWith(agent.conversations);
-    drive.start('team', root, order({ review: true }));
-    await settled(drive, 'waiting');
-    await project.service.decided(root, { decisions: { R2: { choice: 'code', value: '' } }, chapters: {} });
-    drive.start('team', root);
+  it("keeps the user's choices, whatever the agent hands in, and builds the files itself", async () => {
+    const drive = driveWith(makeAgent().conversations);
+    drive.start('team', root, order());
     await settled(drive, 'done');
-    expect(agent.chats.slice(3).flatMap(({ units }) => units)).toEqual(['write-1', 'review-1', 'write-2', 'review-2']);
-    const { built } = (await project.service.view(root))!;
-    expect(built).toMatchObject({ draft: true, problems: [] });
-    await fs.access(built!.file);
+    const view = (await project.service.view(root))!;
+    expect(view).toMatchObject({ types: ['单相', '三相'], checked: { done: 5, total: 5 } });
+    expect(view.built).toMatchObject({ draft: false, problems: [] });
+    await fs.access(view.built!.file);
   });
 
   it('gives a piece up after three tries and says so', async () => {
@@ -145,7 +143,7 @@ describe('handing out the work on a manual', () => {
     });
     const drive = driveWith(agent.conversations);
     drive.start('team', root, order());
-    await settled(drive, 'waiting');
+    await settled(drive, 'done');
     expect(parts).toEqual([]);
   });
 
@@ -153,9 +151,6 @@ describe('handing out the work on a manual', () => {
     const agent = makeAgent({ 'review-1': { problems: 'none' } });
     const drive = driveWith(agent.conversations);
     drive.start('team', root, order({ review: true }));
-    await settled(drive, 'waiting');
-    await project.service.decided(root, { decisions: { R2: { choice: 'code', value: '' } }, chapters: {} });
-    drive.start('team', root);
     await settled(drive, 'done');
     expect((await project.service.view(root))!.built!.notes.join()).toContain('没有复核成功，请自己看一遍：Display');
   });
@@ -169,7 +164,7 @@ describe('handing out the work on a manual', () => {
     }));
     const drive = driveWith(agent.conversations);
     drive.start('team', root, order());
-    await settled(drive, 'waiting');
+    await settled(drive, 'done');
     expect(agent.conversations.turn.mock.calls.length).toBeGreaterThan(5);
     agent.conversations.turn.mockImplementation(works);
 
@@ -177,13 +172,17 @@ describe('handing out the work on a manual', () => {
     drive.start('team', root, order({ restart: true }));
     await settled(drive, 'failed');
     expect(drive.state(root)?.message).toBe('manualRun.noExpert');
+    expect(ended.mock.calls).toEqual([
+      ['team', 'done'],
+      ['team', 'failed'],
+    ]);
   });
 
   it('keeps the manual in work when the user goes on with it after a new one could not be planned', async () => {
     const agent = makeAgent();
     const drive = driveWith(agent.conversations);
     drive.start('team', root, order());
-    await settled(drive, 'waiting');
+    await settled(drive, 'done');
     const before = await project.service.view(root);
 
     agent.conversations.open.mockRejectedValueOnce(new Error('manualRun.noExpert'));
@@ -201,7 +200,7 @@ describe('handing out the work on a manual', () => {
     const agent = makeAgent();
     const drive = driveWith(agent.conversations);
     drive.start('team', root, order());
-    await settled(drive, 'waiting');
+    await settled(drive, 'done');
     let saved = () => {};
     const deciding = drive.decide('team', root, async () => {
       await new Promise<void>((resolve) => (saved = resolve));
@@ -230,7 +229,7 @@ describe('handing out the work on a manual', () => {
     drive.start('team', root, order());
     await vi.waitFor(() => expect(drive.state(root)?.approval).toBe(true));
     finish();
-    await settled(drive, 'waiting');
+    await settled(drive, 'done');
     expect(drive.state(root)?.approval).toBe(false);
   });
 
@@ -251,6 +250,8 @@ describe('handing out the work on a manual', () => {
     expect(() => drive.start('other', `${root}${path.sep}`)).toThrow('manualRun.running');
     await drive.stop(root);
     expect(drive.state(root)?.state).toBe('stopped');
+    // Nobody has to be told what they did themselves.
+    expect(ended).not.toHaveBeenCalled();
   });
 });
 
@@ -276,9 +277,6 @@ describe('updating a manual', () => {
     );
     const drive = driveWith(agent.conversations);
     drive.start('team', root, order());
-    await settled(drive, 'waiting');
-    const decisions = { R2: { choice: 'code' as const, value: '' }, 'T2:4': { choice: 'code' as const, value: '' } };
-    await drive.decide('team', root, () => project.service.decided(root, { decisions, chapters: {} }));
     await settled(drive, 'done');
     const first = agent.chats.length;
     const { file } = (await project.service.view(root))!.built!;
@@ -294,6 +292,71 @@ describe('updating a manual', () => {
     const { built } = (await project.service.view(root))!;
     expect(built!.file).not.toBe(file);
     await fs.access(file);
+  });
+});
+
+describe('changing a chapter of a finished manual', () => {
+  const finish = async (answers: Record<string, unknown> = {}) => {
+    const agent = makeAgent(answers);
+    const drive = driveWith(agent.conversations);
+    drive.start('team', root, order());
+    await settled(drive, 'done');
+    return { agent, drive };
+  };
+
+  it('writes only that chapter again, with the words of the user, and renews the file', async () => {
+    const { agent, drive } = await finish();
+    const before = (await project.service.view(root))!;
+    expect(before.chapters).toEqual([
+      { id: 'C2', title: 'Display' },
+      { id: 'C5', title: 'Events' },
+    ]);
+    const first = agent.chats.length;
+    let asked = '';
+    const works = agent.conversations.turn.getMockImplementation()!;
+    agent.conversations.turn.mockImplementation((id, text) => {
+      const seen = project.call({ op: 'next' }).then((reply) => void (asked = reply.text));
+      const { answer, cancel } = works(id, text);
+      return { answer: seen.then(() => answer), cancel };
+    });
+    const wishes = { C5: 'Say less about the cover.', C2: '  ' };
+    await drive.decide('team', root, () => project.service.revise(root, wishes));
+    await settled(drive, 'done');
+    expect(agent.chats.slice(first).flatMap(({ units }) => units)).toEqual(['write-2']);
+    expect(asked).toContain('the user wants this to be otherwise: Say less about the cover.');
+    const after = (await project.service.view(root))!;
+    expect(after.built!.file).toBe(before.built!.file);
+    // It is done: the next change does not bring it up again.
+    expect(await fs.readFile(path.join(root, '.woody', 'manual', 'run.json'), 'utf8')).not.toContain('Say less');
+  });
+
+  it('is refused without a wish, for a chapter that is not written, and before the check is done', async () => {
+    await finish();
+    await expect(project.service.revise(root, { C2: ' ' })).rejects.toThrow('manualRun.notWritten');
+    await expect(project.service.revise(root, { C4: 'More.' })).rejects.toThrow('manualRun.notWritten');
+    await project.call({ op: 'start', list: 'list.xlsx', data: { ...planFor(root), restart: true } });
+    await project.call({ op: 'start', list: 'list.xlsx', restart: true, data: planFor(root) });
+    await expect(project.service.revise(root, { C2: 'More.' })).rejects.toThrow('manualRun.notWritten');
+  });
+
+  it('tells when the file was changed by hand since, and then writes beside it', async () => {
+    const { drive } = await finish();
+    const view = () => project.service.view(root);
+    expect((await view())!.edited).toBe(false);
+    const { file } = (await view())!.built!;
+    await fs.appendFile(file, ' ');
+    expect((await view())!.edited).toBe(true);
+    const mine = await fs.readFile(file);
+    await drive.decide('team', root, () => project.service.revise(root, { C5: 'Shorter.' }));
+    await settled(drive, 'done');
+    const now = (await view())!;
+    expect(now).toMatchObject({ edited: false });
+    expect(now.built!.file).not.toBe(file);
+    expect(await fs.readFile(file)).toEqual(mine);
+    // A file that is gone holds no changes to lose.
+    await fs.appendFile(now.built!.file, ' ');
+    await fs.rm(now.built!.file);
+    expect((await view())!.edited).toBe(false);
   });
 });
 
@@ -340,8 +403,7 @@ describe('a second reader', () => {
     project.service.order(root, order({ review: true }));
     await project.call({ op: 'start', data: planFor(root) });
     await submitAll(project);
-    await project.call({ op: 'decide', skip: true });
-    await project.call({ op: 'submit', unit: 'write-1', data: OPEN_DISPLAY_CHAPTER });
+    await project.call({ op: 'submit', unit: 'write-1', data: FULL_DISPLAY_CHAPTER });
   };
   const report = (quote: string) =>
     project.call({ op: 'submit', unit: 'review-1', data: { problems: [{ quote, why: 'R2 says 5 seconds' }] } });
@@ -360,25 +422,44 @@ describe('a second reader', () => {
     await report('**8 seconds** each');
     expect(await project.service.step(root)).toMatchObject({ kind: 'write', unit: 'write-1' });
     expect((await project.call({ op: 'next' })).text).toContain('a second reader: "**8 seconds** each": R2 says');
-    await project.call({ op: 'submit', unit: 'write-1', data: OPEN_DISPLAY_CHAPTER });
+    await project.call({ op: 'submit', unit: 'write-1', data: FULL_DISPLAY_CHAPTER });
     expect(await project.service.step(root)).toMatchObject({ kind: 'write', unit: 'write-2' });
   });
 });
 
-describe('what the workbench asks the user', () => {
-  it('shows the differences first that wait for the user, and the chapters with their sources', async () => {
+describe('what the user can look at in the workbench', () => {
+  it('shows each difference with what the manual does, and the chapters with their sources', async () => {
     await project.call({ op: 'start', list: 'list.xlsx', data: planFor(root) });
     await expect(project.service.decided(root, { decisions: {}, chapters: {} })).rejects.toThrow('notChecked');
     await submitAll(project);
     const { differences, chapters } = await project.service.questions(root);
     expect(differences.map(({ ref, suggested }) => [ref, suggested])).toEqual([
-      ['R2', null],
-      ['E1', null],
-      ['T2:4', null],
+      ['R2', 'code'],
+      ['T2:4', 'code'],
       ['R6', 'omit'],
+      ['E1', 'code'],
       ['R7', 'omit'],
     ]);
     expect(chapters.find(({ id }) => id === 'C2')).toMatchObject({ source: 'generated', module: 'Display' });
+  });
+
+  it('names the row of a table, not just the table', async () => {
+    await project.call({ op: 'start', list: 'list.xlsx', data: planFor(root) });
+    await submitAll(project);
+    const { differences } = await project.service.questions(root);
+    expect(differences.find(({ ref }) => ref === 'T2:4')!.title).toMatch(/ · .*Cover opened/);
+  });
+
+  it('takes the cover along with the decisions, and asks again about what was left', async () => {
+    const [product, version] = planFor(root).cover;
+    await project.call({ op: 'start', list: 'list.xlsx', data: { ...planFor(root), cover: [product] } });
+    await submitAll(project);
+    const { cover } = await project.service.questions(root);
+    expect(cover).toEqual([product, { from: 'Version 0.9', to: 'Version 0.9', left: true }]);
+    await project.service.decided(root, { decisions: {}, chapters: {}, cover: [product] });
+    expect((await project.service.questions(root)).cover).toEqual(cover);
+    await project.service.decided(root, { decisions: {}, chapters: {}, cover: [product, version] });
+    expect((await project.service.questions(root)).cover).toEqual([product, version]);
   });
 
   it('leaves out decisions about unknown entries and texts without words', async () => {
@@ -392,7 +473,45 @@ describe('what the workbench asks the user', () => {
       },
       chapters: { C4: 'delete' },
     });
-    expect(await project.service.view(root)).toMatchObject({ decided: true, undecided: 2 });
+    const { differences } = await project.service.questions(root);
+    expect(differences.flatMap(({ ref, decision }) => (decision ? [ref] : []))).toEqual(['E1']);
+  });
+
+  it('counts what is still to look at until the user has gone through it', async () => {
+    const drive = driveWith(makeAgent().conversations);
+    drive.start('team', root, order());
+    await settled(drive, 'done');
+    const view = async () => (await project.service.view(root))!;
+    expect(await view()).toMatchObject({ differences: 4, fresh: 4 });
+    const { built } = await view();
+    await project.service.looked(root);
+    // Nothing was wanted otherwise, so nothing is built again.
+    expect(await view()).toMatchObject({ differences: 4, fresh: 0, built });
+  });
+
+  it('writes only the chapter again in which the user wants something otherwise', async () => {
+    const agent = makeAgent({ 'write-1': FULL_DISPLAY_CHAPTER });
+    const drive = driveWith(agent.conversations);
+    drive.start('team', root, order());
+    await settled(drive, 'done');
+    const first = agent.chats.length;
+    const decisions = { 'T2:4': { choice: 'requirement' as const, value: '' } };
+    await drive.decide('team', root, () => project.service.decided(root, { decisions, chapters: {} }));
+    await settled(drive, 'done');
+    expect(agent.chats.slice(first).flatMap(({ units }) => units)).toEqual(['write-2']);
+    expect((await project.service.view(root))!.fresh).toBe(0);
+  });
+
+  it('takes a draft of an earlier version, that waited for decisions, as not finished', async () => {
+    const drive = driveWith(makeAgent().conversations);
+    drive.start('team', root, order());
+    await settled(drive, 'done');
+    const file = path.join(root, '.woody', 'manual', 'run.json');
+    const run = JSON.parse(await fs.readFile(file, 'utf8'));
+    run.built.draft = true;
+    run.written.C2.facts.R2 = 'both values';
+    await fs.writeFile(file, JSON.stringify(run));
+    expect(await project.service.view(root)).toMatchObject({ built: null, written: { done: 1, total: 2 } });
   });
 
   it('reads the types of a list for the start dialog', async () => {
@@ -404,6 +523,28 @@ describe('what the workbench asks the user', () => {
       names: ['显示', '事件'],
       types: ['单相', '三相'],
     });
+  });
+
+  it('takes ticks about a row for no types, and has every row of them checked', async () => {
+    const list = path.join(root, 'list.xlsx');
+    const events = [
+      ['日志', '事件代码', 'Name', '单相', '是否记录', '默认使能'],
+      ['Standard', 1, 'Power down', '√', '√', '√'],
+      ['Standard', 2, 'Power up', '√', null, '√'],
+      ['Fraud', 40, 'Cover opened', null, '√', null],
+    ];
+    await fs.writeFile(list, makeXlsx([...LIST_ROWS.slice(0, 2), { name: '事件列表', rows: events }]));
+    expect((await project.service.listInfo(list)).types).toEqual(['单相', '三相']);
+    await project.call({ op: 'start', list: 'list.xlsx', data: planFor(root) });
+    for (const unit of ['check-1-1', 'check-1-2', 'check-1-3', 'check-2-1'] as const) {
+      // oxlint-disable-next-line no-await-in-loop -- in the order an agent works
+      await project.call({ op: 'submit', unit, data: ANSWERS[unit] });
+    }
+    const { text } = await project.call({ op: 'next' });
+    expect(text).toContain('是否记录, 默认使能: a tick means yes, an empty cell no');
+    expect(text).toContain('T2:3 ');
+    // The list ticks it for no type of the product.
+    expect(text).not.toContain('T2:4 ');
   });
 });
 

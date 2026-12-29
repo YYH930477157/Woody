@@ -21,6 +21,7 @@ import {
   SOURCES,
   listFile,
   makeProject,
+  makeWorkbook,
   planFor,
   submitAll,
   translate,
@@ -173,7 +174,7 @@ describe('an update to a new list', () => {
     );
   });
 
-  it('asks before it removes a chapter without entries', async () => {
+  it('leaves out a chapter without entries, and tells the user', async () => {
     const project = await finished();
     const onlyDisplay = path.join(root, 'only.xlsx');
     await fs.writeFile(onlyDisplay, listFile([SCROLL, LIGHT, COLOUR], DISPLAY, []));
@@ -181,7 +182,8 @@ describe('an update to a new list', () => {
     const run = await state();
     expect(run.update!.emptied).toEqual(['C5']);
     expect(run.chapters).toEqual({ C5: 'delete' });
-    expect(await project.service.step(root)).toEqual({ kind: 'decide' });
+    expect(await project.service.step(root)).toEqual({ kind: 'build' });
+    expect((await project.call({ op: 'next' })).text).toContain('在新列表里都没有了，已从手册里去掉：Events');
     const { emptied, chapters } = await project.service.questions(root);
     expect(emptied).toEqual(['Events']);
     expect(chapters.find(({ id }) => id === 'C5')!.choice).toBe('delete');
@@ -247,13 +249,12 @@ describe('an update to a new list', () => {
     expect((await project.service.view(root))!.placed).toBe(true);
   });
 
-  it('still asks about a chapter without entries after another update, and keeps one that has some again', async () => {
+  it('still tells of a chapter without entries after another update, and keeps one that has some again', async () => {
     const project = await finished();
     await fs.writeFile(list(), listFile([SCROLL, LIGHT, COLOUR], DISPLAY, []));
     await project.service.update(root, input());
     await project.service.update(root, input());
     expect(await state()).toMatchObject({ update: { emptied: ['C5'] }, chapters: { C5: 'delete' } });
-    expect(await project.service.step(root)).toEqual({ kind: 'decide' });
     await fs.writeFile(list(), listFile(MAIN, DISPLAY, []));
     await project.service.update(root, input());
     const { modules } = (await state()).plan;
@@ -274,18 +275,8 @@ describe('an update to a new list', () => {
     expect(update!.placed).toBe(true);
   });
 
-  it('is refused when the new list lacks the chosen type, or the template a written chapter', async () => {
+  it('is refused when the template lacks a written chapter', async () => {
     const project = await finished();
-    await fs.writeFile(
-      list(),
-      listFile(
-        MAIN,
-        DISPLAY.map((row) => [...row.slice(0, 3), '', row[4]]),
-        EVENTS
-      )
-    );
-    await expect(project.service.update(root, input())).rejects.toThrow('manualRun.typeGone\n单相');
-    await fs.writeFile(list(), listFile(MAIN, DISPLAY, EVENTS));
     const before = await state();
     before.outline![4] = '1 Renamed\n1';
     await fs.writeFile(path.join(root, '.woody', 'manual', 'run.json'), JSON.stringify(before));
@@ -336,7 +327,7 @@ describe('an update to new code', () => {
     ]);
   });
 
-  it('asks the user only about an answer that is another one than before', async () => {
+  it('tells the user only of an answer that is another one than before', async () => {
     const project = await finished();
     await source('src/display.c', faster);
     await project.service.update(root, input());
@@ -347,26 +338,22 @@ describe('an update to new code', () => {
     expect(await project.service.step(root)).toEqual({ kind: 'build' });
     expect((await state()).decisions!.R2).toEqual(code());
 
-    // Until the decision, the answer can still be another one.
+    // Until the manual is finished, the answer can still be another one.
     await write(
       project,
       'check-1-1',
       answer({ verdict: 'differs', value: 'Each screen shows for 9 seconds', details: {} })
     );
-    expect(await project.service.step(root)).toEqual({ kind: 'decide' });
-    const view = (await project.service.view(root))!;
-    expect(view).toMatchObject({ decided: false, undecided: 1 });
+    expect(await project.service.step(root)).toMatchObject({ kind: 'write', unit: 'write-1' });
+    expect((await project.service.view(root))!.fresh).toBe(1);
     const { differences } = await project.service.questions(root);
     expect(differences[0]).toMatchObject({ ref: 'R2', isNew: true, decision: null });
     expect(differences.filter(({ isNew }) => isNew)).toHaveLength(1);
 
-    await project.call({ op: 'next' });
-    const sheets = await readSheets((await state()).confirm!);
+    const sheets = await readSheets(await makeWorkbook(root));
     const cells = Object.fromEntries(sheets[0].rows.map((row) => [row.cells[0], row.cells]));
-    expect([cells.R2[7] ?? '', cells.R2[9]]).toEqual(['', '新']);
+    expect([cells.R2[7], cells.R2[9]]).toEqual(['按代码写', '新']);
     expect(cells['T2:4'][7]).toBe('按代码写');
-    await project.service.decided(root, { decisions: { ...DECISIONS }, chapters: {} });
-    expect(await project.service.step(root)).toMatchObject({ kind: 'write', unit: 'write-1' });
   });
 
   it('checks again what a new macro or the build switches on, and what was searched for in vain', async () => {
@@ -402,13 +389,13 @@ describe('an update to new code', () => {
     build = 'product=b2';
     const { recheck, build: other } = await project.service.changes(root, input());
     expect(other).toEqual({ before: 'product=a1', now: 'product=b2' });
-    // Four entries, one that is not supported, two display rows, three events and one feature beyond the list.
-    expect(recheck).toBe(11);
+    // Four entries, one that is not supported, three display rows, three events and one feature beyond the list.
+    expect(recheck).toBe(12);
     await project.service.update(root, input());
     expect((await state()).update!.recheck.R4).toBe('open');
     build = 'product=a1';
     await fs.rm(path.join(root, '.woody', 'manual', (await state()).code!));
-    expect(await project.service.changes(root, input())).toMatchObject({ code: null, build: null, recheck: 11 });
+    expect(await project.service.changes(root, input())).toMatchObject({ code: null, build: null, recheck: 12 });
   });
 
   it('asks again about a feature beyond the list when the list or its code changed', async () => {

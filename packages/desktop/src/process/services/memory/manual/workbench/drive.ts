@@ -6,12 +6,12 @@
 
 /**
  * Hands out the work on a manual piece by piece. Every module and every chapter gets a chat with a
- * fresh context; what counts as done is what `manual_run` saved, never what an agent says. It stops
- * for the user's decisions, and when a piece is not finished after several tries.
+ * fresh context; what counts as done is what `manual_run` saved, never what an agent says. It only
+ * stops before the manual is finished when a piece is not done after several tries.
  */
 
 import path from 'path';
-import type { ManualDrive } from '@/common/types/todo/manualRun';
+import type { ManualDrive, ManualNotice } from '@/common/types/todo/manualRun';
 import type { Translate } from '../confirmation';
 import type { ManualOrder, ManualService, ManualStep } from '../index';
 import { HiddenTurnError, type HiddenTurn } from '../../hiddenTurn';
@@ -22,6 +22,8 @@ export type ManualDriveOptions = {
   conversations: ManualConversations;
   t: Translate;
   wait: (ms: number) => Promise<void>;
+  /** Hears when the work ends, unless the user stopped it. */
+  ended?: (team_id: string, state: ManualNotice['state']) => void;
   /** Keeps the computer awake while a manual is written. */
   hold?: () => () => void;
 };
@@ -43,7 +45,7 @@ const TRIES = 3;
 const RETRY_WAIT_MS = 30_000;
 const STOP_CHECK_MS = 1_000;
 
-export function createManualDrive({ manual, conversations, t, wait, hold }: ManualDriveOptions) {
+export function createManualDrive({ manual, conversations, t, wait, hold, ended }: ManualDriveOptions) {
   /** One per project: two teams can share a project, and with it the manual. */
   const jobs = new Map<string, Job>();
   const keyOf = (workspace: string): string => path.resolve(workspace).toLowerCase();
@@ -93,13 +95,6 @@ export function createManualDrive({ manual, conversations, t, wait, hold }: Manu
     while (!job.stopped) {
       const step = await manual.step(job.workspace);
       const piece: Piece | null = 'unit' in step ? step : null;
-      if (step.kind === 'decide') {
-        // Writes the workbook, for users who would rather decide in Excel.
-        await manual.answer(job.workspace, { op: 'next' });
-        await putAway(job);
-        job.drive = { ...job.drive, state: 'waiting', step: null };
-        return;
-      }
       if (step.kind === 'build') {
         job.drive.step = { kind: 'build', title: '', position: 1, total: 1 };
         const reply = await manual.answer(job.workspace, { op: 'next' });
@@ -162,6 +157,8 @@ export function createManualDrive({ manual, conversations, t, wait, hold }: Manu
         if (job.stopped) job.drive = { ...job.drive, state: 'stopped' };
         manual.setDriven(workspace, false);
         release?.();
+        const { state } = job.drive;
+        if (state !== 'running' && state !== 'stopped') ended?.(team_id, state);
       });
   };
 

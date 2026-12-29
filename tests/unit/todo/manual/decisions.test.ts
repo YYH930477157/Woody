@@ -13,8 +13,10 @@ import {
   ANSWERS,
   DISPLAY_CHAPTER,
   EVENTS_CHAPTER,
+  FULL_DISPLAY_CHAPTER,
   decideInWorkbook,
   makeProject,
+  makeWorkbook,
   planFor,
   submitAll,
 } from './fixtures';
@@ -32,9 +34,8 @@ afterEach(async () => {
 });
 
 const DECIDED: Record<string, [string, string?]> = { R2: ['按代码写'], 'T2:4': ['按代码写'], E1: ['不写'] };
-const workbook = async () => /workbook: (.*\.xlsx)/.exec((await project.call({ op: 'next' })).text)![1];
-const decide = async (choices: Record<string, [string, string?]>, file?: string) =>
-  project.call({ op: 'decide', file: await decideInWorkbook(file ?? (await workbook()), choices) });
+const decide = async (choices: Record<string, [string, string?]>) =>
+  project.call({ op: 'decide', file: await decideInWorkbook(await makeWorkbook(root), choices) });
 
 describe('what the user decides about a manual', () => {
   it('writes an entry struck out in the list when the user wants it all the same', async () => {
@@ -55,7 +56,6 @@ describe('what the user decides about a manual', () => {
     });
 
     it('shows it to the user, but writes only what the code does', async () => {
-      const file = await workbook();
       const [asked] = (await project.service.questions(root)).differences.filter(({ ref }) => ref === 'R2');
       expect(asked.actual).toContain(remark);
       expect(asked.note).toBe(remark);
@@ -64,7 +64,7 @@ describe('what the user decides about a manual', () => {
         requirement: asked.requirement,
         omit: '',
       });
-      await decide(DECIDED, file);
+      await decide(DECIDED);
       const { text } = await project.call({ op: 'next' });
       expect(text).toContain('Each screen shows for 8 seconds');
       expect(text).not.toContain(remark);
@@ -103,23 +103,29 @@ describe('what the user decides about a manual', () => {
     expect(reply.text).toContain('E1: "按需求写" says nothing here');
   });
 
-  it('has a chapter of the draft written again when its entries are decided otherwise', async () => {
+  it('has a chapter of the finished manual written again when its entries are decided otherwise', async () => {
     await submitAll(project);
-    const file = await workbook();
-    await project.call({ op: 'decide', skip: true });
-    const mark = '【待确认】';
-    const draft = { ...DISPLAY_CHAPTER, markdown: `${DISPLAY_CHAPTER.markdown}\n\n5 or 8 seconds ${mark}` };
-    await project.call({ op: 'submit', unit: 'write-1', data: draft });
+    await project.call({ op: 'submit', unit: 'write-1', data: FULL_DISPLAY_CHAPTER });
     await project.call({ op: 'submit', unit: 'write-2', data: EVENTS_CHAPTER });
-    expect((await project.call({ op: 'next' })).text).toContain('Demo_草稿.docx');
+    const done = (await project.call({ op: 'next' })).text;
+    const workbook = /in (\S*Demo_不一致项\.xlsx)/.exec(done)![1];
 
-    await decide(DECIDED, file);
+    const file = await decideInWorkbook(workbook, { ...DECIDED, R2: ['按需求写'] });
+    expect((await project.call({ op: 'decide', file })).error).toBeUndefined();
     const again = await project.call({ op: 'next' });
     expect(again.text).toContain('Unit write-1');
-    expect(again.text).toMatch(/- R2: something else holds since this was written/);
+    expect(again.text).toMatch(/- R2\b.*: something else holds since this was written/);
     const before = /is in (.*write-1-before\.json)/.exec(again.text)![1];
-    expect(JSON.parse(await fs.readFile(before, 'utf8'))).toMatchObject({ covers: ['R2', 'R3'] });
-    await project.call({ op: 'submit', unit: 'write-1', data: draft });
+    expect(JSON.parse(await fs.readFile(before, 'utf8'))).toMatchObject({ covers: ['R2', 'R3', 'E1'] });
+    expect(again.text).not.toContain('Unit write-2');
+  });
+
+  it('is a draft while a place in the text is marked as open', async () => {
+    await submitAll(project);
+    await decide(DECIDED);
+    const mark = '【待确认】';
+    const open = { ...DISPLAY_CHAPTER, markdown: `${DISPLAY_CHAPTER.markdown}\n\nThe number of the hotline: ${mark}` };
+    await project.call({ op: 'submit', unit: 'write-1', data: open });
     await project.call({ op: 'submit', unit: 'write-2', data: EVENTS_CHAPTER });
     expect((await project.call({ op: 'next' })).text).toContain(`1 places in the text are marked ${mark}`);
     await project.call({ op: 'submit', unit: 'write-1', data: DISPLAY_CHAPTER });
@@ -164,8 +170,8 @@ describe('what a decision does to chapters', () => {
     await project.call({ op: 'start', list: 'list.xlsx', data: inner, restart: true });
     await submitAll(project);
     await removing({ C2: 'delete' });
-    // What differs there needs no decision any more.
-    expect(await project.service.view(root)).toMatchObject({ undecided: 0, written: { done: 0, total: 1 } });
+    // What differs there is nothing to look at any more: R6 and T2:4 are left.
+    expect(await project.service.view(root)).toMatchObject({ differences: 2, written: { done: 0, total: 1 } });
     await project.call({ op: 'submit', unit: 'write-2', data: EVENTS_CHAPTER });
     const { text } = await project.call({ op: 'next' });
     expect(text).toContain('The check found nothing wrong');
@@ -174,7 +180,6 @@ describe('what a decision does to chapters', () => {
 
   it('is no draft any more once the chapter with an open place is removed', async () => {
     await submitAll(project);
-    await project.call({ op: 'decide', skip: true });
     const open = { ...DISPLAY_CHAPTER, markdown: `${DISPLAY_CHAPTER.markdown}\n\n5 or 8 seconds 【待确认】` };
     await project.call({ op: 'submit', unit: 'write-1', data: open });
     await removing({ C2: 'delete' });
@@ -185,7 +190,6 @@ describe('what a decision does to chapters', () => {
 
   it('refuses a text written with the facts before the decision', async () => {
     await submitAll(project);
-    await project.call({ op: 'decide', skip: true });
     expect((await project.call({ op: 'next' })).text).toContain('Unit write-1');
     await project.service.decided(root, {
       decisions: { R2: { choice: 'requirement', value: '' }, E1: { choice: 'omit', value: '' } },
@@ -196,6 +200,34 @@ describe('what a decision does to chapters', () => {
     await project.call({ op: 'next' });
     const again = await project.call({ op: 'submit', unit: 'write-1', data: DISPLAY_CHAPTER });
     expect(again.text).not.toContain('something else holds');
+    // It still tells the 8 seconds of the code, where the user wants the 5 of the list.
+    expect(again.text).toMatch(/values from the facts are not in the text: R2 5 in ".*5/);
+    const markdown = DISPLAY_CHAPTER.markdown.replaceAll('8', '5');
+    const right = await project.call({ op: 'submit', unit: 'write-1', data: { ...DISPLAY_CHAPTER, markdown } });
+    expect(right.text).toContain('write-1 is saved');
+  });
+
+  it('takes a field that is null for one that was not given', async () => {
+    await submitAll(project);
+    const { tables: _tables, ...chapter } = DISPLAY_CHAPTER;
+    const data = { ...chapter, markdown: 'Each screen stays for 8 seconds.', tables: null, left_out: null };
+    const { text } = await project.call({ op: 'submit', unit: 'write-1', data });
+    expect(text).not.toContain('received null');
+  });
+
+  it('tells the writers of all chapters what the user keeps out of the manual', async () => {
+    await submitAll(project);
+    await project.service.decided(root, { decisions: { E1: { choice: 'omit', value: '' } }, chapters: {} });
+    const wanted = /The user wants these nowhere in the manual[^\n]*\n- /;
+    expect((await project.call({ op: 'next', unit: 'write-1' })).text).toMatch(wanted);
+    expect((await project.call({ op: 'next', unit: 'write-2' })).text).toMatch(wanted);
+  });
+
+  it('refuses a text that tells the figure of the list where the code has another', async () => {
+    await submitAll(project);
+    const markdown = DISPLAY_CHAPTER.markdown.replaceAll('8', '5');
+    const reply = await project.call({ op: 'submit', unit: 'write-1', data: { ...DISPLAY_CHAPTER, markdown } });
+    expect(reply.text).toMatch(/values from the facts are not in the text: R2 8 in/);
   });
 });
 
@@ -203,6 +235,9 @@ describe('what a manual must not show', () => {
   const submit = async (text: string) => {
     await submitAll(project, ANSWERS);
     await decide(DECIDED);
+    return write(text);
+  };
+  const write = async (text: string) => {
     const markdown = `${DISPLAY_CHAPTER.markdown}\n\n${text}`;
     return (await project.call({ op: 'submit', unit: 'write-1', data: { ...DISPLAY_CHAPTER, markdown } })).text;
   };
@@ -219,6 +254,32 @@ describe('what a manual must not show', () => {
 
   it('allows the name of a method beside the word password', async () => {
     expect(await submit('The password is checked with SHA256.')).toContain('write-1 is saved');
+  });
+
+  it('keeps the name of the product before away from the writer, and refuses it in a new chapter', async () => {
+    await submitAll(project);
+    await decide(DECIDED);
+    const file = path.join(root, '.woody', 'manual', 'run.json');
+    const run = JSON.parse(await fs.readFile(file, 'utf8'));
+    run.plan.cover.push({ from: 'XM-1', to: 'YM-2', everywhere: true });
+    await fs.writeFile(file, JSON.stringify(run));
+    // The chapter that stays shows how the manual speaks, as it will read then.
+    const { text } = await project.call({ op: 'next' });
+    expect(text).toContain('Send the YM-2 back');
+    expect(text).not.toContain('XM-1');
+    expect(await write('The XM-1 shows its values.')).toContain('"XM-1" is the product the template was written for');
+    expect(await write('The YM-2 shows its values. The XM-10 does too.')).toContain('write-1 is saved');
+  });
+
+  it('allows that name where the list itself speaks of it', async () => {
+    await submitAll(project);
+    await decide(DECIDED);
+    const file = path.join(root, '.woody', 'manual', 'run.json');
+    const run = JSON.parse(await fs.readFile(file, 'utf8'));
+    run.plan.cover.push({ from: 'XM-1', to: 'YM-2', everywhere: true });
+    run.list.items[0].requirement += ' Works with the reader of the XM-1.';
+    await fs.writeFile(file, JSON.stringify(run));
+    expect(await write('It works with the reader of the XM-1.')).toContain('write-1 is saved');
   });
 
   it('renames the product in chapters that stay, not in what comes from the list', async () => {

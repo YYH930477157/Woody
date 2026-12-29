@@ -12,6 +12,7 @@ import type { BuildInputs } from '@process/services/cmake/workspace/compiled';
 import { compactRefs, expandRefs } from '@process/services/memory/manual/list';
 import type { DetailTable, RequirementItem, RequirementList } from '@process/services/memory/manual/types';
 import { compareCode, takeSnapshot, type IsOff } from '@process/services/memory/manual/update/codeChanges';
+import { tickColumns } from '@process/services/memory/manual/list';
 import { compareLists } from '@process/services/memory/manual/update/listChanges';
 
 describe('what changed in the code', () => {
@@ -361,6 +362,32 @@ describe('what changed in the list', () => {
       added: ['R3'],
       removed: ['R4'],
     });
+  });
+
+  it('sees ticks change, but not that of a type the manual is not for', () => {
+    const over = { columns: ['Code', '1P', '3P', '默认使能'], marks: ['1P', '3P', '默认使能'] };
+    const compare = (cells: string[], types: string[]) =>
+      shown(
+        compareLists(
+          list([], [table('T1', [['1', '√', '√', '√']], over)]),
+          list([], [table('T1', [cells], over)]),
+          types
+        )
+      ).changed;
+    expect(compare(['1', '√', '√', ''], ['1P'])).toEqual(['T1:2']);
+    expect(compare(['1', '√', '', '√'], ['1P'])).toEqual([]);
+    expect(compare(['1', '√', '', '√'], ['1P', '3P'])).toEqual(['T1:2']);
+  });
+
+  it.each([
+    ['types', ['单相', '三相', '三相四线', '1P2W', '3P4W', 'Single phase', '直通式', '互感式', '费控型', 'Model B']],
+    [
+      'facts',
+      ['是否记录', '默认使能', '单相默认使能', '推送', '自动轮显', 'Enabled', 'Default', 'Push', 'LP1', 'Logged'],
+    ],
+  ] as const)('takes ticked columns with such titles for %s', (kind, marks) => {
+    const found = tickColumns([table('T1', [], { columns: [...marks], marks: [...marks] })]);
+    expect(found[kind]).toEqual(marks);
   });
 
   it('tells rows apart by the column that names them, and passes over internal columns', () => {
