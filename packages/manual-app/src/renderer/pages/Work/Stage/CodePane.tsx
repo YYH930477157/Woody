@@ -9,11 +9,11 @@ import { useTranslation } from 'react-i18next';
 import useSWR from 'swr';
 import { Attention, Check } from '@renderer/components/icons';
 import type { ManualPart, ManualPlace, ManualPoint } from '@/common/types/todo/manualRun';
-import { projectCalls } from '../../../shared/calls';
-import type { CodeView, Doing } from '../../../shared/types';
-import type { Playback, Scene } from '../../hooks/usePlayback';
-import { questionOf } from './view';
-import styles from './Work.module.css';
+import { projectCalls } from '../../../../shared/calls';
+import type { CodeView, Doing } from '../../../../shared/types';
+import type { Playback, Scene } from '../../../hooks/usePlayback';
+import { questionOf } from '../view';
+import styles from '../Work.module.css';
 
 /** As far as the light goes in a long piece of code. */
 const SCAN_LINES = 15;
@@ -33,7 +33,7 @@ function useCode(id: string, place: ManualPlace | undefined): CodeView | null {
   return data ?? null;
 }
 
-function Lines({ view, isRead }: { view: CodeView; isRead: boolean }) {
+export function Lines({ view, isRead }: { view: CodeView; isRead: boolean }) {
   const { first, lines, hit } = view;
   const scan = hit === null ? { '--lines': Math.min(SCAN_LINES, lines.length) } : { '--to': hit };
   return (

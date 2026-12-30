@@ -6,7 +6,7 @@
 
 /** What a chat is doing at the moment, told from its last messages. */
 
-import type { ManualDrive } from '@/common/types/todo/manualRun';
+import type { ManualLane } from '@/common/types/todo/manualRun';
 import type { CodeView, Doing } from '../../shared/types';
 import { chapterName } from '../../shared/words';
 import { nameInside, readLines } from '../projects/scan';
@@ -64,7 +64,7 @@ function foundView(code: string, title: string, output: string): CodeView | null
   return lines.length > 0 ? { title, first: null, lines, hit: null } : null;
 }
 
-const IDLE: Partial<Record<NonNullable<ManualDrive['step']>['kind'], Doing['kind']>> = {
+const IDLE: Partial<Record<NonNullable<ManualLane['step']>['kind'], Doing['kind']>> = {
   plan: 'plan',
   place: 'plan',
   write: 'write',
@@ -73,11 +73,19 @@ const IDLE: Partial<Record<NonNullable<ManualDrive['step']>['kind'], Doing['kind
 };
 
 /** Tells what goes on from the piece in work and the newest messages of its chat, oldest first. */
-export async function doingOf(code: string, drive: ManualDrive, messages: readonly ChatMessage[]): Promise<Doing> {
-  const step = drive.step;
+export async function doingOf(
+  code: string,
+  { step, message }: Pick<ManualLane, 'step' | 'message'>,
+  messages: readonly ChatMessage[]
+): Promise<Doing> {
   const values = { title: chapterName(step?.title ?? '') };
-  if (drive.message) return { kind: 'retry', values: { ...values, message: short(drive.message) }, code: null };
-  const kind = (step ? IDLE[step.kind] : undefined) ?? 'think';
+  if (message) return { kind: 'retry', values: { ...values, message: short(message) }, code: null };
+  const kind =
+    step?.kind === 'read'
+      ? step.points.length > 0
+        ? 'purpose'
+        : 'sum'
+      : ((step ? IDLE[step.kind] : undefined) ?? 'think');
   const calls = messages.map(toolCallOf);
   const at = calls.findLastIndex(Boolean);
   const call = calls[at];

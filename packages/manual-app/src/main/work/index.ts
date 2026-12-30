@@ -80,6 +80,7 @@ export async function setUpWork({ info, tools, ended }: WorkOptions) {
     conversations: guardedConversations(httpRequest, conversations),
     t: translate,
     wait,
+    chats: () => standards.get().check_chats,
     hold: () => {
       const handle = powerSaveBlocker.start('prevent-app-suspension');
       return () => powerSaveBlocker.stop(handle);
@@ -92,9 +93,9 @@ export async function setUpWork({ info, tools, ended }: WorkOptions) {
 
   const stateOf = async ({ code }: Project) => {
     const { template } = standards.get().standards.manual;
-    const run = await manual.view(code);
+    const [run, overview] = await Promise.all([manual.view(code), manual.overview(code)]);
     const named = template ? { name: template.name } : { builtin: run?.language ?? setup.builtinLanguage() };
-    return { template: named, run, drive: drive.state(code) };
+    return { template: named, overview, run, drive: drive.state(code) };
   };
   const watcher = createWatcher({ request: httpRequest, manual, drive, stateOf, saveSpent: projects.spent });
 

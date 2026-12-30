@@ -31,6 +31,7 @@ import type { ChapterLabel } from '@/common/types/todo/docStandards';
 import type { LineStatus } from '@process/services/cmake/workspace/compiled';
 import { readSheets } from '@process/services/memory/docLibrary/excel';
 import { createManualService } from '@process/services/memory/manual';
+import { createCodeOverview } from '@process/services/memory/manual/checks/overview';
 import { writeConfirmation } from '@process/services/memory/manual/confirmation';
 import { openWord } from '@process/services/memory/manual/office/template';
 import type { ManualRun } from '@process/services/memory/manual/types';
@@ -270,6 +271,21 @@ export async function makeProject(
     service,
     call: (request: Parameters<typeof service.answer>[1]) => service.answer(root, request),
   };
+}
+
+const OVERVIEW_WORDS = { title: '软件架构', origin: '自动写的', folder: (n: number) => `（${n}）`, separator: '、' };
+/** Leaves the code read through, as an earlier manual would; what a manual does first is then its plan. */
+export async function describeCode(root: string): Promise<void> {
+  const overview = createCodeOverview({ language: () => 'zh', words: () => OVERVIEW_WORDS, chats: () => 1 });
+  await overview.begin(root, { label: null, inputs: null });
+  for (;;) {
+    const step = overview.step(root, { taken: [], unit: null, group: null });
+    if (!step || step === 'wait') return;
+    const files = step.points.map((file) => ({ path: file, text: `负责 ${file} 的事` }));
+    // oxlint-disable-next-line no-await-in-loop -- one piece after another
+    const problems = await overview.submit(root, step.unit, { files, about: '电能表的软件', folders: [] });
+    if (problems.length > 0) throw new Error(problems.join('\n'));
+  }
 }
 
 export const planFor = (root: string) => ({

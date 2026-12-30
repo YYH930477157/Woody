@@ -35,10 +35,12 @@ export const detail = (stamp: string, ...parts: ManualPart[]): ManualDetail => (
 
 export const drive = (over: Partial<ManualDrive> = {}): ManualDrive => ({
   state: 'running',
-  step: { kind: 'check', title: '7 计量功能', position: 1, total: 2 },
+  id: 1,
+  step: { kind: 'check', title: '7 计量功能', position: 1, total: 2, part: 'C7', points: ['Q1'] },
   conversation_id: 'chat',
   approval: false,
   message: '',
+  others: [],
   ...over,
 });
 

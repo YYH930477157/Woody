@@ -18,6 +18,7 @@ import { matchGuides, sameName } from './guides';
 import { isForeign } from './places';
 import { itemsOf, rowsFor, tableOf, type CheckUnit } from './index';
 import type { CodeSnapshot } from '../update/codeChanges';
+import { filesText, purposeOf, type KnownCode } from './overview/texts';
 
 /** A note about a module of the code, as module experts keep them. */
 export type FeatureCard = { file: string; title: string };
@@ -29,6 +30,8 @@ export type WhereToLook = {
   guidesOf: (module: ManualModule) => ModuleGuide[];
   /** The source files the build compiles; null when that is not known. */
   sources: readonly string[] | null;
+  /** What every file is for; null when nobody has read the code through. */
+  known: KnownCode | null;
 };
 
 const CARDS = '.woody/features';
@@ -149,11 +152,17 @@ export function whereText(run: ManualRun, { module }: CheckUnit, where: WhereToL
   const cited = citedText(citedFor(run, module));
   const places = placesText(run.places?.[module.chapter] ?? []);
   const absent = run.absent?.[module.chapter] ?? [];
+  const guides = where.guidesOf(module);
+  const names = [module.name, ...module.from].map((name) => name.trim().toLowerCase()).filter(Boolean);
+  const isAbout = (text: string): boolean =>
+    matchGuides(guides, text, []).length > 0 || names.some((name) => text.toLowerCase().includes(name));
+  const likely = [...new Set((run.places?.[module.chapter] ?? []).map(({ file }) => file))];
   return [
     '',
     'Where to look:',
     ...(run.layout ?? []),
     ...(where.codeGuide.trim() ? [`What the user says about the code: ${where.codeGuide.trim()}`] : []),
+    ...filesText(where.known, isAbout, likely),
     ...(cards.length
       ? [
           `Notes about this module, to be read first: ${cards.map(({ file }) => file).join(', ')}. They tell where things are, but may be out of date: evidence is always the code itself.`,
@@ -200,6 +209,7 @@ export function restPlacesText(run: ManualRun, { rest }: CheckUnit, where: Where
   });
   const known = new Set([...cited, ...Object.values(run.places ?? {}).flat()].map(({ file }) => file.toLowerCase()));
   const files = (where.sources ?? []).filter((file) => !known.has(file.toLowerCase()) && !isForeign(file));
+  const purpose = purposeOf(where.known);
   return [
     ...(run.layout ? ['', ...run.layout] : []),
     ...(where.codeGuide.trim() ? ['', `What the user says about the code: ${where.codeGuide.trim()}`] : []),
@@ -213,7 +223,10 @@ export function restPlacesText(run: ManualRun, { rest }: CheckUnit, where: Where
     ...(files.length
       ? [
           '',
-          `Source files of the build that nothing above and no answer is from: ${files.slice(0, REST_FILES).join(', ')}${files.length > REST_FILES ? ` and ${files.length - REST_FILES} more` : ''}`,
+          `Source files of the build that nothing above and no answer is from: ${files
+            .slice(0, REST_FILES)
+            .map((file) => (purpose(file) ? `${file} (${purpose(file)})` : file))
+            .join(', ')}${files.length > REST_FILES ? ` and ${files.length - REST_FILES} more` : ''}`,
         ]
       : []),
     '',

@@ -77,12 +77,21 @@ export function provideManualRun(
     const workspace = await folderOf(team_id);
     if (!workspace) return null;
     const { template } = standards.get().standards.manual;
-    const run = await manual.view(workspace);
+    const [run, overview] = await Promise.all([manual.view(workspace), manual.overview(workspace)]);
     return {
       template: template ? { name: template.name } : { builtin: run?.language ?? builtinLanguage() },
+      overview,
       run,
       drive: drive.state(workspace),
     };
+  });
+  calls.overview.provider(async ({ team_id }) => manual.overview(await workspaceOf(team_id)));
+  calls.overviewText.provider(async ({ team_id }) => manual.overviewText(await workspaceOf(team_id)));
+  calls.setOverview.provider(async ({ team_id, file }) => {
+    const workspace = await workspaceOf(team_id);
+    // The chats at work were told what the document said.
+    if (drive.state(workspace)?.state === 'running') throw new Error('manualRun.running');
+    await manual.setOverview(workspace, file);
   });
   calls.builds.provider(async ({ team_id }) => manual.builds(await workspaceOf(team_id)));
   calls.listInfo.provider(({ list, sheet }) => manual.listInfo(list, sheet));

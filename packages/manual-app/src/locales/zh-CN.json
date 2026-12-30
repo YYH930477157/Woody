@@ -92,6 +92,7 @@
       "percent": "总进度 {{percent}}%",
       "spent": "已用时间",
       "marks": {
+        "read": "通读",
         "check": "核对",
         "write": "编写",
         "review": "复核",
@@ -114,9 +115,17 @@
       "unstarted": "这个项目还没开始写",
       "unstartedHint": "手册会从 {{code}} 里的代码写出来。",
       "rail": {
+        "read": "通读代码",
         "check": "核对代码",
         "write": "编写这一章",
         "review": "复核"
+      },
+      "reading": {
+        "headline": "通读代码",
+        "where": "已看完 {{done}}/{{total}}",
+        "code": "正在通读的代码",
+        "list": "每个文件负责什么",
+        "empty": "读完一批，就会列在这里"
       },
       "planning": {
         "headline": "定目录",
@@ -142,6 +151,7 @@
         "agreed": "没问题",
         "read": "看这一章",
         "now": {
+          "read": "通读中",
           "plan": "进行中",
           "check": "核对 {{done}}/{{total}}",
           "write": "编写中",
@@ -152,7 +162,9 @@
           "check": "核对代码",
           "write": "编写",
           "review": "复核"
-        }
+        },
+        "files": "通读代码",
+        "architecture": "看软件架构"
       },
       "code": {
         "title": "正在看的代码",
@@ -176,9 +188,17 @@
         "title": "手册正文",
         "writing": "正在写",
         "reading": "正在对照依据重读"
+      },
+      "chats": {
+        "label": "同时在核对",
+        "open": "还有 {{count}} 个问题",
+        "done": "这部分查完了",
+        "files": "{{count}} 个文件",
+        "sum": "汇总"
       }
     },
     "phase": {
+      "read": "正在通读代码",
       "plan": "正在安排章节",
       "check": "正在代码里查“{{title}}”",
       "write": "正在写“{{title}}”",
@@ -186,6 +206,8 @@
       "build": "正在生成 Word 文件"
     },
     "doing": {
+      "purpose": "正在判断这些文件各负责什么",
+      "sum": "正在汇总软件由哪几部分组成",
       "plan": "正在安排章节",
       "search": "在代码里查找 {{text}}",
       "files": "在找文件 {{text}}",
@@ -209,6 +231,8 @@
     },
     "log": {
       "started": "开始写手册",
+      "described": "又弄清了 {{count}} 处代码负责什么（{{done}}/{{total}}）",
+      "overview": "代码通读完了，软件架构已经记下来",
       "found": "查到：{{question}}（{{file}} 第 {{line}} 行）",
       "told": "查到：{{question}}",
       "none": "产品没有这一项：{{question}}",
@@ -311,7 +335,11 @@
         "light": "浅色",
         "dark": "深色"
       },
-      "version": "版本 {{version}}"
+      "version": "版本 {{version}}",
+      "checkChats": {
+        "title": "同时核对",
+        "hint": "通读和核对代码时同时开几个对话。写好几章时各查一章，省时间最明显；只写一章时分着查它的问题，快得不多，用量会多一些。模型服务限制请求时会自动减少，不用改这里。"
+      }
     },
     "quit": {
       "title": "手册还在写",

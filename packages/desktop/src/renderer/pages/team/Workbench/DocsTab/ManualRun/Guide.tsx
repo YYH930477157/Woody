@@ -7,46 +7,55 @@
 /** What tells the user where the manual is, what comes next, and what the numbers mean. */
 
 import React from 'react';
-import { Tag, Tooltip } from '@arco-design/web-react';
+import { Button, Tag, Tooltip } from '@arco-design/web-react';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { Check } from '@renderer/components/icons';
-import type { ManualState, ManualView } from '@/common/types/todo/manualRun';
+import type { ManualDrive, ManualState, ManualView } from '@/common/types/todo/manualRun';
 import { MANUAL_K, manualError } from './useManualRun';
 
 export type Shown = NonNullable<ManualState['drive']>['state'] | 'draft' | 'idle';
 
 export const isChecked = ({ placed, checked }: ManualView): boolean => placed && checked.done === checked.total;
 
+/** The code is read through, or the manual planned: whatever is known of a manual is about the one before. */
+const isEarly = (drive: ManualDrive | null): drive is ManualDrive =>
+  drive?.step?.kind === 'plan' || (drive?.step?.kind === 'read' && drive.state !== 'done');
+
 /** What the state means to the user: a manual can also be in work without Woody handing it out. */
 export function shownState({ run, drive }: ManualState): Shown {
   if (drive?.state === 'running') return 'running';
   // A new manual that could not be planned: the one before it is still there, but not what the user asked for.
-  if (drive?.step?.kind === 'plan' && ['stopped', 'stuck', 'failed'].includes(drive.state)) return drive.state;
+  if (isEarly(drive) && ['stopped', 'stuck', 'failed'].includes(drive.state)) return drive.state;
   if (run?.built) return run.built.draft ? 'draft' : 'done';
   return drive && drive.state !== 'done' ? drive.state : 'idle';
 }
 
-const STEPS = ['check', 'write', 'finish'] as const;
+const STEPS = ['read', 'check', 'write', 'finish'] as const;
 
-/** Check, write, done: the one in work is marked, with how far it is. */
-export function ManualSteps({ state: { run, drive }, shown }: { state: ManualState; shown: Shown }) {
+/** Read, check, write, done: the one in work is marked, with how far it is. */
+export function ManualSteps({ state: { run, drive, overview }, shown }: { state: ManualState; shown: Shown }) {
   const { t } = useTranslation();
   const text = (key: string, values?: Record<string, number>) => t(`${MANUAL_K}.steps.${key}`, values);
-  const planning = !run || drive?.step?.kind === 'plan';
+  const reading = drive?.step?.kind === 'read';
+  const planning = !run || reading || drive?.step?.kind === 'plan';
   const checked = !planning && isChecked(run);
-  const at = !checked ? 0 : run.built ? 2 : 1;
+  // A manual from before the code was read through has nothing to show for that.
+  const steps = STEPS.filter((step) => step !== 'read' || reading || overview);
+  const now: (typeof STEPS)[number] = reading ? 'read' : !checked ? 'check' : run.built ? 'finish' : 'write';
+  const at = steps.indexOf(now);
   const notes: Record<(typeof STEPS)[number], string> = {
-    check: planning ? text('planning') : text('count', run.checked),
+    read: reading && overview?.reading ? text('count', overview.reading) : '',
+    check: reading ? '' : planning ? text('planning') : text('count', run.checked),
     write: checked ? text('count', run.written) : '',
     finish: !planning && run.built?.draft ? t(`${MANUAL_K}.state.draft`) : '',
   };
   return (
     <ol className='m-0 p-0 list-none flex' data-testid='manual-run-steps'>
-      {STEPS.map((step, index) => {
+      {steps.map((step, index) => {
         const done = index < at || shown === 'done';
-        const now = index === at && !done;
-        const mark = now
+        const isNow = index === at && !done;
+        const mark = isNow
           ? shown === 'failed'
             ? 'bg-danger text-white'
             : 'bg-primary text-white'
@@ -60,16 +69,16 @@ export function ManualSteps({ state: { run, drive }, shown }: { state: ManualSta
           <li
             key={step}
             className='flex-1 min-w-0 flex flex-col items-center text-center'
-            aria-current={now ? 'step' : undefined}
+            aria-current={isNow ? 'step' : undefined}
           >
             <span className='self-stretch flex items-center gap-6px'>
               {line(index <= at, index === 0)}
               <span className={`shrink-0 size-20px rd-full flex items-center justify-center text-12px ${mark}`}>
                 {done ? <Check theme='outline' size='12' fill='currentColor' /> : index + 1}
               </span>
-              {line(index < at, index === STEPS.length - 1)}
+              {line(index < at, index === steps.length - 1)}
             </span>
-            <span className={`mt-4px text-12px leading-18px ${now ? 'font-600 text-t-primary' : 'text-t-secondary'}`}>
+            <span className={`mt-4px text-12px leading-18px ${isNow ? 'font-600 text-t-primary' : 'text-t-secondary'}`}>
               {text(step)}
             </span>
             <span className='text-12px leading-16px text-t-tertiary' data-testid={`manual-run-step-${step}`}>
@@ -82,6 +91,46 @@ export function ManualSteps({ state: { run, drive }, shown }: { state: ManualSta
   );
 }
 
+/** What one chat is at. Files of the code have no title, and what they are together has none of these. */
+function stepText(t: TFunction, { kind, title, points, position, total }: NonNullable<ManualDrive['step']>): string {
+  const name = title || (kind === 'read' ? (points[0] ?? '') : '');
+  return t(`${MANUAL_K}.step.${kind === 'read' && !name ? 'reading' : kind}`, { title: name, position, total });
+}
+
+/** What each chat does. Several check the code at the same time, and every one can wait for the user. */
+export function ManualLanes({ drive, onOpen }: { drive: ManualDrive; onOpen: (conversation_id: string) => void }) {
+  const { t } = useTranslation();
+  const isOne = drive.others.length === 0;
+  return [drive, ...drive.others].map(({ id, step, conversation_id, approval, message }) => (
+    <div key={id} className='flex flex-col gap-2px text-12px' data-testid='manual-run-lane'>
+      <div className='flex items-center gap-6px min-w-0'>
+        {step && (
+          <span className='min-w-0 text-t-secondary break-words' data-testid='manual-run-step'>
+            {stepText(t, step)}
+          </span>
+        )}
+        {!isOne && conversation_id && (
+          <Button size='mini' type='text' data-testid='manual-run-lane-chat' onClick={() => onOpen(conversation_id)}>
+            {t(`${MANUAL_K}.openChat`)}
+          </Button>
+        )}
+      </div>
+      {approval && (
+        <div className='text-warning' data-testid='manual-run-approval'>
+          {t(`${MANUAL_K}.approval`)}
+        </div>
+      )}
+      {message && (
+        <div className='text-warning break-words' data-testid='manual-run-message'>
+          {message.startsWith('manualRun.')
+            ? manualError(t, new Error(message))
+            : t(`${MANUAL_K}.retrying`, { message })}
+        </div>
+      )}
+    </div>
+  ));
+}
+
 /** One sentence: what is going on, or what the user does next. */
 export function guidance(t: TFunction, { run, drive }: ManualState, shown: Shown): string {
   const next = (key: string, values?: Record<string, number>) => t(`${MANUAL_K}.next.${key}`, values);
@@ -91,6 +140,7 @@ export function guidance(t: TFunction, { run, drive }: ManualState, shown: Shown
     case 'running':
       // Between two pieces there is no step for a moment.
       if (!drive?.step) return next(run && isChecked(run) ? 'writing' : checking);
+      if (drive.step.kind === 'read') return next('reading');
       return next(['plan', 'place', 'check'].includes(drive.step.kind) ? checking : 'writing');
     case 'done':
       if (run!.fresh === 0) return next(run!.update ? (run!.list ? 'updated' : 'updatedCode') : 'done');

@@ -8,15 +8,16 @@
 
 import type { TFunction } from 'i18next';
 import type { ManualDetail, ManualDrive, ManualPart, ManualPoint } from '@/common/types/todo/manualRun';
-import type { Doing } from '../../../shared/types';
+import type { Doing, Working } from '../../../shared/types';
 import { chapterName, questionText } from '../../../shared/words';
 import type { Playback, Scene } from '../../hooks/usePlayback';
 
-export type Phase = 'plan' | 'check' | 'write' | 'review' | 'build';
+export type Phase = 'read' | 'plan' | 'check' | 'write' | 'review' | 'build';
 
 const PHASE_OF_SCENE: Record<Scene['kind'], Phase> = { answer: 'check', block: 'write', tick: 'review' };
 type StepKind = NonNullable<ManualDrive['step']>['kind'];
 const PHASE_OF_STEP: Record<StepKind, Phase> = {
+  read: 'read',
   plan: 'plan',
   place: 'plan',
   check: 'check',
@@ -33,10 +34,28 @@ export function phaseOf(scene: Scene | null, drive: ManualDrive | null, part: Ma
   return 'plan';
 }
 
-/** The chapter in front: that of the scene, or the one in work. */
-export function partInFront(detail: ManualDetail | null, scene: Scene | null): ManualPart | null {
+/**
+ * The chat in front: the one the user chose, the one shown before, or the first. What is played decides on the
+ * chapter, and no chat is in front when none is at that one any more.
+ */
+export function chatInFront(
+  working: readonly Working[],
+  scene: Scene | null,
+  { chosen, before }: { chosen: number | null; before: number | null }
+): Working | null {
+  const isShown = ({ part }: Working): boolean => !scene || part === scene.part;
+  return (
+    working.find((chat) => chat.id === chosen && isShown(chat)) ??
+    working.find((chat) => chat.id === before && isShown(chat)) ??
+    working.find(isShown) ??
+    null
+  );
+}
+
+/** The chapter in front: that of the scene, that of the chat in front, or the one in work. */
+export function partInFront(detail: ManualDetail | null, scene: Scene | null, chat: Working | null): ManualPart | null {
   if (!detail) return null;
-  const id = scene?.part ?? detail.now?.part;
+  const id = scene?.part ?? (chat?.part || detail.now?.part);
   return detail.parts.find((part) => part.id === id) ?? null;
 }
 
@@ -78,6 +97,7 @@ export function actionOf(
 /** Which of the drawings stands for it. */
 export function glyphOf(scene: Scene | null, doing: Doing | null, phase: Phase): 'search' | 'match' | Phase {
   if (scene?.kind === 'answer') return 'match';
+  if (phase === 'read') return 'search';
   if (phase === 'check') return doing?.kind === 'hand' ? 'match' : 'search';
   return phase;
 }

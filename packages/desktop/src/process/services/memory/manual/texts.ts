@@ -379,6 +379,18 @@ const knownOf = (run: ManualRun, module: ManualModule): string[] => [
   }),
 ];
 
+const ELSEWHERE_SHOWN = 60;
+const ELSEWHERE_CHARS = 60;
+/** The entries of a module that are in other pieces: whoever does this one would take them for something new. */
+function elsewhereText(run: ManualRun, { module, refs }: CheckUnit): string[] {
+  const others = itemsOf(run, module).filter((item) => !refs.includes(item.ref) && !item.struck);
+  if (others.length === 0) return [];
+  const names = others.slice(0, ELSEWHERE_SHOWN).map(({ title }) => clip(oneLine(title), ELSEWHERE_CHARS));
+  return [
+    `Other entries of this module, checked in pieces of their own, maybe at this moment. The list has them, so they are no extra: ${names.join('; ')}${others.length > names.length ? ' …' : ''}`,
+  ];
+}
+
 export function checkText(
   run: ManualRun,
   unit: CheckUnit,
@@ -461,6 +473,7 @@ export function checkText(
       : []),
     ...typesText(run, table),
     `extra: what the build has, a user would notice, and the list does not mention. It goes in the manual, so leave out what a customer has no use for: ${NOT_FOR_CUSTOMERS}. Give {"title", "text" (for the reader of the manual: what it does, how it is operated, its default and range), "evidence"}. When it is a row that a detail table lacks, also "row": {"after": "<ref of the row it belongs after>", "cells": {"<column>": "<value>"}} with every column a reader needs.`,
+    ...elsewhereText(run, unit),
     ...reportedText(run, unit.module.name),
     'value, cells, details, title and text are words for the manual: no file, line number, function, variable or macro in them. Those go in evidence and note only.',
     'seen is compared with the file, and the line must be compiled in this build. compile_status tells what is compiled and what a macro is worth.',

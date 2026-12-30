@@ -10,7 +10,16 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { ChapterLabel } from '@/common/types/todo/docStandards';
 import { openWord } from '@process/services/memory/manual/office/template';
-import { ANSWERS, DISPLAY_CHAPTER, EVENTS_CHAPTER, listFile, makeProject, planFor, submitAll } from './fixtures';
+import {
+  ANSWERS,
+  DISPLAY_CHAPTER,
+  EVENTS_CHAPTER,
+  listFile,
+  makeProject,
+  planFor,
+  submitAll,
+  describeCode,
+} from './fixtures';
 
 /** A manual of only some modules of the list, as the user chose in the workbench or told the expert. */
 
@@ -32,6 +41,7 @@ const DISPLAY_ANSWERS = Object.fromEntries(Object.entries(ANSWERS).filter(([unit
 /** What the workbench does for the user's choice. */
 async function ordered(modules: string[] | undefined, labels = LABELS): Promise<Project> {
   const project = await makeProject(root, labels);
+  await describeCode(root);
   const { output } = planFor(root);
   const types = ['单相', '三相'];
   project.service.order(root, { list: path.join(root, 'list.xlsx'), types, output, modules, review: false });

@@ -7,7 +7,7 @@
 /** A manual in work in all its parts: what was asked of the code, what it answered, and what is written. */
 
 import type { ManualBlock, ManualDetail, ManualPart, ManualPoint } from '@/common/types/todo/manualRun';
-import { checkUnits } from '../checks';
+import { checkUnits, type CheckUnit } from '../checks';
 import { openQuestions } from '../checks/answers';
 import {
   codeText,
@@ -125,6 +125,13 @@ export function blocksOf(content: readonly Content[], tables: Record<string, Fil
   });
 }
 
+/** What a piece of the check looks for, by the ids of its points. */
+export const pointsIn = ({ refs, unsupported, questions }: CheckUnit): string[] => [
+  ...refs,
+  ...unsupported,
+  ...questions.map(({ id }) => id),
+];
+
 export type DetailChapter = {
   title: string;
   ready: { content: Content[]; tables: Record<string, FilledTable>; problems: string[] } | null;
@@ -163,10 +170,7 @@ export function detailOf(
       };
     });
   const [unit] = open;
-  if (unit) {
-    const points = [...unit.refs, ...unit.unsupported, ...unit.questions.map(({ id }) => id)];
-    return { stamp, parts, now: { part: unit.module.chapter, points } };
-  }
+  if (unit) return { stamp, parts, now: { part: unit.module.chapter, points: pointsIn(unit) } };
   const next = parts.find(({ needs }) => needs === 'write' || needs === 'review');
   return { stamp, parts, now: next ? { part: next.id, points: [] } : null };
 }

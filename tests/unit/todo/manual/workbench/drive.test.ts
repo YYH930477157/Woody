@@ -22,6 +22,7 @@ import {
   planFor,
   submitAll,
   translate,
+  describeCode,
 } from '../fixtures';
 
 const PORT = ['红外口', 'C-1', '是', '通信', '', '', '可以通过红外口读数', ''];
@@ -32,6 +33,7 @@ beforeEach(async () => {
   ended.mockClear();
   root = await fs.mkdtemp(path.join(os.tmpdir(), 'manual-workbench-'));
   project = await makeProject(root);
+  await describeCode(root);
 });
 afterEach(async () => {
   await fs.rm(root, { recursive: true, force: true });
@@ -55,7 +57,7 @@ function makeAgent(handIn: Record<string, unknown> = {}) {
       await project.call({ op: 'start', data: plan });
       return '';
     }
-    const unit = /(?:check|write|review)-[\d-]*\d/.exec(text)![0];
+    const unit = /(?:read|check|write|review)-(?:all|[\d-]*\d)/.exec(text)![0];
     chats[index].units.push(unit);
     const answers: Record<string, unknown> = {
       ...ANSWERS,
@@ -83,10 +85,83 @@ function makeAgent(handIn: Record<string, unknown> = {}) {
   };
 }
 const driveWith = (conversations: ReturnType<typeof makeAgent>['conversations']) =>
-  createManualDrive({ manual: project.service, conversations, t: translate, wait: async () => {}, ended });
+  createManualDrive({
+    manual: project.service,
+    conversations,
+    t: translate,
+    wait: async () => {},
+    // One after the other; see parallel.test.ts for several at a time.
+    chats: () => 1,
+    ended,
+  });
 const ended = vi.fn();
 const settled = (drive: ReturnType<typeof driveWith>, state: string) =>
   vi.waitFor(() => expect(drive.state(root)?.state).toBe(state), { timeout: 10_000 });
+
+describe('reading the code through', () => {
+  const FILES = ['src/display.c', 'src/event.c'];
+  const said = (files: string[]) => files.map((file) => ({ path: file, text: `负责 ${file} 的事` }));
+  beforeEach(async () => {
+    await fs.rm(path.join(root, '.woody'), { recursive: true });
+  });
+
+  it('comes before the plan, and leaves a document and hints for whoever looks something up', async () => {
+    const agent = makeAgent();
+    const works = agent.conversations.turn.getMockImplementation()!;
+    const begun: string[] = [];
+    let files: string[] = [];
+    agent.conversations.turn.mockImplementation((id, text) => {
+      begun.push(drive.state(root)!.step!.kind);
+      if (!text.includes('read-1')) return works(id, text);
+      files = drive.state(root)!.step!.points;
+      const data = { files: said(files), about: '电能表的软件', folders: [] };
+      return {
+        answer: project.call({ op: 'submit', unit: 'read-1', data }).then(() => ''),
+        cancel: async () => {},
+      };
+    });
+    const drive = driveWith(agent.conversations);
+    drive.start('team', root, order());
+    await settled(drive, 'done');
+    expect(begun.slice(0, 3)).toEqual(['read', 'plan', 'check']);
+    expect(files).toEqual(expect.arrayContaining(FILES.slice(0, 1)));
+    expect(await project.service.overview(root)).toMatchObject({ source: 'generated', total: files.length });
+    expect(agent.chats[0]).toMatchObject({ name: '用户手册：通读代码', archived: true });
+  });
+
+  it('is left out when nobody gets it done: a manual is worth more than its hints', async () => {
+    const agent = makeAgent({ 'read-1': { files: [] } });
+    const drive = driveWith(agent.conversations);
+    drive.start('team', root, order());
+    await settled(drive, 'done');
+    expect(agent.chats[0].units).toEqual(['read-1', 'read-1', 'read-1']);
+  });
+
+  it('is left out when its document cannot be kept', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    // A folder is in the way of the file.
+    await fs.mkdir(path.join(root, '.woody/manual/overview.json'), { recursive: true });
+    const agent = makeAgent();
+    const drive = driveWith(agent.conversations);
+    drive.start('team', root, order());
+    await settled(drive, 'done');
+    expect(agent.chats[0].name).toBe('用户手册：定计划');
+    expect(warn).toHaveBeenCalledOnce();
+    warn.mockRestore();
+  });
+
+  it('is not done with a document of the user', async () => {
+    const file = path.join(root, 'ours.md');
+    await fs.writeFile(file, '- display.c：负责轮显');
+    await project.service.setOverview(root, file);
+    const agent = makeAgent();
+    const drive = driveWith(agent.conversations);
+    drive.start('team', root, order());
+    await settled(drive, 'done');
+    expect(agent.chats[0].name).toBe('用户手册：定计划');
+    expect((await project.service.overviewText(root)).text).toContain('负责轮显');
+  });
+});
 
 describe('handing out the work on a manual', () => {
   it('goes from the plan to the files by itself, with a fresh chat for every chapter and every two pieces of a check', async () => {
@@ -190,7 +265,7 @@ describe('handing out the work on a manual', () => {
       const wait = async (ms: number) => void waits.push(ms);
       const t = (...[key, values]: Parameters<typeof translate>) =>
         key.startsWith('conversation.') ? key : translate(key, values);
-      return createManualDrive({ manual: project.service, conversations, t, wait });
+      return createManualDrive({ manual: project.service, conversations, t, wait, chats: () => 1 });
     };
 
     it('stops at once when only the user can help, and says what to do', async () => {

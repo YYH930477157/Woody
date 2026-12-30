@@ -11,8 +11,9 @@ const CHECKED = 0.55;
 const WRITTEN = 0.85;
 /** The second reader found something, and it is being corrected. */
 const READ = 0.93;
-/** The plan at the beginning, and the Word file at the end. */
-const PLANNED = 2;
+/** Reading the code through and the plan at the beginning, and the Word file at the end. */
+const READ_THROUGH = 5;
+const PLANNED = 6;
 const BEFORE_BUILD = 97;
 
 /** How far one chapter is, from 0 to 1. */
@@ -28,7 +29,14 @@ export function shareOf({ needs, points, remarks }: ManualPart): number {
 export function percentOf(state: ManualState | null, detail: ManualDetail | null): number {
   if (state?.run?.built && state.drive?.state !== 'running') return 100;
   const parts = detail?.parts ?? [];
-  if (parts.length === 0) return state?.drive ? 1 : 0;
+  const step = state?.drive?.state === 'done' ? undefined : state?.drive?.step?.kind;
+  // Before a manual is planned, whatever chapters there are belong to the one before.
+  if (parts.length === 0 || step === 'read' || step === 'plan') {
+    if (!state?.drive) return 0;
+    if (step !== 'read') return state.overview ? READ_THROUGH : 1;
+    const { done, total } = state.overview?.reading ?? { done: 0, total: 0 };
+    return total > 0 ? 1 + Math.floor(((READ_THROUGH - 1) * done) / total) : 1;
+  }
   const share = parts.reduce((sum, part) => sum + shareOf(part), 0) / parts.length;
   return Math.min(99, Math.round(PLANNED + (BEFORE_BUILD - PLANNED) * share));
 }

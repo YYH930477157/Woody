@@ -188,26 +188,58 @@ export type ManualView = {
   edited: boolean;
 };
 
-/** How far Woody is with handing out the work, piece by piece. */
-export type ManualDrive = {
-  /** `stuck`: a piece was not finished after several tries. */
-  state: 'running' | 'stopped' | 'stuck' | 'failed' | 'done';
+/** The document that says what every file of the code is for. It is there before anything is looked up. */
+export type ManualOverview = {
+  /** Its full path. */
+  file: string;
+  /** Woody keeps one it generated up to date; one the user imported or changed is theirs. */
+  source: 'generated' | 'imported' | 'edited';
+  /** What the file was called that the user imported; empty for any other. */
+  name: string;
+  /** Files of code it says something about, of all there are. */
+  described: number;
+  total: number;
+  /** What is read through at the moment, a library counting as one; null at any other time. */
+  reading: { done: number; total: number } | null;
+  updated_at: number;
+};
+/** The document itself, and what it says by file. */
+export type ManualOverviewText = { text: string; entries: { files: string[]; text: string }[] };
+
+/** One of the places where a chat works on a manual, and what it does there. */
+export type ManualLane = {
+  /** Stays the same when another chat takes the place. */
+  id: number;
   step: {
-    kind: 'plan' | 'place' | 'check' | 'write' | 'review' | 'build';
+    kind: 'read' | 'plan' | 'place' | 'check' | 'write' | 'review' | 'build';
     title: string;
     position: number;
     total: number;
+    /** The chapter it is about, by its id in the template; empty for work on the whole manual. */
+    part: string;
+    /** The points a check looks for there, or the files that are read through. */
+    points: string[];
   } | null;
   /** The chat that works on the piece, or did last. */
   conversation_id: string | null;
   /** The agent waits until the user allows a tool in that chat. */
   approval: boolean;
+  /** Why its last try failed. */
   message: string;
+};
+
+export type ManualDrive = ManualLane & {
+  /** `stuck`: a piece was not finished after several tries. */
+  state: 'running' | 'stopped' | 'stuck' | 'failed' | 'done';
+  /** Chats that check other pieces at the same time. */
+  others: ManualLane[];
 };
 
 export type ManualState = {
   /** The template a new manual is built from; `name` is that of the user's own file. */
   template: { builtin: BuiltinLanguage } | { name: string };
+  /** Null as long as nobody has read the code through or brought a document along. */
+  overview: ManualOverview | null;
   run: ManualView | null;
   drive: ManualDrive | null;
 };

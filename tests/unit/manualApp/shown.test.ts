@@ -12,9 +12,10 @@ import settings from '@renderer/services/i18n/locales/zh-CN/settings.json';
 import team from '@renderer/services/i18n/locales/zh-CN/team.json';
 import { mergedTexts, OWN, resourcesOf } from '../../../packages/manual-app/src/locales';
 import { piecesOf } from '../../../packages/manual-app/src/renderer/components/Rows';
-import { paceOf, scenesOf } from '../../../packages/manual-app/src/renderer/hooks/usePlayback';
-import { actionOf, partInFront, phaseOf } from '../../../packages/manual-app/src/renderer/pages/Work/view';
+import { paceOf, scenesOf, type Scene } from '../../../packages/manual-app/src/renderer/hooks/usePlayback';
+import { actionOf, chatInFront, partInFront, phaseOf } from '../../../packages/manual-app/src/renderer/pages/Work/view';
 import { percentOf } from '../../../packages/manual-app/src/shared/percent';
+import type { Working } from '../../../packages/manual-app/src/shared/types';
 import { chapterName, questionText } from '../../../packages/manual-app/src/shared/words';
 import { detail, drive, paragraph, part, point } from './fixtures';
 
@@ -48,6 +49,18 @@ describe('the progress in percent', () => {
     expect(percentOf(state(), all)).toBeLessThan(100);
     expect(percentOf(state({ run, drive: drive() }), all)).toBeLessThan(100);
     expect(percentOf(state({ run, drive: null }), all)).toBe(100);
+  });
+
+  it('begins with the reading of the code, whatever there is of a manual before', () => {
+    const step = { kind: 'read' as const, title: '', position: 1, total: 1, part: '', points: [] };
+    const overview = (done: number) =>
+      ({ described: 900, total: 1500, reading: { done, total: 10 } }) as ManualState['overview'];
+    const before = detail('1', part('C7', { needs: 'nothing' }));
+    const at = (done: number) => percentOf(state({ drive: drive({ step }), overview: overview(done) }), before);
+
+    expect([at(0), at(5), at(10)]).toEqual([1, 3, 5]);
+    const plan = { ...step, kind: 'plan' as const };
+    expect(percentOf(state({ drive: drive({ step: plan }), overview: overview(10) }), before)).toBe(5);
   });
 
   it('is none without a manual', () => {
@@ -123,11 +136,31 @@ describe('the line about what is going on', () => {
   it('is about what is played, before what is done', () => {
     const both = detail('1', part('C7'), part('C8'));
 
-    expect(partInFront(both, { ...about('Q1'), part: 'C8' })?.id).toBe('C8');
+    expect(partInFront(both, { ...about('Q1'), part: 'C8' }, null)?.id).toBe('C8');
     expect(phaseOf(about('Q1'), drive({ step: { kind: 'write', title: '', position: 1, total: 1 } }), null)).toBe(
       'check'
     );
-    expect(partInFront(detail('1'), null)).toBeNull();
+    expect(partInFront(detail('1'), null, null)).toBeNull();
+  });
+
+  it('keeps to one chat while several work, unless the user or what is played wants another', () => {
+    const chat = (id: number, about: string): Working => ({
+      id,
+      part: about,
+      title: '',
+      points: [],
+      doing: { kind: 'think', values: {}, code: null },
+    });
+    const working = [chat(1, 'C7'), chat(2, 'C8')];
+    const front = (scene: Scene | null, chosen: number | null = null, before: number | null = null) =>
+      chatInFront(working, scene, { chosen, before })?.id;
+    expect(front(null)).toBe(1);
+    expect(front(null, null, 2)).toBe(2);
+    expect(front(null, 1, 2)).toBe(1);
+    expect(front({ ...about('Q1'), part: 'C8' }, 1)).toBe(2);
+    // The answers of a chapter are still played when its chat is at another one.
+    expect(front({ ...about('Q1'), part: 'C9' }, 1, 2)).toBeUndefined();
+    expect(front(null, 8, 9)).toBe(1);
   });
 });
 

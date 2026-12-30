@@ -296,6 +296,8 @@ export type ManualRun = {
   results: Record<string, CheckResult>;
   /** Check units answered in full; a unit may hold nothing to answer but its extras. */
   units_done: string[];
+  /** How many chats check at the same time: the pieces of a manual of few chapters are cut for as many. */
+  chats?: number;
   extras: ExtraFeature[];
   /** The checklist of each chapter as it was at the start; a manual from before there were any has none. */
   guides?: Record<string, ChapterGuide>;

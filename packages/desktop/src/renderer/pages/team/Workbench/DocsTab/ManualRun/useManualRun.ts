@@ -35,6 +35,7 @@ const KNOWN = [
   'otherTemplate',
   'notWritten',
   'nothing',
+  'overviewUnreadable',
 ];
 const LIST_ERRORS = ['manual.noMainSheet', 'manual.noSuchSheet', 'unreadable'];
 

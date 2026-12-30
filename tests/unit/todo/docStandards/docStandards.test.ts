@@ -36,6 +36,13 @@ describe('the document standards store', () => {
     const data = store().get();
     expect(data.standards).toEqual({ manual: { kind: 'manual', rules: '', template: null, updated_at: 0 } });
     expect(data.code_guide).toBe('');
+    expect(data.check_chats).toBe(3);
+  });
+
+  it('keeps how many chats check at the same time, and takes no other number', () => {
+    expect(store().save({ check_chats: 1 }).check_chats).toBe(1);
+    for (const check_chats of [0, 4, 1.5]) expect(store().save({ check_chats }).check_chats).toBe(1);
+    expect(store().save({ code_guide: 'x' }).check_chats).toBe(1);
   });
 
   it('saves the rules and the code guide, each without touching the other', () => {

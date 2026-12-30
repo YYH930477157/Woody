@@ -102,6 +102,8 @@ export type DocStandards = {
   standards: Record<DocStandardKind, DocStandard>;
   /** Where the code keeps the defaults the documents report. */
   code_guide: string;
+  /** How many chats check the code for a manual at the same time; a matter of this computer, never exported. */
+  check_chats: number;
   updated_at: number;
 };
 
@@ -110,7 +112,13 @@ export type DocStandardsSaveParams = {
   rules?: Partial<Record<DocStandardKind, string>>;
   format?: Partial<Record<DocStandardKind, DocFormat>>;
   code_guide?: string;
+  check_chats?: number;
 };
+
+/** Most chats that check the code for a manual at the same time, and as many as there are unless the user wants fewer. */
+export const CHECK_CHATS_MAX = 3;
+export const isCheckChats = (value: unknown): value is number =>
+  Number.isInteger(value) && Number(value) >= 1 && Number(value) <= CHECK_CHATS_MAX;
 
 /** Longest rules and code guide kept (characters). */
 export const DOC_RULES_MAX = 30_000;

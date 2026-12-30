@@ -26,13 +26,18 @@ import {
   type ManualDecisions,
   type ManualDetail,
   type ManualListInfo,
+  type ManualOverview,
+  type ManualOverviewText,
   type ManualQuestions,
   type ManualView,
 } from '@/common/types/todo/manualRun';
-import { acceptCheck, chatOf, checkUnits, type CheckUnit } from './checks';
+import { acceptCheck, checkUnits, type CheckUnit } from './checks';
 import { acceptAnswers, openQuestions } from './checks/answers';
 import type { CompiledLines } from './checks/evidence';
 import { areaNames, chaptersWithoutBeyond, matchGuides, planGuides, sameName } from './checks/guides';
+import { createCodeOverview } from './checks/overview';
+import { softwareText } from './checks/overview/texts';
+import { chatOf, pickUnit, type Picking } from './checks/pick';
 import { createPlaceFinder, topicsOf } from './checks/places';
 import { rowsForNone, typesOfPlan } from './checks/variants';
 import { featureCards, layoutOf, type WhereToLook } from './checks/where';
@@ -90,7 +95,7 @@ import {
 import { compareCode, takeSnapshot, type CodeSnapshot, type IsOff, type SnapshotBuild } from './update/codeChanges';
 import { takenInBy } from './update/headers';
 import { countRecheck, inChapters, outlineOf, rebase, restoreDecisions, type UpdateInput } from './update/rebase';
-import { detailOf } from './workbench/detail';
+import { detailOf, pointsIn } from './workbench/detail';
 import { listInfoOf, questionsOf, viewOf } from './workbench/view';
 import { changedSince, factsBy, owedRefs, prepareChapter, readChapter, submissionProblems } from './writing';
 
@@ -109,6 +114,8 @@ export type ManualDependencies = {
   beyond?: () => string;
   /** What the document standards say about where things are in the code. */
   codeGuide?: () => string;
+  /** How many chats check a new manual at the same time; its pieces are cut for one without it. */
+  chats?: () => number;
   /** What the user speaks, for questions to them in a manual of another language. */
   spoken?: () => BuiltinLanguage;
   /** Fonts, headings and tables as ticked in the document standards. */
@@ -162,9 +169,10 @@ export type ManualOrder = {
 
 /** The next piece of work; `group` is what one conversation can do in a row. */
 export type ManualStep =
-  | { kind: 'plan' | 'decide' | 'build' }
+  /** `wait`: what is left to check builds on the pieces others are working on. */
+  | { kind: 'plan' | 'decide' | 'build' | 'wait' }
   | {
-      kind: 'place' | 'check' | 'write' | 'review';
+      kind: 'read' | 'place' | 'check' | 'write' | 'review';
       unit: string;
       group: string;
       title: string;
@@ -172,6 +180,9 @@ export type ManualStep =
       total: number;
       /** Entries of a check that have no result yet; 0 for a chapter. */
       left: number;
+      /** The chapter it is for, and what a check looks for there, or the files that are read through. */
+      part: string;
+      points: string[];
     };
 
 const KEY = 'team.workbench.docs.manualRun';
@@ -280,6 +291,18 @@ export function createManualService(deps: ManualDependencies) {
   const orders = new Map<string, ManualOrder>();
   /** Projects where Woody hands out the pieces, so an agent ends its turn after each. */
   const driven = new Set<string>();
+  /** Projects whose code is to be read through before the work begins. */
+  const unread = new Set<string>();
+  const overview = createCodeOverview({
+    language: () => deps.spoken?.() ?? 'en',
+    words: () => ({
+      title: t(`${KEY}.overview.title`),
+      origin: t(`${KEY}.overview.origin`),
+      folder: (count) => t(`${KEY}.overview.folder`, { count }),
+      separator: t(`${KEY}.overview.separator`),
+    }),
+    chats: () => deps.chats?.() ?? 1,
+  });
 
   const keyOf = (workspace: string): string => path.resolve(workspace).toLowerCase();
   const goOn = (workspace: string): string =>
@@ -402,25 +425,29 @@ export function createManualService(deps: ManualDependencies) {
       await readCode(workspace, run, { label: null, inputs });
       await save(workspace, run);
     }
-    const [cards, code] = await Promise.all([
+    const [cards, code, known] = await Promise.all([
       featureCards(workspace),
       unit.module.chapter ? null : readSnapshot(workspace, run),
+      overview.known(workspace),
     ]);
-    return { codeGuide: deps.codeGuide?.() ?? '', cards, guidesOf: guidesOf(run), sources: code?.sources ?? null };
+    const sources = code?.sources ?? null;
+    return { codeGuide: deps.codeGuide?.() ?? '', cards, guidesOf: guidesOf(run), sources, known };
   };
 
   const survey = async (workspace: string, request: ManualRequest): Promise<Reply> => {
     const order = orderOf(workspace);
     const given = order?.list ?? request.list ?? '';
-    const [list, word, build, builds] = await Promise.all([
+    const [list, word, build, builds, known] = await Promise.all([
       readList(given && path.resolve(workspace, given), order ? order.sheet : request.sheet),
       openTemplate(undefined, order?.language),
       deps.build(workspace, order?.build),
       deps.builds?.(workspace) ?? [],
+      overview.known(workspace),
     ]);
+    const software = softwareText(known).join('\n');
     const run = order ? null : await load(workspace);
     const note = order
-      ? `\n\nThe manual is for all types of the product together${order.types.length ? ` (${order.types.join(', ')})` : ''}, and the user already chose the output file (${path.basename(order.output)}): leave types and output out of data and do not ask.`
+      ? `${software}\n\nThe manual is for all types of the product together${order.types.length ? ` (${order.types.join(', ')})` : ''}, and the user already chose the output file (${path.basename(order.output)}): leave types and output out of data and do not ask.`
       : run
         ? `\n\nThis project already has a manual in work (${run.plan.output}): call next to go on with it, update to bring it to a new list or new code, or start with restart: true to give it up.`
         : '';
@@ -665,6 +692,7 @@ export function createManualService(deps: ManualDependencies) {
       list,
       results: {},
       units_done: [],
+      ...(deps.chats ? { chats: deps.chats() } : {}),
       extras: [],
       confirm: null,
       decisions: null,
@@ -1019,7 +1047,25 @@ export function createManualService(deps: ManualDependencies) {
     };
   };
 
+  /** The chats that read the code through; null when the call is about something else. */
+  const reading = async (workspace: string, { op, unit = '', data }: ManualRequest): Promise<Reply | null> => {
+    if (!unit.startsWith('read-')) {
+      if (!overview.isReading(workspace) || !driven.has(keyOf(workspace))) return null;
+      return refuse('The code is being read through. Give unit: the one your message names, such as "read-1".');
+    }
+    if (op === 'next')
+      return {
+        text: (await overview.next(workspace, unit)) ?? `There is nothing to read for ${unit}. ${goOn(workspace)}`,
+      };
+    const problems = await overview.submit(workspace, unit, data);
+    return problems.length > 0
+      ? { error: true, text: `What fits is saved. Submit the rest again:\n${problemsText(problems)}` }
+      : { text: `Saved, ${unit} is done. ${goOn(workspace)}` };
+  };
+
   const next = async (workspace: string, request: ManualRequest): Promise<Reply> => {
+    const aboutFiles = await reading(workspace, request);
+    if (aboutFiles) return aboutFiles;
     const run = await current(workspace);
     if (request.unit?.startsWith('review-')) return review(workspace, run, request.unit);
     if (run.update && !run.update.placed) {
@@ -1027,7 +1073,12 @@ export function createManualService(deps: ManualDependencies) {
       return { text: placeText(run, word, withoutPlace(run.plan, run.list, word)) };
     }
     const units = checkUnits(run);
-    const unit = units.find((entry) => !run.units_done.includes(entry.id));
+    const open = units.filter((entry) => !run.units_done.includes(entry.id));
+    const asked = units.find((entry) => entry.id === request.unit);
+    if (asked && !open.includes(asked)) return { text: `${asked.id} is done. ${goOn(workspace)}` };
+    if (!asked && open.length > 1 && driven.has(keyOf(workspace)))
+      return refuse('Give unit: the one your message names. Other chats check the other units at this moment.');
+    const unit = asked ?? open[0];
     if (unit) {
       const position = `check ${units.indexOf(unit) + 1} of ${units.length}`;
       const [label, where] = await Promise.all([deps.build(workspace, run.plan.build), whereFor(workspace, run, unit)]);
@@ -1170,6 +1221,8 @@ export function createManualService(deps: ManualDependencies) {
   };
 
   const submit = async (workspace: string, request: ManualRequest): Promise<Reply> => {
+    const aboutFiles = await reading(workspace, request);
+    if (aboutFiles) return aboutFiles;
     const run = await current(workspace);
     if (request.unit === 'place') return place(workspace, run, request.data);
     const unit = checkUnits(run).find((entry) => entry.id === request.unit);
@@ -1348,6 +1401,7 @@ export function createManualService(deps: ManualDependencies) {
         : {}),
     });
     next.plan = withGuideNames(next.plan);
+    if (deps.chats) next.chats = deps.chats();
     if (input.wishes) next.plan.wishes = input.wishes;
     const update = next.update!;
     if (language) next.plan.language = language;
@@ -1364,6 +1418,8 @@ export function createManualService(deps: ManualDependencies) {
     const { run, next, code } = await prepareUpdate(workspace, input);
     await saveWithCode(workspace, next, code, run);
     orders.delete(keyOf(workspace));
+    // The files that changed; a project without the document gets it with its next manual.
+    if (await overview.isKept(workspace)) unread.add(keyOf(workspace));
     return next;
   };
 
@@ -1437,21 +1493,48 @@ export function createManualService(deps: ManualDependencies) {
     return turn;
   };
 
-  /** The next piece of work, for the one who hands it out. */
-  const step = async (workspace: string): Promise<ManualStep> => {
-    const run = orders.has(keyOf(workspace)) ? null : await load(workspace);
+  /** The next piece of work, for the one who hands it out; `picking`: beside what others do. */
+  const step = async (
+    workspace: string,
+    picking: Picking = { taken: [], unit: null, group: null }
+  ): Promise<ManualStep> => {
+    const order = orders.get(keyOf(workspace));
+    const run = order ? null : await load(workspace);
+    if (unread.delete(keyOf(workspace))) {
+      const inputs = (await deps.inputs?.(workspace, order?.build ?? run?.plan.build)) ?? null;
+      await overview.begin(workspace, { label: null, inputs }).catch((error: unknown) => {
+        // The document helps to look things up; a manual can be written without it.
+        console.warn('[Manual] the code could not be read through:', error);
+      });
+    }
+    const files = overview.step(workspace, picking);
+    if (files === 'wait') return { kind: 'wait' };
+    if (files) {
+      // What the files are together is told by a chat that has read some of them already.
+      const isSum = files.points.length === 0 && picking.group?.startsWith('read-');
+      return { kind: 'read', group: isSum ? picking.group! : files.unit, part: '', ...files };
+    }
     if (!run) return { kind: 'plan' };
     if (run.update && !run.update.placed) {
-      return { kind: 'place', unit: 'place', group: 'place', title: '', position: 1, total: 1, left: 0 };
+      const only = { title: '', position: 1, total: 1, left: 0, part: '' };
+      return { kind: 'place', unit: 'place', group: 'place', ...only, points: [] };
     }
-    const units = checkUnits(run);
-    const at = units.findIndex((unit) => !run.units_done.includes(unit.id));
-    if (at >= 0) {
-      const { id, module, rest } = units[at];
-      const left =
-        units[at].refs.filter((ref) => !run.results[ref]).length + openQuestions(run, units[at].questions).length;
-      const title = module.name || t(`${KEY}.${rest.length > 0 ? 'rest' : 'changedCode'}`);
-      return { kind: 'check', unit: id, group: chatOf(id), title, position: at + 1, total: units.length, left };
+    const picked = pickUnit(run, picking);
+    if (picked === 'wait') return { kind: 'wait' };
+    if (picked) {
+      const { id, module, rest, refs, questions } = picked;
+      const units = checkUnits(run).map((unit) => unit.id);
+      return {
+        kind: 'check',
+        unit: id,
+        group: chatOf(id),
+        title: module.name || t(`${KEY}.${rest.length > 0 ? 'rest' : 'changedCode'}`),
+        position: units.indexOf(id) + 1,
+        total: units.length,
+        left: refs.filter((ref) => !run.results[ref]).length + openQuestions(run, questions).length,
+        part: module.chapter,
+        points: pointsIn(picked),
+      };
     }
     const chapters = chaptersFor(run, await openTemplate(run));
     // The code had nothing of what was asked for: a file without chapters would not say so.
@@ -1459,7 +1542,8 @@ export function createManualService(deps: ManualDependencies) {
     const piece = (kind: 'write' | 'review', index: number): ManualStep => {
       const unit = kind === 'write' ? chapters[index].unit : reviewUnit(chapters[index].unit);
       const title = chapterLabel(chapters[index].chapter);
-      return { kind, unit, group: unit, title, position: index + 1, total: chapters.length, left: 0 };
+      const place = { position: index + 1, total: chapters.length, left: 0 };
+      return { kind, unit, group: unit, title, ...place, part: chapters[index].module.chapter, points: [] };
     };
     const open = chapters.findIndex(
       ({ ready, text }) => !ready || ready.problems.length > 0 || (run.plan.review && !text.review)
@@ -1472,6 +1556,8 @@ export function createManualService(deps: ManualDependencies) {
   return {
     /** What the user chose in the workbench, for the plan an agent makes next; null takes it back. */
     order(workspace: string, order: ManualOrder | null): void {
+      if (order) unread.add(keyOf(workspace));
+      else unread.delete(keyOf(workspace));
       if (!order) orders.delete(keyOf(workspace));
       else if (order.list || !order.modules) orders.set(keyOf(workspace), order);
       else orders.set(keyOf(workspace), { ...order, modules: areaNames(checklists(), order.modules) });
@@ -1481,7 +1567,8 @@ export function createManualService(deps: ManualDependencies) {
       if (on) driven.add(keyOf(workspace));
       else driven.delete(keyOf(workspace));
     },
-    step: (workspace: string): Promise<ManualStep> => inTurn(workspace, () => step(workspace)),
+    step: (workspace: string, picking?: Picking): Promise<ManualStep> =>
+      inTurn(workspace, () => step(workspace, picking)),
     /** Goes on without a review that never came: it is a help, not a condition. */
     skipReview: (workspace: string, unit: string): Promise<void> =>
       inTurn(workspace, async () => {
@@ -1491,6 +1578,15 @@ export function createManualService(deps: ManualDependencies) {
         piece.text.review = 'skipped';
         await save(workspace, run);
       }),
+    /** Goes on without files that nobody could tell the purpose of. */
+    skipReading: (workspace: string, unit: string): Promise<void> =>
+      inTurn(workspace, async () => overview.skip(workspace, unit)),
+    /** The document on what every file is for; null without one. */
+    overview: (workspace: string): Promise<ManualOverview | null> => inTurn(workspace, () => overview.view(workspace)),
+    overviewText: (workspace: string): Promise<ManualOverviewText> => inTurn(workspace, () => overview.text(workspace)),
+    /** Takes a document of the user, or gives up the one there is. */
+    setOverview: (workspace: string, file: string | null): Promise<void> =>
+      inTurn(workspace, () => (file ? overview.import(workspace, file) : overview.forget(workspace))),
     /** The manual in work as the workbench shows it; null without one. */
     view: (workspace: string): Promise<ManualView | null> =>
       inTurn(workspace, async () => {

@@ -6,8 +6,9 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { ManualDetail, ManualPart } from '@/common/types/todo/manualRun';
+import type { ManualDetail, ManualOverview, ManualPart } from '@/common/types/todo/manualRun';
 import { shareOf } from '../../../shared/percent';
+import type { Working } from '../../../shared/types';
 import type { Playback } from '../../hooks/usePlayback';
 import Press from '../../components/Press';
 import { questionOf, titleOf, type Phase } from './view';
@@ -123,29 +124,42 @@ const stepOf = ({ needs, points }: ManualPart): number => {
 export default function Tasks({
   detail,
   front,
+  working,
   phase,
   isRunning,
   isBuilt,
   playback,
   onRead,
+  overview,
+  isReading,
+  onOverview,
 }: {
   detail: ManualDetail | null;
   front: ManualPart | null;
+  working: readonly Working[];
   phase: Phase;
   isRunning: boolean;
   isBuilt: boolean;
   playback: Playback;
   onRead: (part: ManualPart) => void;
+  overview: ManualOverview | null;
+  /** The code is read through at the moment. */
+  isReading: boolean;
+  onOverview: () => void;
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const list = useRef<HTMLOListElement>(null);
   const parts = detail?.parts ?? [];
-  const asked = new Set(detail?.now?.points);
+  const asked = new Set(working.length > 0 ? working.flatMap(({ points }) => points) : detail?.now?.points);
+  // Several chapters are checked at the same time; the one in front is open.
   const isDone = ({ needs, id }: ManualPart) =>
     ['nothing', 'empty'].includes(needs) && (id !== front?.id || !isRunning);
   const building = phase === 'build' && isRunning;
-  const done = parts.filter(isDone).length + (isBuilt ? 1 : 0);
+  const hasFiles = isReading || overview !== null;
+  const read = overview?.reading ?? { done: 0, total: 0 };
+  const done = parts.filter(isDone).length + (isBuilt ? 1 : 0) + (hasFiles && !isReading ? 1 : 0);
+  const all = parts.length + 1 + (hasFiles ? 1 : 0);
   // The chapter in work stays in sight while the user leaves the list alone.
   useEffect(() => {
     const task = list.current?.querySelector<HTMLElement>(`.${styles.now}`);
@@ -161,22 +175,35 @@ export default function Tasks({
         <span>{t('manualApp.work.tasks.title')}</span>
         {parts.length > 0 && (
           <span data-testid='tasks-count'>
-            {done} / {parts.length + 1}
+            {done} / {all}
           </span>
         )}
       </div>
       <ol ref={list} className={styles.tasks} data-testid='tasks'>
+        {hasFiles && (
+          <li className={`${styles.task} ${isReading ? styles.now : styles.done}`} data-testid='task-files'>
+            <Press className={styles.taskHead} disabled={!overview?.described} onClick={onOverview}>
+              <Dot share={isReading ? read.done / Math.max(1, read.total) : 1} />
+              <b>{t('manualApp.work.tasks.files')}</b>
+              <small>
+                {isReading ? t('manualApp.work.tasks.count', read) : t('manualApp.work.tasks.architecture')}
+              </small>
+            </Press>
+          </li>
+        )}
         {parts.length === 0 && <li className={styles.empty}>{t('manualApp.work.tasks.none')}</li>}
         {parts.map((part) => {
-          const isNow = !building && part.id === front?.id && !isBuilt;
+          const isFront = part.id === front?.id;
+          const isWorked = part.needs === 'check' && working.some((chat) => chat.part === part.id);
+          const isNow = !building && !isBuilt && (isFront || isWorked);
           const state: State = isNow ? 'now' : isDone(part) ? 'done' : 'wait';
-          const isOpen = open[part.id] ?? (isNow && isRunning);
+          const isOpen = open[part.id] ?? (isNow && isFront && isRunning);
           return (
             <Task
               key={part.id}
               part={part}
               state={state}
-              phase={phase}
+              phase={isFront ? phase : 'check'}
               asked={asked}
               playback={playback}
               isOpen={isOpen}

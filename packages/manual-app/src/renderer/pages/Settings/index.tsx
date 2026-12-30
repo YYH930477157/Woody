@@ -9,6 +9,7 @@ import { Button, Message, Spin } from '@arco-design/web-react';
 import { useTranslation } from 'react-i18next';
 import useSWR from 'swr';
 import { CodeGuide } from '@renderer/pages/team/Workbench/DocStandards';
+import CheckChats from '@renderer/pages/team/Workbench/DocStandards/CheckChats';
 import StandardPanel, { standardsError } from '@renderer/pages/team/Workbench/DocStandards/StandardPanel';
 import StandardsExchange from '@renderer/pages/team/Workbench/DocStandards/StandardsExchange';
 import { useStandards } from '@renderer/pages/team/Workbench/DocStandards/useStandards';
@@ -115,6 +116,9 @@ export default function Settings({ settings, model, version, onSettings, onModel
         </Section>
         <Section name='codeGuide'>
           {standards && <CodeGuide key={taken} standards={standards} onChange={update} />}
+        </Section>
+        <Section name='checkChats' testId='settings-check-chats'>
+          {standards && <CheckChats standards={standards} onChange={update} />}
         </Section>
         <Section name='look'>
           <div className='grid gap-12px'>

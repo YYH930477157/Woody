@@ -18,7 +18,7 @@ const SEGMENTS: Record<string, string> = {
   g: '8,20 16,20 18.5,22 16,24 8,24 5.5,22',
 };
 const LIT = ['abcdef', 'bc', 'abged', 'abgcd', 'fgbc', 'afgcd', 'afgedc', 'abc', 'abcdefg', 'abcdfg'];
-const MARKS = ['check', 'write', 'review', 'build'] as const;
+const MARKS = ['read', 'check', 'write', 'review', 'build'] as const;
 export type Mark = (typeof MARKS)[number];
 
 /** Hours, minutes and seconds as a clock shows them. */

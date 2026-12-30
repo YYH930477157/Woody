@@ -14,6 +14,7 @@ import type { CheckUnit } from '../index';
 const oneLine = (text: string): string => text.replace(/\s*\n\s*/g, ' / ').trim();
 const clip = (text: string, most: number): string => (text.length > most ? `${text.slice(0, most)}…` : text);
 const KNOWN_SHOWN = 240;
+const OTHERS_SHOWN = 90;
 
 /** What a customer has no use for, though the code has it: said to everyone who works on a manual. */
 export const NOT_FOR_CUSTOMERS =
@@ -74,6 +75,9 @@ export function questionsText(
     const answers = inUnit.has(id) ? [] : (run.answers?.[id] ?? []).filter(({ state }) => state === 'told');
     return answers.length ? [clip(`${id} ${text}: ${earlierAnswers(answers)}`, KNOWN_SHOWN)] : [];
   });
+  const others = (run.guides?.[unit.module.chapter]?.questions ?? []).filter(
+    (question) => !inUnit.has(question.id) && openQuestions(run, [question]).length > 0
+  );
   return [
     `The chapter is written from the answers to this checklist (${names.join(', ')}). Answer each line from the code: read all of the module${fromCode ? '' : ', not only what the entries of the list are about'}.`,
     ...(fromCode
@@ -100,6 +104,12 @@ export function questionsText(
       : []),
     ...(before.length
       ? ['', 'Answered before for this chapter; call things by the same names, and do not tell this again:', ...before]
+      : []),
+    ...(others.length
+      ? [
+          '',
+          `Other lines of this checklist, answered in pieces of their own, maybe at this moment. What they ask is not told here${unit.rest.length ? ' or in extra' : ''}: ${others.map(({ id, text }) => clip(`${id} ${oneLine(text)}`, OTHERS_SHOWN)).join('; ')}`,
+        ]
       : []),
     '',
     `Submit with unit "${unit.id}" and data (as many answers at a time as you like; what holds is kept):`,

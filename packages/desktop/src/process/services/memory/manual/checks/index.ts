@@ -55,6 +55,9 @@ const UNIT_UNSUPPORTED = 60;
 const UNIT_PLACES = 60;
 const UNIT_QUESTIONS = 8;
 const UNIT_CHARS = 9000;
+/** Smaller pieces are not worth a chat of their own. */
+const LEAST_ITEMS = 5;
+const LEAST_QUESTIONS = 3;
 /** Asked once, when all else is answered. */
 export const REST_UNIT = 'check-0-0';
 /**
@@ -93,7 +96,7 @@ function chunks<T>(entries: readonly T[], most: number, size: (entry: T) => numb
 }
 
 /** Lines of a checklist in pieces; what is asked of each of several things stays with the line that names them. */
-function questionPieces(questions: readonly GuideQuestion[]): GuideQuestion[][] {
+function questionPieces(questions: readonly GuideQuestion[], most: number): GuideQuestion[][] {
   const groups: GuideQuestion[][] = [];
   for (const question of questions) {
     if (question.each && groups.length) groups.at(-1)!.push(question);
@@ -102,7 +105,7 @@ function questionPieces(questions: readonly GuideQuestion[]): GuideQuestion[][] 
   const out: GuideQuestion[][] = [];
   for (const group of groups) {
     const last = out.at(-1);
-    if (last && last.length + group.length <= UNIT_QUESTIONS) last.push(...group);
+    if (last && last.length + group.length <= most) last.push(...group);
     else out.push([...group]);
   }
   return out;
@@ -117,20 +120,48 @@ const NOTHING = {
   rest: [] as string[],
 };
 
-/** The work of checking; during an update only what it looks at again. */
-export function checkUnits(run: ManualRun): CheckUnit[] {
+/** Whether an entry is to be checked: during an update only those it looks at again. */
+const dueIn =
+  ({ update }: ManualRun) =>
+  ({ ref }: { ref: string }): boolean =>
+    !update || update.recheck[ref] !== undefined;
+
+/** What is to be checked of each module. */
+function workOf(run: ManualRun) {
   const { update } = run;
-  const isDue = ({ ref }: { ref: string }): boolean => !update || update.recheck[ref] !== undefined;
-  const units = run.plan.modules.flatMap((module, index) => {
-    const items = itemsOf(run, module).filter(isDue);
-    const questions = (run.guides?.[module.chapter]?.questions ?? []).filter(
+  const isDue = dueIn(run);
+  return run.plan.modules.map((module) => ({
+    module,
+    items: itemsOf(run, module).filter(isDue),
+    questions: (run.guides?.[module.chapter]?.questions ?? []).filter(
       // When the names are given again, what is asked of each of them may have to be answered too.
       ({ id, each = '' }) => !update || update.questions?.[id] !== undefined || update.questions?.[each] !== undefined
-    );
+    ),
+  }));
+}
+
+/** How many chats there are for each module: with few modules several work on the same one. */
+export function chatsEach(run: ManualRun, work = workOf(run)): number {
+  const busy = work.filter(({ items, questions }) => items.length + questions.length > 0).length;
+  return Math.ceil((run.chats ?? 1) / Math.max(1, busy));
+}
+
+/** The work of checking in pieces. */
+export function checkUnits(run: ManualRun): CheckUnit[] {
+  const { update } = run;
+  const isDue = dueIn(run);
+  const work = workOf(run);
+  // Few modules are cut finer, so that there is something to do for every chat.
+  const share = chatsEach(run, work);
+  const sizeFor = (count: number, least: number, most: number): number =>
+    Math.min(most, Math.max(least, Math.ceil(count / share)));
+  const units = work.flatMap(({ module, items, questions }, index) => {
+    const asked = items.filter((item) => item.supported !== false && !item.struck);
+    const isCut = isFromCode(run.plan) || share > 1;
     const pieces: Omit<CheckUnit, 'id'>[] = [
       ...chunks(
-        items.filter((item) => item.supported !== false && !item.struck),
-        UNIT_ITEMS,
+        asked,
+        sizeFor(asked.length, LEAST_ITEMS, UNIT_ITEMS),
         (item) => item.title.length + item.requirement.length + item.notes.length
       ).map((part) => ({ ...NOTHING, module, refs: part.map((item) => item.ref) })),
       ...module.tables.flatMap((id) => {
@@ -154,7 +185,12 @@ export function checkUnits(run: ManualRun): CheckUnit[] {
         (extra) => extra.title.length + extra.text.length
       ).map((part) => ({ ...NOTHING, module, extras: part })),
       // Last, when the entries have shown what there is. Without any, the lines are all the work there is.
-      ...(isFromCode(run.plan) ? questionPieces(questions) : questions.length ? [questions] : []).map((part) => ({
+      ...(isCut
+        ? questionPieces(questions, sizeFor(questions.length, LEAST_QUESTIONS, UNIT_QUESTIONS))
+        : questions.length
+          ? [questions]
+          : []
+      ).map((part) => ({
         ...NOTHING,
         module,
         questions: part,
@@ -182,16 +218,6 @@ export function checkUnits(run: ManualRun): CheckUnit[] {
 /** The chapters for which nobody has told yet what else there is. */
 export const openRest = (run: ManualRun): string[] =>
   checkUnits(run).flatMap(({ id, rest }) => (run.units_done.includes(id) ? [] : rest));
-
-const PIECES_PER_CHAT = 2;
-/**
- * The chat a piece belongs to. Two of a module share one, as the second needs what the first has read;
- * one that goes on for longer is slow, and forgets what it read.
- */
-export function chatOf(id: string): string {
-  const [, module, piece] = /^check-(\d+)-(\d+)$/.exec(id) ?? [];
-  return module && module !== '0' ? `check-${module}/${Math.ceil(Number(piece) / PIECES_PER_CHAT)}` : id;
-}
 
 /** Models give a number or a list where one text is meant. */
 const detailSchema = z

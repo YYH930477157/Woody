@@ -821,11 +821,18 @@
         },
         "newFigure": "[Picture to add: {{shows}}]",
         "and": ", ",
-        "andLong": "; "
+        "andLong": "; ",
+        "overview": {
+          "title": "Software architecture",
+          "origin": "Written after reading the code: what each file is responsible for. It is kept up to date when the code changes. Once you change this file, your version is used and no longer updated.",
+          "folder": " ({{count}} files)",
+          "separator": ", "
+        }
       },
       "manualDrive": {
         "title": "User manual",
         "chat": {
+          "read": "User manual: reading the code",
           "plan": "User manual: plan",
           "check": "User manual: check {{title}}",
           "write": "User manual: write {{title}}",
@@ -833,8 +840,9 @@
           "place": "User manual: place new entries"
         },
         "message": {
+          "read": "Please read a part of the code through and say what each file is responsible for: get the files and what is in them with manual_run, op: next, unit: {{unit}}; open a file only when that does not tell; then hand all of them in at once with op: submit, unit: {{unit}}, until the tool says the unit is done. Do not ask me, and do not change any code. No summary at the end: answer \"done\" and end your turn.",
           "plan": "Please plan the user manual: see what is to be written, the template chapters and the build with manual_run op: survey, then begin with op: start. One manual covers all types of the product, so do not ask which one it is for. I already chose what it is written from and the output file: leave them out and do not ask me. Give every module that survey shows to a chapter to write; name those the manual has no place for in not_covered, with the reason. Replace the template's product and model names on the cover and in the page headers with those of this product in cover; leave out what you do not know, such as the version, and make nothing up. Once start succeeds, end your turn with the one word \"done\", without a summary.",
-          "check": "Please check {{unit}} of the user manual (module \"{{title}}\"): get it with manual_run op: next, look up every entry in the code and hand it in with op: submit until the tool says that the unit is done. For what cannot be found or decided, give the verdict that says so; do not ask me. Do not change code. Then end your turn with the one word \"done\", without a summary.",
+          "check": "Please check {{unit}} of the user manual (module \"{{title}}\"): get it with manual_run op: next, unit: {{unit}}, look up every entry in the code and hand it in with op: submit, unit: {{unit}} until the tool says that the unit is done. For what cannot be found or decided, give the verdict that says so; do not ask me. Do not change code. Then end your turn with the one word \"done\", without a summary.",
           "write": "Please write {{unit}} of the user manual (chapter \"{{title}}\"): get the facts and the form with manual_run op: next, write it and hand it in with op: submit until the tool says that it is saved. Do not ask me and do not change code. Then end your turn with the one word \"done\", without a summary.",
           "review": "Please review a chapter of the user manual (\"{{title}}\"): get the text and what it is based on with manual_run op: next, unit: {{unit}}, compare them, and hand in the problems with op: submit, unit: {{unit}}; an empty list when there are none. Only read: write no files and change no code. Then end your turn with the one word \"done\", without a summary.",
           "again": "This piece was not finished when the last turn ended. Please finish it.",
@@ -850,6 +858,8 @@
           "idle": "Unfinished"
         },
         "step": {
+          "reading": "Reading the code",
+          "read": "Reading the code: {{title}} ({{position}}/{{total}})",
           "plan": "Planning: giving what is to be written to chapters",
           "check": "Checking: {{title}} ({{position}}/{{total}})",
           "write": "Writing: {{title}} ({{position}}/{{total}})",
@@ -979,7 +989,8 @@
           "noList": "This list cannot be read",
           "otherTemplate": "This manual was started with another template, so its chapters do not match. Choose the earlier template again in the document standards, or use \"Update\" or \"Start over\".",
           "notWritten": "These chapters are not written yet, so they cannot be changed",
-          "nothing": "The code has nothing of what was to be written, so there is no manual. Choose other modules, or check the project folder and the build."
+          "nothing": "The code has nothing of what was to be written, so there is no manual. Choose other modules, or check the project folder and the build.",
+          "overviewUnreadable": "This document cannot be read: it has to be a text file of up to 2 MB, such as .md"
         },
         "approval": "The documentation expert waits for your approval: open the chat to answer.",
         "openUpdate": "Update",
@@ -1015,13 +1026,34 @@
           "nothingCode": "The code did not change. You can still update after changing the cover texts, the file name or the format in the document standards."
         },
         "steps": {
+          "read": "Read the code",
           "check": "Check the code",
           "write": "Write chapters",
           "finish": "Done",
           "planning": "Getting ready",
           "count": "{{done}}/{{total}}"
         },
+        "overview": {
+          "title": "Software architecture",
+          "none": "None yet. The code is read through first, to note what each file is responsible for, before any question is looked up. If you have such a document (.md), import it.",
+          "generated": "The code has been read, {{described}} files are described ({{date}}). From now on only changed files are read again.",
+          "partly": "{{described}} of {{total}} files are described, the rest are read when the next manual starts.",
+          "imported": "Uses your \"{{name}}\", which describes {{described}} of {{total}} files. The code is not read through.",
+          "importedPlain": "Uses your \"{{name}}\". Which files it is about could not be told, so all of it is read when something is looked up.",
+          "edited": "You changed this document, so your version is used and no longer updated. It describes {{described}} of {{total}} files.",
+          "open": "View",
+          "import": "Import",
+          "importOther": "Import another",
+          "again": "Read again",
+          "againOwn": "Read the code instead",
+          "againConfirm": "The present one is no longer used, and the code is read through again when the next manual starts.",
+          "fileType": "Document",
+          "done": "Imported",
+          "folder": "Open folder",
+          "hint": "To change something, edit this file. Once it is saved, your version is used."
+        },
         "next": {
+          "reading": "Reading the code to learn what each file is responsible for, so that questions go straight to the right file. Everything is read only the first time, later only what changed.",
           "planning": "Finding out what is to be written, usually over ten minutes per module. Nothing for you to do: you are told when the manual is written.",
           "checking": "Checking the requirement list against the code, usually over ten minutes per module. Nothing for you to do: you are told when the manual is written.",
           "writing": "Writing the manual. Nothing for you to do: the Word file is built at the end and you are told.",

@@ -23,6 +23,7 @@ import {
   useRequirementLists,
 } from './fields';
 import styles from './ManualRun.module.css';
+import OverviewRow from './OverviewRow';
 import { manualError, MANUAL_K } from './useManualRun';
 
 const BASES = ['list', 'code'] as const;
@@ -222,6 +223,7 @@ export default function StartModal({
             />
           </Row>
         )}
+        <OverviewRow team_id={team_id} />
         <BuildRow {...builds} />
         <OutputRow file={file} onChange={setTyped} testId='manual-start' />
         <Row label={t(`${MANUAL_K}.start.review`)} hint={t(`${MANUAL_K}.start.reviewHint`)}>

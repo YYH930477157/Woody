@@ -7,14 +7,14 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ManualDetail, ManualPart, ManualPoint } from '@/common/types/todo/manualRun';
-import type { Doing } from '../../../shared/types';
-import Paper from '../../components/book/Paper';
-import Rows from '../../components/Rows';
-import { useCalm } from '../../hooks/useAppearance';
-import type { Playback } from '../../hooks/usePlayback';
+import type { Doing } from '../../../../shared/types';
+import Paper from '../../../components/book/Paper';
+import Rows from '../../../components/Rows';
+import { useCalm } from '../../../hooks/useAppearance';
+import type { Playback } from '../../../hooks/usePlayback';
 import CodePane, { placeOf } from './CodePane';
-import { answeredIn, questionOf, titleOf, type Phase } from './view';
-import styles from './Work.module.css';
+import { answeredIn, questionOf, titleOf, type Phase } from '../view';
+import styles from '../Work.module.css';
 
 /** The line is marked by then, and the answer lands when the bead is there. */
 const FLY_AFTER_MS = 1_150;

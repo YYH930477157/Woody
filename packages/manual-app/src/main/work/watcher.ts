@@ -9,12 +9,12 @@
  * the main process, so that nothing is missed while the window shows another page or none at all.
  */
 
-import type { ManualDetail, ManualPart, ManualState } from '@/common/types/todo/manualRun';
+import type { ManualDetail, ManualLane, ManualPart, ManualState } from '@/common/types/todo/manualRun';
 import type { Request } from '@process/services/memory/hiddenTurn';
 import type { ManualService } from '@process/services/memory/manual';
 import type { ManualDriveService } from '@process/services/memory/manual/workbench/drive';
 import { percentOf } from '../../shared/percent';
-import type { Doing, LogEntry, Progress, Project } from '../../shared/types';
+import type { LogEntry, Progress, Project, Working } from '../../shared/types';
 import { chapterName, questionText } from '../../shared/words';
 import { doingOf, type ChatMessage } from './activity';
 
@@ -29,17 +29,19 @@ const MESSAGES = 6;
 type Watched = {
   project: Project;
   detail: ManualDetail | null;
-  doing: Doing | null;
+  working: Working[];
   log: LogEntry[];
   spent_ms: number;
   saved_ms: number;
   last: number;
   running: boolean;
+  /** What is described already while the code is read through; null at any other time. */
+  described: number | null;
 };
 
 export type WatcherOptions = {
   request: Request;
-  manual: Pick<ManualService, 'detail'>;
+  manual: Pick<ManualService, 'detail' | 'overview'>;
   drive: Pick<ManualDriveService, 'state'>;
   stateOf: (project: Project) => Promise<ManualState | null>;
   saveSpent: (id: string, spent_ms: number) => void;
@@ -87,12 +89,13 @@ export function createWatcher({ request, manual, drive, stateOf, saveSpent, now 
     const fresh: Watched = {
       project,
       detail: null,
-      doing: null,
+      working: [],
       log: [],
       spent_ms: project.spent_ms,
       saved_ms: project.spent_ms,
       last: now(),
       running: false,
+      described: null,
     };
     watched.set(project.id, fresh);
     return fresh;
@@ -113,6 +116,33 @@ export function createWatcher({ request, manual, drive, stateOf, saveSpent, now 
     entry.detail = next;
   };
 
+  /** Notes what the reading of the code brought. */
+  const readFiles = async (entry: Watched, isReading: boolean): Promise<void> => {
+    if (!isReading) {
+      if (entry.described !== null) note(entry, 'overview');
+      entry.described = null;
+      return;
+    }
+    const overview = await manual.overview(entry.project.code);
+    if (!overview) return;
+    const { done, total } = overview.reading ?? { done: entry.described ?? 0, total: 0 };
+    const count = done - (entry.described ?? done);
+    if (count > 0) note(entry, 'described', { count, done, total });
+    entry.described = done;
+  };
+
+  const workOf = async (code: string, lane: ManualLane): Promise<Working> => {
+    const { id, conversation_id, step } = lane;
+    const page = conversation_id
+      ? await request<{ items: ChatMessage[] }>(
+          'GET',
+          `/api/conversations/${encodeURIComponent(conversation_id)}/messages?limit=${MESSAGES}&content_mode=full`
+        )
+      : { items: [] };
+    const { title = '', part = '', points = [] } = step ?? {};
+    return { id, part, title: chapterName(title), points, doing: await doingOf(code, lane, page.items) };
+  };
+
   const look = async (entry: Watched): Promise<void> => {
     const at = now();
     const state = drive.state(entry.project.code);
@@ -126,20 +156,14 @@ export function createWatcher({ request, manual, drive, stateOf, saveSpent, now 
         // What the last piece brought comes before the end.
         await readDetail(entry);
         note(entry, state ? state.state : 'stopped');
-        entry.doing = null;
+        entry.working = [];
         save(entry);
       }
     }
     if (!running || !state) return;
+    if (state.step) await readFiles(entry, state.step.kind === 'read');
     await readDetail(entry);
-    const id = state.conversation_id;
-    const page = id
-      ? await request<{ items: ChatMessage[] }>(
-          'GET',
-          `/api/conversations/${encodeURIComponent(id)}/messages?limit=${MESSAGES}&content_mode=full`
-        )
-      : { items: [] };
-    entry.doing = await doingOf(entry.project.code, state, page.items);
+    entry.working = await Promise.all([state, ...state.others].map((lane) => workOf(entry.project.code, lane)));
     if (entry.spent_ms - entry.saved_ms >= SAVE_MS) save(entry);
   };
 
@@ -161,7 +185,7 @@ export function createWatcher({ request, manual, drive, stateOf, saveSpent, now 
     /** Follows a project from now on. `fresh`: its manual starts over, and with it the time. */
     follow(project: Project, isFresh = false): void {
       const entry = watch(project);
-      if (isFresh) Object.assign(entry, { detail: null, doing: null, log: [], spent_ms: 0, last: now() });
+      if (isFresh) Object.assign(entry, { detail: null, working: [], log: [], spent_ms: 0, last: now() });
       timer ??= setInterval(() => void tick(), TICK_MS);
     },
     forget(id: string): void {
@@ -175,11 +199,11 @@ export function createWatcher({ request, manual, drive, stateOf, saveSpent, now 
         // The manual was given up, or the folder it was kept in is gone.
         if (!state?.run) entry.detail = null;
       }
-      const { detail, doing, log, spent_ms } = entry;
+      const { detail, working, log, spent_ms } = entry;
       return {
         state,
         detail: detail && detail.stamp !== known ? detail : null,
-        doing: state?.drive?.state === 'running' ? doing : null,
+        working: state?.drive?.state === 'running' ? working : [],
         log,
         spent_ms,
         percent: percentOf(state, detail),

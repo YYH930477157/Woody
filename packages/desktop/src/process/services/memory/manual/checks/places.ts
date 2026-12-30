@@ -42,6 +42,11 @@ const FOREIGN =
   /(?:^|\/)(?:third[-_ ]?part(?:y|ies)|vendors?|externals?|libs?|librar(?:y|ies)|middlewares?|cmsis|[^/]*rtos|(?:hal|drivers?)(?=[/_-])|startup)[^/]*\//i;
 
 export const isForeign = (file: string): boolean => FOREIGN.test(file);
+/** The folder of others a file is in, up to the one that says so; null for code of the product. */
+export function foreignFolder(file: string): string | null {
+  const found = FOREIGN.exec(file);
+  return found && file.slice(0, found.index + found[0].length);
+}
 
 /** The words of an identifier or text: `energyImport_wh` has energy, import and wh. */
 const wordsOf = (text: string): string[] =>

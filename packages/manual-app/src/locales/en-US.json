@@ -92,6 +92,7 @@
       "percent": "{{percent}}% done",
       "spent": "Time spent",
       "marks": {
+        "read": "Read",
         "check": "Check",
         "write": "Write",
         "review": "Review",
@@ -114,9 +115,17 @@
       "unstarted": "Nothing written yet",
       "unstartedHint": "The manual is written from the code in {{code}}.",
       "rail": {
+        "read": "Read the code",
         "check": "Check the code",
         "write": "Write the chapter",
         "review": "Review"
+      },
+      "reading": {
+        "headline": "Reading the code",
+        "where": "{{done}} of {{total}} done",
+        "code": "Code being read",
+        "list": "What each file is responsible for",
+        "empty": "Files appear here as soon as they are read"
       },
       "planning": {
         "headline": "Planning the chapters",
@@ -142,6 +151,7 @@
         "agreed": "Fine",
         "read": "Read this chapter",
         "now": {
+          "read": "Reading",
           "plan": "In progress",
           "check": "Checking {{done}}/{{total}}",
           "write": "Writing",
@@ -152,7 +162,9 @@
           "check": "Check the code",
           "write": "Write",
           "review": "Review"
-        }
+        },
+        "files": "Read the code",
+        "architecture": "Architecture"
       },
       "code": {
         "title": "Code being read",
@@ -176,9 +188,17 @@
         "title": "Text of the manual",
         "writing": "Writing",
         "reading": "Reading it again against the code"
+      },
+      "chats": {
+        "label": "Being checked at the same time",
+        "open": "{{count}} open",
+        "done": "This part is answered",
+        "files": "{{count}} files",
+        "sum": "Summary"
       }
     },
     "phase": {
+      "read": "Reading the code",
       "plan": "Planning the chapters",
       "check": "Looking up \"{{title}}\" in the code",
       "write": "Writing \"{{title}}\"",
@@ -186,6 +206,8 @@
       "build": "Making the Word file"
     },
     "doing": {
+      "purpose": "Working out what these files are responsible for",
+      "sum": "Summing up what parts the software has",
       "plan": "Planning the chapters",
       "search": "Searching the code for {{text}}",
       "files": "Looking for files {{text}}",
@@ -209,6 +231,8 @@
     },
     "log": {
       "started": "Started writing",
+      "described": "Found out what {{count}} more parts of the code are for ({{done}}/{{total}})",
+      "overview": "The code has been read, the architecture is noted",
       "found": "Found: {{question}} ({{file}}, line {{line}})",
       "told": "Found: {{question}}",
       "none": "The product has no such thing: {{question}}",
@@ -311,7 +335,11 @@
         "light": "Light",
         "dark": "Dark"
       },
-      "version": "Version {{version}}"
+      "version": "Version {{version}}",
+      "checkChats": {
+        "title": "Checking at the same time",
+        "hint": "How many chats read the code and look things up in it at once. With several chapters each takes one, which saves the most time; with a single chapter they share its questions, which saves less and uses more tokens. When the model service limits requests, fewer are used without a change here."
+      }
     },
     "quit": {
       "title": "A manual is being written",

@@ -1047,8 +1047,7 @@ const TOOLS = [
         },
         unit: {
           type: 'string',
-          description:
-            'submit: the unit id that next gave. next: only to read a chapter somebody else wrote (review-1).',
+          description: 'submit: the unit id that next gave. next: the unit your message names, when it names one.',
         },
         data: {
           type: 'object',

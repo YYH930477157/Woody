@@ -70,6 +70,8 @@ export type CodeView = {
 };
 
 export const DOING_KINDS = [
+  'purpose',
+  'sum',
   'plan',
   'search',
   'files',
@@ -89,6 +91,17 @@ export type Doing = {
   values: Record<string, string | number>;
   code: CodeView | null;
 };
+/** A chat at work: what it is asked about, and what it does for that. Several check at the same time. */
+export type Working = {
+  /** The place it works at: another chat takes it when this one is done. */
+  id: number;
+  /** The chapter, by its id; empty for work on the whole manual. */
+  part: string;
+  title: string;
+  /** The points it looks for, or the files it reads through. */
+  points: string[];
+  doing: Doing;
+};
 /** Something that was done, `at` ms into the work. */
 export type LogEntry = { id: number; at: number; key: string; values: Record<string, string | number> };
 
@@ -96,7 +109,7 @@ export type Progress = {
   state: ManualState | null;
   /** Null when it is still the one the window knows. */
   detail: ManualDetail | null;
-  doing: Doing | null;
+  working: Working[];
   log: LogEntry[];
   spent_ms: number;
   percent: number;

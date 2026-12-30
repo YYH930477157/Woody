@@ -6,7 +6,7 @@
 
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { SWRConfig } from 'swr';
 import type { ManualDifference, ManualState, ManualView } from '@/common/types/todo/manualRun';
@@ -29,6 +29,7 @@ const mocks = vi.hoisted(() => ({
   open: vi.fn(),
   error: vi.fn(),
   warning: vi.fn(),
+  navigate: vi.fn(),
 }));
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
@@ -43,6 +44,10 @@ vi.mock('@arco-design/web-react', async () => {
     Message: { ...actual.Message, success: vi.fn(), error: mocks.error, warning: mocks.warning },
   };
 });
+vi.mock('react-router-dom', async () => ({
+  ...(await vi.importActual<typeof import('react-router-dom')>('react-router-dom')),
+  useNavigate: () => mocks.navigate,
+}));
 vi.mock('@/common', () => ({
   ipcBridge: {
     manualRun: {
@@ -122,12 +127,14 @@ afterEach(cleanup);
 describe('what the manual card says', () => {
   const drive = (value: 'running' | 'stuck' | 'failed') => ({
     state: value,
+    id: 1,
     step: null,
     conversation_id: 'c1',
     approval: false,
     message: '',
+    others: [],
   });
-  const plan = { kind: 'plan' as const, title: '', position: 1, total: 1 };
+  const plan = { kind: 'plan' as const, title: '', position: 1, total: 1, part: '', points: [] };
   const built = { file: 'a', trace: 'b', draft: true, notes: [], problems: [] };
   const finished = { ...built, draft: false };
   it.each([
@@ -193,6 +200,40 @@ describe('what the manual card says', () => {
     expect(screen.getByTestId('manual-run-restart')).toBeTruthy();
   });
 
+  it('counts the files while the code is read through, and keeps the step for later', () => {
+    const step = { kind: 'read' as const, title: '', position: 1, total: 3, part: '', points: [] };
+    const overview = {
+      file: 'D:\\a.md',
+      source: 'generated' as const,
+      name: '',
+      described: 5,
+      total: 12,
+      reading: { done: 2, total: 6 },
+      updated_at: 0,
+    };
+    const card = (over: Partial<ManualState>) => (
+      <ManualRun
+        team_id='t'
+        state={state({ overview, ...over })}
+        onChanged={vi.fn()}
+        onRestart={vi.fn()}
+        onUpdate={vi.fn()}
+      />
+    );
+    const { unmount } = wrap(card({ run: null, drive: { ...drive('running'), step } }));
+    expect(screen.getByTestId('manual-run-next')).toHaveTextContent('manualDrive.next.reading');
+    expect(screen.getByText('manualDrive.steps.read').closest('[aria-current]')).toHaveAttribute(
+      'aria-current',
+      'step'
+    );
+    // Nothing has been given out yet, or it is about all files: there is no name to tell.
+    expect(screen.getByTestId('manual-run-step')).toHaveTextContent('manualDrive.step.reading');
+    unmount();
+    wrap(card({ drive: { ...drive('running'), step: { ...step, kind: 'check' } } }));
+    expect(screen.getByText('manualDrive.steps.read').closest('[aria-current]')).toBeNull();
+    expect(screen.getByTestId('manual-run-overview')).toBeInTheDocument();
+  });
+
   it('speaks of no list while a manual is planned: whether it has one is not known yet', () => {
     card({ run: null, drive: { ...drive('running'), step: plan } });
     expect(screen.getByTestId('manual-run-next').textContent).toBe('manualDrive.next.planning');
@@ -239,6 +280,19 @@ describe('what the manual card says', () => {
     );
     expect(screen.getByTestId('manual-run-approval').textContent).toBe('manualDrive.approval');
     expect(screen.getByTestId('manual-run-nameless').textContent).toContain('nameless');
+  });
+
+  it('has a line for each chat that checks, and leads to the one that waits for the user', () => {
+    const step = { ...plan, kind: 'check' as const, title: 'Events', part: 'C5' };
+    const others = [{ id: 2, step, conversation_id: 'c2', approval: true, message: '' }];
+    card({ run: view(), drive: { ...drive('running'), step, others } });
+    expect(screen.getAllByTestId('manual-run-step')).toHaveLength(2);
+    // The button above would only know one of them.
+    expect(screen.queryByTestId('manual-run-chat')).toBeNull();
+    const [, waiting] = screen.getAllByTestId('manual-run-lane');
+    expect(waiting.textContent).toContain('manualDrive.approval');
+    fireEvent.click(within(waiting).getByTestId('manual-run-lane-chat'));
+    expect(mocks.navigate).toHaveBeenCalledWith('/conversation/c2');
   });
 
   it('says when it is only about some modules', () => {

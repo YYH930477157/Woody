@@ -138,13 +138,24 @@ describe('the watcher', () => {
     spent_ms: 1000,
   };
   const setUp = () => {
-    const world = { time: 0, drive: null as ManualDrive | null, detail: detail('1', part('C7')) };
+    const world = { time: 0, drive: null as ManualDrive | null, detail: detail('1', part('C7')), described: 0 };
     const saveSpent = vi.fn();
     const watcher = createWatcher({
       request: (async () => ({ items: [] })) as unknown as Request,
-      manual: { detail: async (_code, known) => (known === world.detail.stamp ? null : world.detail) },
+      manual: {
+        detail: async (_code, known) => (known === world.detail.stamp ? null : world.detail),
+        overview: async () => ({
+          file: 'C:\\a.md',
+          source: 'generated',
+          name: '',
+          described: 900,
+          total: 1500,
+          reading: { done: world.described, total: 9 },
+          updated_at: 0,
+        }),
+      },
       drive: { state: () => world.drive },
-      stateOf: async () => ({ template: { builtin: 'zh' }, run: {} as never, drive: world.drive }),
+      stateOf: async () => ({ template: { builtin: 'zh' }, run: {} as never, drive: world.drive, overview: null }),
       saveSpent,
       now: () => world.time,
     });
@@ -180,10 +191,45 @@ describe('the watcher', () => {
     world.drive = drive({ state: 'done', step: null });
     await watcher.tick();
 
-    const { log, doing } = await watcher.progress(PROJECT);
+    const { log, working } = await watcher.progress(PROJECT);
     expect(log.map(({ key }) => key)).toEqual(['done', 'finished', 'answered', 'started']);
-    expect(doing).toBeNull();
+    expect(working).toEqual([]);
     expect(saveSpent).toHaveBeenLastCalledWith('p', 2_000);
+    watcher.dispose();
+  });
+
+  it('tells what each chat does, when several check at the same time', async () => {
+    vi.useFakeTimers();
+    const { world, watcher } = setUp();
+    const step = { kind: 'check' as const, title: '8 显示', position: 2, total: 2, part: 'C8', points: ['Q9'] };
+    const other = { id: 2, step, conversation_id: 'chat-2', approval: false, message: '服务繁忙' };
+    world.drive = drive({ others: [other] });
+    await watcher.tick();
+
+    const { working } = await watcher.progress(PROJECT);
+    expect(working.map(({ id, part: about, title, doing }) => [id, about, title, doing.kind])).toEqual([
+      [1, 'C7', '计量功能', 'think'],
+      [2, 'C8', '显示', 'retry'],
+    ]);
+    watcher.dispose();
+  });
+
+  it('tells how far the reading of the code is, and when it is through', async () => {
+    vi.useFakeTimers();
+    const { world, watcher } = setUp();
+    const step = { kind: 'read' as const, title: '', position: 1, total: 2, part: '', points: ['a.c'] };
+    world.drive = drive({ step });
+    await watcher.tick();
+    world.described = 4;
+    await watcher.tick();
+    const { working } = await watcher.progress(PROJECT);
+    expect(working[0].doing.kind).toBe('purpose');
+    world.drive = drive({ step: { ...step, kind: 'plan', points: [] } });
+    await watcher.tick();
+
+    const { log } = await watcher.progress(PROJECT);
+    expect(log.map(({ key }) => key)).toEqual(['overview', 'described', 'started']);
+    expect(log[1].values).toEqual({ count: 4, done: 4, total: 9 });
     watcher.dispose();
   });
 

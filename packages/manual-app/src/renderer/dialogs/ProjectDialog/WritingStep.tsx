@@ -25,6 +25,7 @@ import {
   useChosenBuild,
   useChosenList,
 } from '@renderer/pages/team/Workbench/DocsTab/ManualRun/fields';
+import OverviewRow from '@renderer/pages/team/Workbench/DocsTab/ManualRun/OverviewRow';
 import type { FolderLook, Project } from '../../../shared/types';
 import Chips from '../../components/Chips';
 import styles from './ProjectDialog.module.css';
@@ -215,8 +216,11 @@ export default function WritingStep({
         />
         <p className={styles.tip}>{t(`${K}.typesHint`)}</p>
       </div>
-      {builds.choices.length > 0 && <BuildRow {...builds} />}
-      <OutputRow file={output} onChange={setTyped} testId='writing' />
+      <div className={styles.shared}>
+        <OverviewRow team_id={project.id} />
+        {builds.choices.length > 0 && <BuildRow {...builds} />}
+        <OutputRow file={output} onChange={setTyped} testId='writing' />
+      </div>
     </>
   );
 }

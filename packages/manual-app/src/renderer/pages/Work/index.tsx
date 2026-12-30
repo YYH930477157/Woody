@@ -12,6 +12,7 @@ import { ipcBridge } from '@/common';
 import { manualFileName, type ManualPart, type ManualState } from '@/common/types/todo/manualRun';
 import DecisionDrawer from '@renderer/pages/team/Workbench/DocsTab/ManualRun/DecisionDrawer';
 import { shownState } from '@renderer/pages/team/Workbench/DocsTab/ManualRun/Guide';
+import { OverviewReader } from '@renderer/pages/team/Workbench/DocsTab/ManualRun/OverviewRow';
 import UpdateModal from '@renderer/pages/team/Workbench/DocsTab/ManualRun/UpdateModal';
 import type { LogEntry, Project } from '../../../shared/types';
 import Lcd, { clockText, type Mark } from '../../components/Lcd';
@@ -22,8 +23,10 @@ import { useProgress } from '../../hooks/useProgress';
 import Finish from './Finish';
 import Headline from './Headline';
 import Stage from './Stage';
+import Chats from './Stage/Chats';
+import Reading from './Stage/Reading';
 import Tasks from './Tasks';
-import { actionOf, answeredIn, glyphOf, partInFront, phaseOf, titleOf } from './view';
+import { actionOf, answeredIn, chatInFront, glyphOf, partInFront, phaseOf, titleOf } from './view';
 import styles from './Work.module.css';
 
 /** Why the work halted: a key of the main process, or what the model service said. */
@@ -73,12 +76,15 @@ export default function Work({ project, onFolders, onModel, onWrite }: WorkProps
   const { progress, detail, failed, refresh } = useProgress(id);
   const [busy, setBusy] = useState(false);
   const [reading, setReading] = useState<ManualPart | null>(null);
+  const [showsFiles, setShowsFiles] = useState(false);
   const [updating, setUpdating] = useState<{ whole: boolean } | null>(null);
   const [looking, setLooking] = useState<'differences' | 'chapters' | null>(null);
   const state: ManualState | null = progress?.state ?? null;
   const shown = state ? shownState(state) : 'idle';
   const isRunning = shown === 'running';
   const playback = usePlayback(detail, isRunning);
+  const [chosen, setChosen] = useState<number | null>(null);
+  const before = useRef<number | null>(null);
   // Whether the page saw it being written: only then the book is bound before the user's eyes.
   const saw = useRef(false);
   if (isRunning) saw.current = true;
@@ -88,7 +94,7 @@ export default function Work({ project, onFolders, onModel, onWrite }: WorkProps
       <div className={styles.planning}>{failed ? <p>{t('manualApp.errors.progress')}</p> : <Spin size={26} />}</div>
     );
   }
-  const { run = null, drive = null } = state ?? {};
+  const { run = null, drive = null, overview = null } = state ?? {};
   if (!run && !drive) {
     return (
       <div className={styles.planning} data-testid='work-none'>
@@ -117,14 +123,22 @@ export default function Work({ project, onFolders, onModel, onWrite }: WorkProps
     }
   };
   const { scene } = playback;
-  const { doing, log, spent_ms, percent } = progress;
+  const { working, log, spent_ms, percent } = progress;
   const isDone = shown === 'done' || shown === 'draft';
-  const planning = drive?.step?.kind === 'plan' && !scene;
-  const front = planning ? null : partInFront(detail, scene);
+  const isThrough = drive?.step?.kind === 'read' && !isDone && !scene;
+  // Whatever is known of a manual then is about the one before.
+  const planning = isThrough || (drive?.step?.kind === 'plan' && !scene);
+  const chat = chatInFront(working, scene, { chosen, before: before.current });
+  // It stays with a chapter until something happens in another one.
+  if (chat) before.current = chat.id;
+  const doing = chat?.doing ?? null;
+  const front = planning ? null : partInFront(detail, scene, chat);
   const phase = phaseOf(scene, drive, front);
   const isBuilding = isRunning && phase === 'build';
   // What is asked once for the whole manual belongs to no chapter.
-  const name = titleOf(front) || (drive?.step?.title ?? '');
+  const name = isThrough
+    ? t('manualApp.work.reading.headline')
+    : titleOf(front) || (chat?.title ?? drive?.step?.title ?? '');
   const parts = detail?.parts ?? [];
   const found = parts
     .flatMap((part) => answeredIn(part, playback))
@@ -139,7 +153,9 @@ export default function Work({ project, onFolders, onModel, onWrite }: WorkProps
   const where =
     front && !isDone && !isBuilding
       ? t('manualApp.work.where', { position: parts.indexOf(front) + 1, total: parts.length })
-      : '';
+      : isThrough && overview?.reading
+        ? t('manualApp.work.reading.where', overview.reading)
+        : '';
   const action = isDone
     ? t('manualApp.finish.next')
     : isRunning
@@ -150,10 +166,12 @@ export default function Work({ project, onFolders, onModel, onWrite }: WorkProps
     <div className={`${styles.work} ${isRunning || isDone ? '' : styles.paused}`} data-testid='work' data-shown={shown}>
       <aside className={styles.side}>
         <Lcd percent={percent} spent_ms={spent_ms} mark={mark} />
-        <div className={styles.found}>
-          <i key={found} className={`${styles.led} ${isRunning && found > 0 ? styles.hit : ''}`} />
-          <span data-testid='found'>{t('manualApp.work.found', { count: found })}</span>
-        </div>
+        {!planning && (
+          <div className={styles.found}>
+            <i key={found} className={`${styles.led} ${isRunning && found > 0 ? styles.hit : ''}`} />
+            <span data-testid='found'>{t('manualApp.work.found', { count: found })}</span>
+          </div>
+        )}
         <div className={styles.which}>
           <b>{project.name}</b>
           {/* Not known before the plan is there. */}
@@ -162,11 +180,15 @@ export default function Work({ project, onFolders, onModel, onWrite }: WorkProps
         <Tasks
           detail={planning ? null : detail}
           front={front}
+          working={working}
           phase={phase}
           isRunning={isRunning}
           isBuilt={isDone}
           playback={playback}
           onRead={setReading}
+          overview={overview}
+          isReading={isThrough}
+          onOverview={() => setShowsFiles(true)}
         />
       </aside>
       <div className={styles.desk}>
@@ -177,6 +199,7 @@ export default function Work({ project, onFolders, onModel, onWrite }: WorkProps
           glyph={isDone ? 'match' : glyphOf(scene, doing, phase)}
           phase={isDone ? 'build' : phase}
           hint={isRunning ? t('manualApp.work.hint') : ''}
+          wasRead={isThrough || overview !== null}
         >
           <Button type='text' onClick={onFolders}>
             {t('manualApp.work.folders')}
@@ -225,19 +248,29 @@ export default function Work({ project, onFolders, onModel, onWrite }: WorkProps
           />
         ) : (
           <>
-            <Stage
-              id={id}
-              detail={planning ? null : detail}
-              part={front}
-              phase={phase}
-              doing={doing}
-              playback={playback}
-            />
+            {working.length > 1 && (isThrough || !planning) && (
+              <Chats working={working} detail={detail} front={chat} phase={phase} onChoose={setChosen} />
+            )}
+            {isThrough ? (
+              <Reading id={id} overview={overview} chat={chat} />
+            ) : (
+              <Stage
+                id={id}
+                detail={planning ? null : detail}
+                part={front}
+                phase={phase}
+                doing={doing}
+                playback={playback}
+              />
+            )}
             <Log entries={log} />
           </>
         )}
       </div>
       {reading && <Reader part={reading} onClose={() => setReading(null)} />}
+      {showsFiles && overview && (
+        <OverviewReader team_id={id} overview={overview} onClose={() => setShowsFiles(false)} />
+      )}
       {updating && run && (
         <UpdateModal
           team_id={id}

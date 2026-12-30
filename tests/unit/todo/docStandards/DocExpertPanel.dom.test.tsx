@@ -91,7 +91,15 @@ describe('the documentation expert on the workbench', () => {
   });
 
   it('offers a new manual only while none is in work: that one has its own card', async () => {
-    const drive = { state: 'running', step: null, conversation_id: null, approval: false, message: '' };
+    const drive = {
+      state: 'running',
+      id: 1,
+      step: null,
+      conversation_id: null,
+      approval: false,
+      message: '',
+      others: [],
+    };
     mocks.manual.mockResolvedValue({ template: true, run: null, drive });
     renderPanel();
     await screen.findByTestId('manual-run');

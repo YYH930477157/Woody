@@ -35,6 +35,8 @@ import type {
   ManualDecisions,
   ManualListInfo,
   ManualNotice,
+  ManualOverview,
+  ManualOverviewText,
   ManualQuestions,
   ManualStartInput,
   ManualState,
@@ -1945,6 +1947,12 @@ export const docStandards = {
 export const manualRun = {
   /** null when the team has no project folder. */
   state: replyProvider<ManualState | null, { team_id: string }>('manual-run.state'),
+  /** The document on what every file of the code is for; null without one. */
+  overview: replyProvider<ManualOverview | null, { team_id: string }>('manual-run.overview'),
+  /** Its text, and what it says by file. */
+  overviewText: replyProvider<ManualOverviewText, { team_id: string }>('manual-run.overview-text'),
+  /** Takes a document the user has. Null gives up the one there is: the next manual begins with reading the code. */
+  setOverview: replyProvider<void, { team_id: string; file: string | null }>('manual-run.set-overview'),
   /** The configured build, and the Keil and IAR targets to choose from. */
   builds: replyProvider<ManualBuilds, { team_id: string }>('manual-run.builds'),
   listInfo: replyProvider<ManualListInfo, { list: string; sheet?: string }>('manual-run.list-info'),

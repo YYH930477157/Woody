@@ -13,7 +13,7 @@ import { areaNames, beyondGuides, guidesFor, readGuide } from '@process/services
 import type { ManualOrder } from '@process/services/memory/manual';
 import { openWord } from '@process/services/memory/manual/office/template';
 import type { ManualRun } from '@process/services/memory/manual/types';
-import { SOURCES, makeProject } from '../fixtures';
+import { SOURCES, makeProject, describeCode } from '../fixtures';
 
 /** A manual for a project without a requirement list: the checklists alone say what to look for. */
 
@@ -43,6 +43,7 @@ beforeEach(async () => {
     guides: () => GUIDES,
     beyond: () => 'For each function not asked about above:\n- What it does',
   });
+  await describeCode(root);
 });
 afterEach(async () => {
   await fs.rm(root, { recursive: true, force: true });
@@ -166,7 +167,8 @@ describe('answering the checklists from the code', () => {
     await start();
     const first = (await project.call({ op: 'next' })).text;
     expect(first).toContain('Line 1');
-    expect(first).not.toContain('For each key');
+    expect(first).not.toMatch(/^Q\d+ .*For each key/m);
+    expect(first).toMatch(/pieces of their own.*For each key/);
     const answers = [...first.matchAll(/^(Q\d+) /gm)].map(([, q]) => nothing(q));
     await submit('check-1-1', { answers });
     const second = (await project.call({ op: 'next' })).text;

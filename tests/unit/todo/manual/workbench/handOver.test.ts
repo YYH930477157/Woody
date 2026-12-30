@@ -198,7 +198,7 @@ describe('asking for a manual in the chat', () => {
   });
 
   it('starts nothing twice', async () => {
-    drive = { state: 'running', step: null, conversation_id: null, approval: false, message: '' };
+    drive = { state: 'running', id: 1, step: null, conversation_id: null, approval: false, message: '', others: [] };
     const { text } = await write({ modules: ['事件'] });
     expect(text).toContain('is being written already');
     expect(start).not.toHaveBeenCalled();

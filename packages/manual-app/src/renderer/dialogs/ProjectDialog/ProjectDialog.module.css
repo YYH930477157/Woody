@@ -56,6 +56,15 @@
     opacity: 0;
   }
 }
+/* Rows that Woody has too; their headings look like the others here. */
+.shared {
+  display: contents;
+}
+.shared > div > div:first-child {
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.6;
+}
 .tip {
   margin: 6px 0 0;
   color: var(--m-soft);

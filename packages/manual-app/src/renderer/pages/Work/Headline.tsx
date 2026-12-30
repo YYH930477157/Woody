@@ -50,6 +50,7 @@ function Glyph({ kind }: { kind: Kind }) {
         <path className={styles.sheetOne} d='M6 12h20' />
       </g>
     ),
+    read: null,
     check: null,
   };
   return (
@@ -90,7 +91,7 @@ function ActionLine({ text }: { text: string }) {
   );
 }
 
-const RAIL: Phase[] = ['check', 'write', 'review'];
+const RAIL: Phase[] = ['read', 'check', 'write', 'review'];
 
 /** What is written at the moment, and what exactly is being done about it. */
 export default function Headline({
@@ -100,6 +101,7 @@ export default function Headline({
   glyph,
   phase,
   hint,
+  wasRead,
   children,
 }: {
   title: string;
@@ -108,10 +110,14 @@ export default function Headline({
   glyph: Kind;
   phase: Phase;
   hint: string;
+  /** Whether the code was read through: a manual from before that has no such step. */
+  wasRead: boolean;
   children: React.ReactNode;
 }) {
   const { t } = useTranslation();
-  const at = phase === 'build' ? RAIL.length : RAIL.indexOf(phase);
+  const rail = RAIL.filter((step) => step !== 'read' || wasRead);
+  // The plan comes when the code has been read.
+  const at = phase === 'build' ? rail.length : phase === 'plan' ? (wasRead ? 0.5 : -1) : rail.indexOf(phase);
   return (
     <>
       <div className={styles.headline}>
@@ -127,7 +133,7 @@ export default function Headline({
       </div>
       <div className={styles.rail}>
         <ol>
-          {RAIL.map((step, index) => (
+          {rail.map((step, index) => (
             <li key={step} className={index < at ? styles.railDone : index === at ? styles.railOn : undefined}>
               {t(`manualApp.work.rail.${step}`)}
             </li>

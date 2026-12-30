@@ -1963,6 +1963,11 @@
       "replace": "Replace",
       "fileName": "manual-standards.json",
       "fileType": "Manual standards"
+    },
+    "checkChats": {
+      "title": "Checking at the same time",
+      "hint": "How many chats read the code and look things up in it at once. With several chapters each takes one, which saves the most time; with a single chapter they share its questions, which saves less and uses more tokens. When the model service limits requests, fewer are used without a change here. Chapters are still written and reviewed one after the other.",
+      "count": "{{count}}"
     }
   }
 }

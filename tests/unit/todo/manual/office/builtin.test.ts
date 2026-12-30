@@ -126,7 +126,7 @@ describe('the language of a manual', () => {
     expect((await project.service.view(root))!.language).toBe('en');
     // Another workbench writes in Chinese now; this one goes on, also through an update.
     standard.language = 'zh';
-    expect((await project.call({ op: 'next' })).error).toBeFalsy();
+    expect((await project.call({ op: 'next', unit: 'check-1-1' })).error).toBeFalsy();
     const { output } = planFor(root);
     await project.service.update(root, { list: path.join(root, 'list.xlsx'), output, cover: [] });
     expect((await project.service.view(root))!.language).toBe('en');
@@ -137,7 +137,7 @@ describe('the language of a manual', () => {
     const project = await order(undefined, standard);
     expect((await start(project, await idIn('zh', '显示与按键'))).text).toMatch(/^Started/);
     standard.language = 'en';
-    expect((await project.call({ op: 'next' })).error).toBeFalsy();
+    expect((await project.call({ op: 'next', unit: 'check-1-1' })).error).toBeFalsy();
     expect((await project.service.view(root))!.language).toBe('zh');
   });
 

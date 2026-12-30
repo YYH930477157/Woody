@@ -238,6 +238,12 @@
   }
 }
 
+@keyframes waiting {
+  50% {
+    opacity: 0.45;
+  }
+}
+
 /* The right side: what is going on. */
 .desk {
   display: flex;
@@ -251,6 +257,67 @@
   flex: none;
   align-items: center;
   gap: 18px;
+}
+/* Chats at work at the same time, a card for each. */
+.chats {
+  display: grid;
+  flex: none;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: 10px;
+  margin: 12px 0 10px;
+}
+.chats .chat:global(.arco-btn) {
+  display: grid;
+  gap: 1px;
+  padding: 7px 12px 8px;
+  border: 1px solid var(--m-line);
+  color: var(--m-soft);
+  font-size: 12.5px;
+  font-weight: 400;
+  line-height: 1.5;
+  transition:
+    background 0.3s,
+    border-color 0.3s;
+}
+.chats .chat:global(.arco-btn):not(:global(.arco-btn-disabled)):hover {
+  border-color: var(--m-key);
+  color: var(--m-soft);
+}
+.chats .chatFront:global(.arco-btn) {
+  border-color: var(--m-key);
+  background: var(--m-surface);
+}
+.chat b {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+  color: var(--m-ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+.chat b > i {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--m-led);
+  animation: breathe 1.1s ease-in-out infinite;
+}
+.chat b > span,
+.chat > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat small {
+  flex: none;
+  margin-inline-start: auto;
+  color: var(--m-faint);
+  font-size: 12px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
 }
 .glyph {
   display: grid;
@@ -450,6 +517,28 @@
   width: 33.3333%;
   height: 100%;
   min-width: 0;
+}
+.through {
+  display: flex;
+}
+.through .pane {
+  width: 50%;
+}
+.files {
+  margin: 0;
+  padding: 0;
+  color: var(--m-soft);
+  font-family: var(--m-mono);
+  font-size: 12.5px;
+  line-height: 1.9;
+  list-style: none;
+}
+.files li {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  animation: waiting 2.4s ease-in-out infinite;
+  animation-delay: calc(var(--i) * 90ms);
 }
 .pane + .pane {
   border-inline-start: 1px solid var(--m-line);

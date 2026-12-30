@@ -14,6 +14,7 @@
 import fs from 'fs';
 import path from 'path';
 import {
+  CHECK_CHATS_MAX,
   DOC_CODE_GUIDE_MAX,
   DOC_RULES_MAX,
   DOC_STANDARD_KINDS,
@@ -22,6 +23,7 @@ import {
   GUIDE_TEXT_MAX,
   GUIDE_WORDS_MAX,
   isBuiltinLanguage,
+  isCheckChats,
   isDocStandardKind,
   type BuiltinLanguage,
   type ChapterLabel,
@@ -47,7 +49,13 @@ const TEMPLATES_DIR = 'templates';
 /** Largest template copied; company templates with pictures stay well below this. */
 export const TEMPLATE_MAX_BYTES = 100 * 1024 * 1024;
 
-type StoredFile = { version: 1; standards: DocStandard[]; code_guide: string; updated_at: number };
+type StoredFile = {
+  version: 1;
+  standards: DocStandard[];
+  code_guide: string;
+  check_chats?: number;
+  updated_at: number;
+};
 
 const blank = (kind: DocStandardKind): DocStandard => ({ kind, rules: '', template: null, updated_at: 0 });
 
@@ -105,10 +113,11 @@ function readStored(dir: string): DocStandards {
     return {
       standards,
       code_guide: typeof parsed.code_guide === 'string' ? parsed.code_guide : '',
+      check_chats: isCheckChats(parsed.check_chats) ? parsed.check_chats : CHECK_CHATS_MAX,
       updated_at: typeof parsed.updated_at === 'number' ? parsed.updated_at : 0,
     };
   } catch {
-    return { standards, code_guide: '', updated_at: 0 };
+    return { standards, code_guide: '', check_chats: CHECK_CHATS_MAX, updated_at: 0 };
   }
 }
 
@@ -129,6 +138,7 @@ function writeStored(dir: string, data: DocStandards): void {
     version: 1,
     standards: [...DOC_STANDARD_KINDS.map((kind) => data.standards[kind]), ...otherStandards(file)],
     code_guide: data.code_guide,
+    check_chats: data.check_chats,
     updated_at: data.updated_at,
   };
   const tmp = `${file}.tmp`;
@@ -163,6 +173,7 @@ export function createDocStandardsStore(dir: string, now: () => number = Date.no
         if (text.length > DOC_CODE_GUIDE_MAX) throw new Error('docStandards.tooLong');
         data.code_guide = text;
       }
+      if (isCheckChats(input.check_chats)) data.check_chats = input.check_chats;
       data.updated_at = at;
       writeStored(dir, data);
       return data;

@@ -13,7 +13,8 @@ import { useManualOnScreen } from '@/renderer/hooks/system/notification/useManua
 import { emitter } from '@/renderer/utils/emitter';
 import type { ManualState } from '@/common/types/todo/manualRun';
 import DecisionDrawer from './DecisionDrawer';
-import { guidance, isChecked, ManualNumbers, ManualSteps, shownState, type Shown } from './Guide';
+import { guidance, isChecked, ManualLanes, ManualNumbers, ManualSteps, shownState, type Shown } from './Guide';
+import { OverviewReader } from './OverviewRow';
 import ReviseModal from './ReviseModal';
 import { manualError, MANUAL_K } from './useManualRun';
 
@@ -47,12 +48,13 @@ export default function ManualRun({
   const [looking, setLooking] = useState<'differences' | 'chapters' | null>(null);
   const [revising, setRevising] = useState(false);
   const [busy, setBusy] = useState(false);
-  const { run, drive } = state;
-  const chat = drive?.conversation_id ?? null;
+  const [reading, setReading] = useState(false);
+  const { run, drive, overview } = state;
+  const chats = drive ? [drive, ...drive.others].map(({ conversation_id }) => conversation_id).join() : '';
   // Chats are opened and archived by the main process; the sidebar does not hear of that.
   useEffect(() => {
     emitter.emit('chat.history.refresh');
-  }, [chat]);
+  }, [chats]);
   useManualOnScreen(team_id);
   if (!run && !drive) return null;
   const shown = shownState(state);
@@ -120,7 +122,12 @@ export default function ManualRun({
           {t(`${MANUAL_K}.state.${shown}`)}
         </Tag>
         <div className='ms-auto flex items-center gap-6px'>
-          {drive?.conversation_id && (
+          {overview && overview.described > 0 && (
+            <Button size='mini' type='text' data-testid='manual-run-overview' onClick={() => setReading(true)}>
+              {t(`${MANUAL_K}.overview.title`)}
+            </Button>
+          )}
+          {drive?.conversation_id && drive.others.length === 0 && (
             <Button
               size='mini'
               type='text'
@@ -152,23 +159,12 @@ export default function ManualRun({
         </div>
         {main}
       </div>
-      {shown === 'running' && drive?.step && (
-        <div className='text-12px text-t-secondary' data-testid='manual-run-step'>
-          {t(`${MANUAL_K}.step.${drive.step.kind}`, { ...drive.step })}
-        </div>
+      {shown === 'running' && drive && (
+        <ManualLanes drive={drive} onOpen={(conversation_id) => void navigate(`/conversation/${conversation_id}`)} />
       )}
-      {shown === 'running' && drive?.approval && (
-        <div className='text-12px text-warning' data-testid='manual-run-approval'>
-          {t(`${MANUAL_K}.approval`)}
-        </div>
-      )}
-      {drive?.message && (shown === 'running' || shown === 'stuck') && (
+      {shown === 'stuck' && drive?.message && (
         <div className='text-12px text-warning break-words' data-testid='manual-run-message'>
-          {drive.message.startsWith('manualRun.')
-            ? manualError(t, new Error(drive.message))
-            : shown === 'running'
-              ? t(`${MANUAL_K}.retrying`, { message: drive.message })
-              : drive.message}
+          {drive.message.startsWith('manualRun.') ? manualError(t, new Error(drive.message)) : drive.message}
         </div>
       )}
       {run && (

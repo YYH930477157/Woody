@@ -167,6 +167,7 @@ export function initTodoBridge(): void {
     ),
     t: translate,
     wait,
+    chats: () => manualSetup.standards.get().check_chats,
     ended: (team_id, state) => void tellManualEnded(team_id, state),
     hold: () => {
       const handle = powerSaveBlocker.start('prevent-app-suspension');

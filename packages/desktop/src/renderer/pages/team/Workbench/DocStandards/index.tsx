@@ -12,6 +12,7 @@ import { DOC_CODE_GUIDE_MAX, type DocStandards } from '@/common/types/todo/docSt
 import SettingsPageWrapper from '@renderer/pages/settings/components/SettingsPageWrapper';
 import AionScrollArea from '@/renderer/components/base/AionScrollArea';
 import { useSettingsViewMode } from '@/renderer/components/settings/SettingsModal/settingsViewContext';
+import CheckChats from './CheckChats';
 import StandardPanel, { standardsError } from './StandardPanel';
 import StandardsExchange from './StandardsExchange';
 import { useStandards } from './useStandards';
@@ -110,6 +111,13 @@ const DocStandardsSettings: React.FC = () => {
           {data && (
             <div className='px-[12px] md:px-[32px] py-16px bg-2 rd-16px'>
               <CodeGuide key={taken} standards={data} onChange={update} />
+            </div>
+          )}
+          {data && (
+            <div className='px-[12px] md:px-[32px] py-16px bg-2 rd-16px space-y-8px'>
+              <div className='text-14px font-600 text-t-primary'>{t(`${K}.checkChats.title`)}</div>
+              <div className='text-12px leading-18px text-t-tertiary'>{t(`${K}.checkChats.hint`)}</div>
+              <CheckChats standards={data} onChange={update} />
             </div>
           )}
         </div>

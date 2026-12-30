@@ -29,7 +29,8 @@ export const TODO_RPC_PATH = '/todo';
 const MAX_BODY_BYTES = 8192;
 /** A chapter of a manual or the answers for forty table rows come in one call. */
 const MANUAL_MAX_BODY_BYTES = 1024 * 1024;
-const MAX_ACTIVE = 4;
+/** Three chats may hand in work on a manual at once, beside what the other agents ask. */
+const MAX_ACTIVE = 8;
 
 const planeItemSchema = z
   .object({
