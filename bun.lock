@@ -189,7 +189,7 @@
     },
     "packages/manual-app": {
       "name": "@aionui/manual-app",
-      "version": "1.0.1",
+      "version": "1.0.2",
       "dependencies": {
         "@aionui/web-host": "workspace:*",
       },
