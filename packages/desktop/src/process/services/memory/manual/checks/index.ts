@@ -43,8 +43,8 @@ export type CheckUnit = {
   /** Lines of the chapter's checklist to answer. */
   questions: GuideQuestion[];
   /**
-   * The chapters for which to report what no checklist asked: of several by a unit that belongs to no
-   * module, of one along with its last lines.
+   * The chapters for which to report what no checklist asked: of a few chapters each along with its
+   * last lines, of many all at once by a unit that belongs to no module.
    */
   rest: string[];
 };
@@ -57,6 +57,11 @@ const UNIT_QUESTIONS = 8;
 const UNIT_CHARS = 9000;
 /** Asked once, when all else is answered. */
 export const REST_UNIT = 'check-0-0';
+/**
+ * From this many chapters on, what else there is gets a piece of its own. That piece reads much of the
+ * code again, which takes as long as a chapter: too long for a manual of a few.
+ */
+const REST_ALONE = 5;
 
 const same = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase();
 
@@ -160,19 +165,33 @@ export function checkUnits(run: ManualRun): CheckUnit[] {
   const module = { name: '', from: [], tables: run.list.tables.map(({ id }) => id), chapter: '' } as ManualModule;
   const changed = chunks(update?.places ?? [], UNIT_PLACES, ({ file, name }) => file.length + name.length);
   const rest = (run.rest ?? []).filter((id) => run.plan.modules.some(({ chapter }) => chapter === id));
-  // For one chapter, who answers its last lines has just read its code.
-  const own = rest.length === 1 && units.findLast((unit) => unit.module.chapter === rest[0] && unit.questions.length);
-  if (own) own.rest = rest;
+  // Who answers the last lines of a chapter has just read its code.
+  const alone = rest.filter((chapter) => {
+    const last = units.findLast((unit) => unit.module.chapter === chapter && unit.questions.length > 0);
+    if (rest.length >= REST_ALONE || !last) return true;
+    last.rest = [chapter];
+    return false;
+  });
   return [
     ...units,
     ...changed.map((places, at) => ({ id: `check-0-${at + 1}`, ...NOTHING, module, places })),
-    ...(rest.length > 0 && !own ? [{ id: REST_UNIT, ...NOTHING, module, rest }] : []),
+    ...(alone.length > 0 ? [{ id: REST_UNIT, ...NOTHING, module, rest: alone }] : []),
   ];
 }
 
-/** Whether what else there is has been asked. */
-export const isRestAnswered = (run: ManualRun): boolean =>
-  checkUnits(run).every(({ id, rest }) => rest.length === 0 || run.units_done.includes(id));
+/** The chapters for which nobody has told yet what else there is. */
+export const openRest = (run: ManualRun): string[] =>
+  checkUnits(run).flatMap(({ id, rest }) => (run.units_done.includes(id) ? [] : rest));
+
+const PIECES_PER_CHAT = 2;
+/**
+ * The chat a piece belongs to. Two of a module share one, as the second needs what the first has read;
+ * one that goes on for longer is slow, and forgets what it read.
+ */
+export function chatOf(id: string): string {
+  const [, module, piece] = /^check-(\d+)-(\d+)$/.exec(id) ?? [];
+  return module && module !== '0' ? `check-${module}/${Math.ceil(Number(piece) / PIECES_PER_CHAT)}` : id;
+}
 
 /** Models give a number or a list where one text is meant. */
 const detailSchema = z

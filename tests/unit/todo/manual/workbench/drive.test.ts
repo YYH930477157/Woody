@@ -89,18 +89,18 @@ const settled = (drive: ReturnType<typeof driveWith>, state: string) =>
   vi.waitFor(() => expect(drive.state(root)?.state).toBe(state), { timeout: 10_000 });
 
 describe('handing out the work on a manual', () => {
-  it('goes from the plan to the files by itself, with a fresh chat for every piece', async () => {
+  it('goes from the plan to the files by itself, with a fresh chat for every chapter and every two pieces of a check', async () => {
     const agent = makeAgent();
     const drive = driveWith(agent.conversations);
     drive.start('team', root, order({ review: true }));
     await settled(drive, 'done');
-    expect(agent.chats.slice(0, 5).map(({ name }) => name)).toEqual([
+    expect(agent.chats.slice(0, 4).map(({ name }) => name)).toEqual([
       '用户手册：定计划',
-      ...Array.from({ length: 3 }, () => '用户手册：核对 Display'),
+      ...Array.from({ length: 2 }, () => '用户手册：核对 Display'),
       '用户手册：核对 Events',
     ]);
     const units = agent.chats.slice(1).map((chat) => chat.units);
-    expect(units.slice(0, 3)).toEqual([['check-1-1'], ['check-1-2'], ['check-1-3']]);
+    expect(units.slice(0, 2)).toEqual([['check-1-1', 'check-1-2'], ['check-1-3']]);
     expect(units.flat().slice(-4)).toEqual(['write-1', 'review-1', 'write-2', 'review-2']);
     expect(agent.chats.every(({ archived }) => archived)).toBe(true);
     // The user hears of it once, at the end.
@@ -122,10 +122,9 @@ describe('handing out the work on a manual', () => {
     const drive = driveWith(agent.conversations);
     drive.start('team', root, order());
     await settled(drive, 'stuck');
-    expect(agent.chats[1]).toEqual({ name: '用户手册：核对 Display', units: ['check-1-1'], archived: true });
-    expect(agent.chats[2].units).toEqual(['check-1-2', 'check-1-2', 'check-1-2']);
+    expect(agent.chats[1].units).toEqual(['check-1-1', 'check-1-2', 'check-1-2', 'check-1-2']);
     // The chat stays open, so the user can see why.
-    expect(agent.chats[2].archived).toBe(false);
+    expect(agent.chats.map(({ archived }) => archived)).toEqual([true, false]);
     expect(agent.conversations.turn.mock.calls.at(-1)![1]).toContain('还没有完成');
   });
 

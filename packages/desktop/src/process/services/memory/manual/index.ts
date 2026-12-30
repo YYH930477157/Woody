@@ -29,7 +29,7 @@ import {
   type ManualQuestions,
   type ManualView,
 } from '@/common/types/todo/manualRun';
-import { acceptCheck, checkUnits, type CheckUnit } from './checks';
+import { acceptCheck, chatOf, checkUnits, type CheckUnit } from './checks';
 import { acceptAnswers, openQuestions } from './checks/answers';
 import type { CompiledLines } from './checks/evidence';
 import { areaNames, chaptersWithoutBeyond, matchGuides, planGuides, sameName } from './checks/guides';
@@ -1451,8 +1451,7 @@ export function createManualService(deps: ManualDependencies) {
       const left =
         units[at].refs.filter((ref) => !run.results[ref]).length + openQuestions(run, units[at].questions).length;
       const title = module.name || t(`${KEY}.${rest.length > 0 ? 'rest' : 'changedCode'}`);
-      // A chat of its own: one that goes on for long is slow, and forgets what it read.
-      return { kind: 'check', unit: id, group: id, title, position: at + 1, total: units.length, left };
+      return { kind: 'check', unit: id, group: chatOf(id), title, position: at + 1, total: units.length, left };
     }
     const chapters = chaptersFor(run, await openTemplate(run));
     // The code had nothing of what was asked for: a file without chapters would not say so.

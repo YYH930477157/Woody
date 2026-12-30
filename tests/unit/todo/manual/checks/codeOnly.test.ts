@@ -71,8 +71,6 @@ const DISPLAY_ANSWERS = [
   { q: 'Q2', of: 'Scrolling', text: 'Each screen stays for 8 seconds', evidence: scroll },
   { q: 'Q3', text: 'The light stays on for 10 seconds', evidence: light },
 ];
-/** What the last piece of the check gets when there is nothing else. */
-const NO_MORE = { extra: [] };
 const EVENTS_ANSWERS = [{ q: 'Q4', text: 'The voltage is below 180 V', evidence: low }];
 const DISPLAY_TEXT = {
   markdown: '## Modes\nScrolling shows each screen for 8 seconds. The light stays on for 10 seconds.',
@@ -86,7 +84,6 @@ const answered = async (events: object[] = EVENTS_ANSWERS) => {
   await start();
   expect((await submit('check-1-1', { answers: DISPLAY_ANSWERS })).text).toContain('is done');
   expect((await submit('check-2-1', { answers: events })).text).toContain('is done');
-  expect((await submit('check-0-0', NO_MORE)).text).toContain('is done');
 };
 
 it('has the open questions asked in the language of the user, whatever that of the manual is', async () => {

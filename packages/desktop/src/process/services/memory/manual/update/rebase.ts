@@ -11,7 +11,7 @@
  */
 
 import type { ManualChanges } from '@/common/types/todo/manualRun';
-import { checkUnits, isRestAnswered } from '../checks';
+import { checkUnits, openRest } from '../checks';
 import { chaptersWithoutBeyond } from '../checks/guides';
 import { typesNow } from '../checks/variants';
 import type { CompiledLines } from '../checks/evidence';
@@ -494,7 +494,7 @@ export async function rebase(run: ManualRun, input: UpdateInput, context: Update
   // What else there is was asked once: it is asked again for other code, and where nobody answered it yet.
   if (isFromCode(next.plan)) {
     const all = everything || !isFromCode(run.plan);
-    const open = isRestAnswered(run) ? [] : idsNow(ids, run.rest ?? []);
+    const open = idsNow(ids, openRest(run));
     next.rest = all ? chaptersWithoutBeyond(next.guides ?? {}) : open;
   }
 

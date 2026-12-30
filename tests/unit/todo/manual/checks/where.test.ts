@@ -155,64 +155,37 @@ describe('where to look', () => {
 });
 
 describe('what else there is', () => {
-  const extra = (over: object = {}) => ({
-    extra: [{ module: 'Events', title: 'Magnet', text: 'A magnet is recorded', evidence: low, ...over }],
-  });
+  const magnet = { title: 'Magnet', text: 'A magnet is recorded', evidence: low };
+  const light = { ...magnet, title: 'Light' };
 
-  it('is asked once, after all chapters, with what nobody cited', async () => {
-    await checked();
-    const text = await next();
-    expect(text).toContain('Unit check-0-0 (check 4 of 4): what else there is');
-    expect(text).toContain('- Display: Line 1; Line 2');
-    expect(text).toMatch(/no answer cites[\s\S]*lcd_items 3-7/);
-    expect(text).not.toContain('SCROLL_SECONDS');
-    expect(await project.service.step(root)).toMatchObject({ unit: 'check-0-0', title: '清单以外的功能' });
-  });
-
-  it('names the files of the build that no answer is from', async () => {
-    await fs.writeFile(path.join(root, 'src', 'other.c'), 'int counter;');
-    const sources = [...Object.keys(SOURCES), 'src/other.c'].map((file) => path.join(root, file));
-    await open({ inputs: async () => ({ defines: {}, sources, includes: [] }) });
-    await checked();
-    expect(await next()).toContain('no answer is from: src/other.c\n');
-  });
-
-  it('goes in the chapter of the module it is reported for', async () => {
-    await checked();
-    expect((await submit('check-0-0', extra())).text).toContain('is done');
-    await submit('write-1', { markdown: 'Each screen stays for 8 seconds.', told: { Q1: '' } });
-    expect((await read()).extras).toMatchObject([{ id: 'E1', module: 'Events' }]);
-    const { text } = await project.call({ op: 'next' });
-    expect(text).toContain('A magnet is recorded');
-  });
-
-  describe('of a manual with one chapter', () => {
-    const magnet = { title: 'Magnet', text: 'A magnet is recorded', evidence: low };
-    const light = { ...magnet, title: 'Light' };
-    const begin = async () => {
-      await start({ modules: [DISPLAY], only: ['Display'] });
-      await submit('check-1-1', FIRST);
-    };
-
-    it('comes along with its last lines, not in a piece of its own', async () => {
-      await start({ modules: [DISPLAY], only: ['Display'] });
+  describe('of a manual with a few chapters', () => {
+    it('comes along with the last lines of each, not in a piece of its own', async () => {
+      await start();
       expect(await next()).not.toContain('"extra"');
       await submit('check-1-1', FIRST);
       expect(await next()).toContain('Do not start another search for it');
       expect((await submit('check-1-2', { answers: [nothing('Q9')], extra: [magnet] })).text).toContain('is done');
-      expect((await read()).extras).toMatchObject([{ id: 'E1', module: 'Display', title: 'Magnet' }]);
+      expect(await next()).toContain('Do not start another search for it');
+      const started = { q: 'Q10', text: 'The voltage is below 180 V', evidence: low };
+      expect((await submit('check-2-1', { answers: [started], extra: [light] })).text).toContain('is done');
+      expect((await read()).extras).toMatchObject([
+        { id: 'E1', module: 'Display', title: 'Magnet' },
+        { id: 'E2', module: 'Events', title: 'Light' },
+      ]);
       expect(await project.service.step(root)).toMatchObject({ kind: 'write' });
     });
 
     it('does not end the piece while a line is open', async () => {
-      await begin();
+      await start();
+      await submit('check-1-1', FIRST);
       expect((await submit('check-1-2', { extra: [light] })).text).toContain('Still open in check-1-2: Q9');
       expect((await submit('check-1-2', { answers: [nothing('Q9')] })).text).toContain('is done');
       expect((await read()).extras).toHaveLength(1);
     });
 
     it('is sent back when its evidence does not hold, and the answers stay', async () => {
-      await begin();
+      await start();
+      await submit('check-1-1', FIRST);
       const wrong = { ...magnet, evidence: [{ file: 'src/events.c', line: 1, seen: 'no such text' }] };
       const { text, error } = await submit('check-1-2', { answers: [nothing('Q9')], extra: [wrong] });
       expect(error).toBe(true);
@@ -221,14 +194,69 @@ describe('what else there is', () => {
       expect((await read()).units_done).not.toContain('check-1-2');
       expect((await submit('check-1-2', { answers: [] })).text).toContain('is done');
     });
+
+    it('goes in the chapter it was reported for', async () => {
+      await start();
+      await submit('check-1-1', FIRST);
+      await submit('check-1-2', { answers: [nothing('Q9')], extra: [magnet] });
+      await submit('check-2-1', { answers: [nothing('Q10')] });
+      expect((await project.call({ op: 'next' })).text).toContain('A magnet is recorded');
+    });
   });
 
-  it('is only taken for a chapter of the manual', async () => {
-    await checked();
-    const { text, error } = await submit('check-0-0', extra({ module: 'Valve' }));
-    expect(error).toBe(true);
-    expect(text).toContain('give module: one of Display, Events');
-    expect((await submit('check-0-0', {})).error).toBe(true);
+  describe('of a manual with many chapters', () => {
+    const NAMES = { C1: 'Safety', C2: 'Display', C4: 'Relay', C5: 'Events', C6: 'Service' };
+    const extra = (over: object = {}) => ({ extra: [{ module: 'Events', ...magnet, ...over }] });
+    /** All lines of all five are answered. */
+    const allChecked = async (deps: Parameters<typeof makeProject>[2] = {}) => {
+      const guides = Object.values(NAMES).map((name) =>
+        guide(name, name, [name.toLowerCase(), ...(name === 'Display' ? ['lcd'] : [])], `About ${name}`)
+      );
+      const labels: ChapterLabel[] = Object.values(NAMES).map((title) => ({
+        title,
+        level: 1,
+        nth: 0,
+        source: 'generated',
+      }));
+      project = await makeProject(root, labels, { guides: () => guides, beyond: () => BEYOND, ...deps });
+      await start({ modules: Object.entries(NAMES).map(([chapter, name]) => ({ name, from: [name], chapter })) });
+      for (let at = 1; at <= 5; at++) {
+        const answer = at === 4 ? { q: 'Q4', text: 'Below 180 V', evidence: low } : nothing(`Q${at}`);
+        // oxlint-disable-next-line no-await-in-loop -- in the order an agent works
+        const { text } = await submit(`check-${at}-1`, { answers: [answer] });
+        if (!text.includes('is done')) throw new Error(text);
+      }
+    };
+
+    it('is asked once, after all of them, with what nobody cited', async () => {
+      await allChecked();
+      const text = await next();
+      expect(text).toContain('Unit check-0-0 (check 6 of 6): what else there is');
+      expect(text).toContain('- Display: About Display');
+      expect(text).toMatch(/no answer cites[\s\S]*lcd_items 3-7/);
+      expect(await project.service.step(root)).toMatchObject({ unit: 'check-0-0', title: '清单以外的功能' });
+    });
+
+    it('names the files of the build that no answer is from', async () => {
+      await fs.writeFile(path.join(root, 'src', 'other.c'), 'int counter;');
+      const sources = [...Object.keys(SOURCES), 'src/other.c'].map((file) => path.join(root, file));
+      await allChecked({ inputs: async () => ({ defines: {}, sources, includes: [] }) });
+      expect(await next()).toMatch(/no answer is from: [^\n]*src\/other\.c\n/);
+    });
+
+    it('goes in the chapter of the module it is reported for', async () => {
+      await allChecked();
+      expect((await submit('check-0-0', extra())).text).toContain('is done');
+      expect((await read()).extras).toMatchObject([{ id: 'E1', module: 'Events' }]);
+    });
+
+    it('is only taken for a chapter of the manual', async () => {
+      await allChecked();
+      const { text, error } = await submit('check-0-0', extra({ module: 'Valve' }));
+      expect(error).toBe(true);
+      expect(text).toContain('give module: one of Safety, Display, Relay, Events, Service');
+      expect((await submit('check-0-0', {})).error).toBe(true);
+    });
   });
 
   it('is not asked with a requirement list, where every piece reports it', async () => {
@@ -242,15 +270,16 @@ describe('what else there is, when a manual is updated', () => {
 
   it('is not asked again for the same code', async () => {
     await checked();
-    await submit('check-0-0', { extra: [] });
     await project.service.update(root, input());
     expect((await read()).rest).toEqual([]);
   });
 
-  it('is asked when nobody has answered it yet', async () => {
-    await checked();
+  it('is asked for the chapters nobody has answered it for yet', async () => {
+    await start();
+    await submit('check-1-1', FIRST);
+    await submit('check-1-2', { answers: [nothing('Q9')] });
     await project.service.update(root, input());
-    expect((await read()).rest).toEqual(['C2', 'C5']);
+    expect((await read()).rest).toEqual(['C5']);
   });
 
   it('is asked for the chapters that are new', async () => {
@@ -273,7 +302,6 @@ describe('what else there is, when a manual is updated', () => {
     before.answers!.Q11 = [
       { state: 'none', text: '', evidence: [], refs: [], searched: ['first name', 'second name'] },
     ];
-    before.units_done.push('check-0-0');
     await fs.writeFile(runFile(), JSON.stringify(before));
     await project.service.update(root, input());
     const { guides, answers, rest } = await read();
