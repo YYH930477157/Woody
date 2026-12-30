@@ -69,6 +69,9 @@ const TOOLS = [
 ];
 const GITIGNORE = ['node_modules/', 'out-manual/', 'resources/bundled-aioncore*/', 'coverage/', '*.log', ''].join('\n');
 
+/** The user guide: written next to this script, read in `docs/guide` over there. */
+const GUIDE = path.join(__dirname, 'guide');
+
 const slashes = (file) => file.replace(/\\/g, '/');
 const absolute = (file) => path.join(root, file);
 const isFile = (file) => fs.statSync(absolute(file), { throwIfNoEntry: false })?.isFile() ?? false;
@@ -195,6 +198,13 @@ function main() {
     '.gitignore': GITIGNORE,
     'README.md': fs.readFileSync(path.join(__dirname, 'README.md')),
     'package.json': `${JSON.stringify(manifest(packages), null, 2)}\n`,
+    ...Object.fromEntries(
+      fs
+        .readdirSync(GUIDE, { recursive: true, withFileTypes: true })
+        .filter((entry) => entry.isFile())
+        .map((entry) => path.join(entry.parentPath, entry.name))
+        .map((file) => [`docs/guide/${slashes(path.relative(GUIDE, file))}`, fs.readFileSync(file)])
+    ),
   };
   const kept = new Set([...files, ...Object.keys(written), 'bun.lock']);
   const git = (...args) => execFileSync('git', ['-C', target, ...args], { encoding: 'utf8' });
@@ -205,7 +215,10 @@ function main() {
     fs.mkdirSync(path.dirname(path.join(target, file)), { recursive: true });
     fs.copyFileSync(absolute(file), path.join(target, file));
   }
-  for (const [file, content] of Object.entries(written)) fs.writeFileSync(path.join(target, file), content);
+  for (const [file, content] of Object.entries(written)) {
+    fs.mkdirSync(path.dirname(path.join(target, file)), { recursive: true });
+    fs.writeFileSync(path.join(target, file), content);
+  }
   execFileSync(process.execPath, [absolute('node_modules/oxfmt/bin/oxfmt'), 'package.json'], { cwd: target });
   // bun drops from it what is not used, and keeps the versions of the rest.
   if (!fs.existsSync(path.join(target, 'bun.lock')))
