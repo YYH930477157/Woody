@@ -1,5 +1,6 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { createServer, type IncomingMessage } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { once } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -106,6 +107,18 @@ describe('bundled Todo MCP', () => {
 
     expect(filtered.result.content?.[0].text).toContain('Waiting task');
     expect(filtered.result.content?.[0].text).not.toContain('Active task');
+  });
+
+  it('offers and runs only the tools a program asks for', async () => {
+    await stopServer();
+    startServer({ AIONUI_TODO_TOOLS: 'manual_run, doc_standard' });
+
+    const names = (await request('tools/list')).result.tools?.map((tool) => tool.name);
+    expect(names?.toSorted()).toEqual(['doc_standard', 'manual_run']);
+    const refused = (await request('tools/call', { name: 'todo_create', arguments: { title: 'Not here' } })) as {
+      error?: { message: string };
+    };
+    expect(refused.error?.message).toBe('unknown tool: todo_create');
   });
 
   it('removes the waiting reason from the persisted item when marked pending', async () => {
@@ -648,6 +661,66 @@ describe('bundled Todo MCP email ownership', () => {
     } finally {
       await new Promise<void>((resolve) => woody.close(() => resolve()));
     }
+  });
+
+  describe('long answers', () => {
+    // More than a chat hands on in one piece, and one line that is too long by itself.
+    const long = [
+      ...Array.from({ length: 300 }, (_, at) => `第 ${at} 行：显示模式的说明`),
+      '长'.repeat(5000),
+      '完',
+    ].join('\n');
+    const PART = /\n\n\[Part (\d+) of (\d+)(?:\. .* part "([\d-]+)"\.|, the last one\.)\]$/;
+    let woody: ReturnType<typeof createServer>;
+
+    beforeEach(async () => {
+      woody = createServer((_incoming, reply) => {
+        reply.setHeader('content-type', 'application/json');
+        reply.end(JSON.stringify({ text: long }));
+      }).listen(0, '127.0.0.1');
+      await once(woody, 'listening');
+      await stopServer();
+      startServer({
+        AIONUI_TODO_RPC_PORT: String((woody.address() as AddressInfo).port),
+        AIONUI_TODO_RPC_TOKEN: 'secret-token',
+      });
+    });
+    afterEach(() => void woody.close());
+
+    it('come in parts that a chat hands on whole, with nothing lost', async () => {
+      const texts: string[] = [];
+      let part: string | undefined;
+      do {
+        // oxlint-disable-next-line no-await-in-loop -- each part names the next
+        const text = await callTool('manual_run', { op: 'next', ...(part ? { part } : {}) });
+        expect(Buffer.byteLength(text)).toBeLessThan(9_500);
+        part = PART.exec(text)?.[3];
+        texts.push(text.replace(PART, ''));
+      } while (part);
+
+      expect(texts.length).toBeGreaterThan(2);
+      expect(texts.join('').replaceAll('\n', '')).toBe(long.replaceAll('\n', ''));
+    });
+
+    it('say how to go on with the tool that gave them', async () => {
+      expect(await callTool('manual_run', { op: 'next', unit: 'write-2' })).toContain(
+        'Read the rest before you go on: call manual_run with op "next", part "1-2".'
+      );
+    });
+
+    it('do not mix up the parts of two calls', async () => {
+      const [, first] = PART.exec(await callTool('manual_run', { op: 'survey' }))!.slice(2);
+      await callTool('doc_library', { op: 'read', doc: 'spec' });
+
+      expect(await callTool('manual_run', { op: 'survey', part: first })).toContain('[Part 2 of');
+      expect(first).toBe('1-2');
+    });
+
+    it('ask for the call again when a part is not kept any more', async () => {
+      expect(await callTool('manual_run', { op: 'next', part: '7-2' })).toBe(
+        'error: this part is not at hand any more: make the call again without part'
+      );
+    });
   });
 
   it('asks Woody for the workbench of its workspace, or of the name given', async () => {

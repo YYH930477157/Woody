@@ -923,6 +923,13 @@ async function toolEmailMarkSkipped(params) {
 // MCP plumbing (newline-delimited JSON-RPC over stdio)
 // ---------------------------------------------------------------------------
 
+// Names separated by commas; a program that only needs some of the tools leaves the others out.
+const offered = (process.env.AIONUI_TODO_TOOLS || '')
+  .split(',')
+  .map((name) => name.trim())
+  .filter(Boolean);
+const isOffered = (name) => offered.length === 0 || offered.includes(name);
+
 const optionalString = (description) => ({ type: 'string', description });
 
 const TOOLS = [
@@ -1213,6 +1220,99 @@ const TOOL_HANDLERS = {
   email_mark_skipped: toolEmailMarkSkipped,
 };
 
+/**
+ * A chat hands its model no more than 10,000 bytes of an answer and drops the middle of a longer
+ * one, which is little more than 3,000 Chinese characters. So a long answer is given in parts, and
+ * the model asks for the next one.
+ */
+const PART_MAX_BYTES = 9000;
+/** Two calls at the same time must not take each other's parts. */
+const KEPT_ANSWERS = 8;
+/** Tools whose answers can be long. */
+const LONG_TOOLS = new Set([
+  'todo_list',
+  'plane_item',
+  'workbench_info',
+  'doc_standard',
+  'doc_library',
+  'manual_run',
+  'email_snapshot_read',
+]);
+const PART_PROPERTY = {
+  type: 'string',
+  description: 'Only to read on in a long answer: the number it names at its end, such as "3-2".',
+};
+/** Answer number to its parts. */
+const longAnswers = new Map();
+let answerCount = 0;
+
+/** Text in pieces that fit, cut between lines, and inside a line only when it is too long itself. */
+function partsOf(text) {
+  const parts = [];
+  let part = '';
+  let size = 0;
+  const add = (piece) => {
+    const bytes = Buffer.byteLength(piece);
+    if (part && size + bytes > PART_MAX_BYTES) {
+      parts.push(part);
+      part = '';
+      size = 0;
+    }
+    part += piece;
+    size += bytes;
+  };
+  for (const line of text.split(/(?<=\n)/)) {
+    if (Buffer.byteLength(line) <= PART_MAX_BYTES) add(line);
+    // Up to four bytes a character.
+    else for (const piece of line.match(new RegExp(`.{1,${PART_MAX_BYTES / 4}}`, 'gsu'))) add(piece);
+  }
+  parts.push(part);
+  return parts;
+}
+
+/** One part with the way to the next; `again` is how the tool is called for it. */
+function partOf(answer, index) {
+  const kept = longAnswers.get(answer);
+  if (!kept || !kept.parts[index]) {
+    throw new Error('this part is not at hand any more: make the call again without part');
+  }
+  const { parts, again } = kept;
+  const at = `Part ${index + 1} of ${parts.length}`;
+  const note =
+    index === parts.length - 1
+      ? `[${at}, the last one.]`
+      : `[${at}. Read the rest before you go on: call ${again} part "${answer}-${index + 2}".]`;
+  return `${parts[index].trimEnd()}\n\n${note}`;
+}
+
+/** Text as it is answered: whole, or its first part. */
+function firstPartOf(name, params, text) {
+  if (!LONG_TOOLS.has(name) || Buffer.byteLength(text) <= PART_MAX_BYTES) return text;
+  const { required = [] } = TOOLS.find((tool) => tool.name === name).inputSchema;
+  const again = [`${name} with`, ...required.map((key) => `${key} ${JSON.stringify(params[key])},`)].join(' ');
+  answerCount += 1;
+  longAnswers.set(answerCount, { parts: partsOf(text), again });
+  longAnswers.delete(answerCount - KEPT_ANSWERS);
+  return partOf(answerCount, 0);
+}
+
+/** The part of an earlier answer that a call asks for, or what the tool answers now. */
+async function answerOf(name, params) {
+  const wanted = LONG_TOOLS.has(name) && params.part ? /^(\d+)-(\d+)$/.exec(String(params.part).trim()) : null;
+  if (wanted) return partOf(Number(wanted[1]), Number(wanted[2]) - 1);
+  const result = await TOOL_HANDLERS[name](params);
+  return firstPartOf(name, params, typeof result === 'string' ? result : JSON.stringify(result, null, 2));
+}
+
+/** A tool as the chat sees it. */
+const shownTool = (tool) =>
+  LONG_TOOLS.has(tool.name)
+    ? {
+        ...tool,
+        inputSchema: { ...tool.inputSchema, properties: { ...tool.inputSchema.properties, part: PART_PROPERTY } },
+      }
+    : tool;
+
 const send = (payload) => {
   process.stdout.write(`${JSON.stringify(payload)}\n`);
 };
@@ -1237,34 +1337,26 @@ const handleRequest = async (message) => {
     return;
   }
   if (method === 'tools/list') {
-    send({ jsonrpc: '2.0', id, result: { tools: TOOLS } });
+    send({ jsonrpc: '2.0', id, result: { tools: TOOLS.filter((tool) => isOffered(tool.name)).map(shownTool) } });
     return;
   }
   if (method === 'tools/call') {
     const name = params && params.name;
-    const handler = TOOL_HANDLERS[name];
-    if (!handler) {
+    if (!isOffered(name) || !TOOL_HANDLERS[name]) {
       send({ jsonrpc: '2.0', id, error: { code: -32602, message: `unknown tool: ${name}` } });
       return;
     }
+    const given = params.arguments || {};
+    const reply = (text, isError) =>
+      send({
+        jsonrpc: '2.0',
+        id,
+        result: { content: [{ type: 'text', text }], ...(isError ? { isError } : {}) },
+      });
     try {
-      const result = await handler(params.arguments || {});
-      send({
-        jsonrpc: '2.0',
-        id,
-        result: {
-          content: [{ type: 'text', text: typeof result === 'string' ? result : JSON.stringify(result, null, 2) }],
-        },
-      });
+      reply(await answerOf(name, given), false);
     } catch (error) {
-      send({
-        jsonrpc: '2.0',
-        id,
-        result: {
-          content: [{ type: 'text', text: `error: ${error && error.message ? error.message : String(error)}` }],
-          isError: true,
-        },
-      });
+      reply(firstPartOf(name, given, `error: ${error && error.message ? error.message : String(error)}`), true);
     }
     return;
   }
