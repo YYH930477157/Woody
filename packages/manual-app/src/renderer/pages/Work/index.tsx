@@ -156,7 +156,8 @@ export default function Work({ project, onFolders, onModel, onWrite }: WorkProps
         </div>
         <div className={styles.which}>
           <b>{project.name}</b>
-          <span>{t(`manualApp.work.basis.${run?.list ? 'list' : 'code'}`)}</span>
+          {/* Not known before the plan is there. */}
+          {run && <span>{t(`manualApp.work.basis.${run.list ? 'list' : 'code'}`)}</span>}
         </div>
         <Tasks
           detail={planning ? null : detail}
