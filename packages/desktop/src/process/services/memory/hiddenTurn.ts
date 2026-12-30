@@ -28,6 +28,9 @@ type Message = {
 };
 type MessagePage = { items: Message[]; newest_cursor: string | null; has_more_after: boolean };
 
+/** A tool that failed or was refused is not the end of a turn: the agent hears of it and goes on. */
+const TOOL_MESSAGE = /^(?:acp_)?tool_(?:call|group)$/;
+
 export class HiddenTurnError extends Error {
   constructor(
     readonly reason: 'busy' | 'cancelled' | 'failed' | 'timeout',
@@ -110,7 +113,7 @@ export function startHiddenTurn(
         if (!found) continue;
         // The user wrote while the hidden turn ran: the answer is no longer ours alone.
         if (message.position === 'right' && !message.hidden) throw new HiddenTurnError('busy');
-        if (message.status === 'error')
+        if (message.status === 'error' && !TOOL_MESSAGE.test(message.type))
           throw new HiddenTurnError('failed', readText(message.content), errorCode(message.content));
         if (message.type === 'text' && message.position !== 'right') answers.push(readText(message.content));
       }

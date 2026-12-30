@@ -679,7 +679,7 @@ describe('the chats that write a manual', () => {
 });
 
 describe('a turn the model service refused', () => {
-  const turnWith = (content: unknown) => {
+  const turnWith = (content: unknown, type = 'tips', then: object[] = []) => {
     let sent = false;
     const request = (async (method: string, url: string) => {
       if (method === 'POST') {
@@ -688,7 +688,7 @@ describe('a turn the model service refused', () => {
       }
       if (url.includes('/messages'))
         return {
-          items: [{ id: 'message' }, { id: 'error', status: 'error', type: 'tips', content }],
+          items: [{ id: 'message' }, { id: 'error', status: 'error', type, content }, ...then],
           has_more_after: false,
         };
       return { runtime: { is_processing: false, can_send_message: true, ...(sent ? { turn_id: 'turn' } : {}) } };
@@ -703,6 +703,15 @@ describe('a turn the model service refused', () => {
     await expect(turnWith(content)).rejects.toMatchObject(wanted);
     await expect(turnWith(JSON.stringify(content))).rejects.toMatchObject(wanted);
   });
+
+  it.each(['tool_call', 'tool_group', 'acp_tool_call'])(
+    'is not one in which only a tool was refused, as %s: the agent goes on from there',
+    async (type) => {
+      const refused = { name: 'ExecCommand', status: 'error', output: 'Tool denied' };
+      const answer = { id: 'answer', type: 'text', status: 'finish', content: { content: 'done' } };
+      await expect(turnWith(refused, type, [answer])).resolves.toBe('done');
+    }
+  );
 
   it('has no code when the content tells none', async () => {
     await expect(turnWith('broken {')).rejects.toMatchObject({ reason: 'failed', code: '' });
