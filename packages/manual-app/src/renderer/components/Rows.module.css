@@ -14,6 +14,9 @@
   text-align: left;
   vertical-align: top;
 }
+.table [data-short='true'] {
+  white-space: nowrap;
+}
 .table th {
   color: var(--m-soft);
   font-weight: 600;

@@ -8,7 +8,11 @@ import React from 'react';
 import styles from './Rows.module.css';
 
 const CELLS = ' | ';
+const SHORT_CHARS = 5;
 type Piece = string | string[][];
+
+/** A word that stays on one line; beside a long text it would end up with a character per line. */
+export const isShort = (cell: string): boolean => cell.length <= SHORT_CHARS;
 
 /** Lines of cells that follow each other are one table; everything else stays text. */
 export function piecesOf(text: string): Piece[] {
@@ -40,7 +44,9 @@ export default function Rows({ text }: { text: string }) {
               <tr>
                 {piece[0].map((cell, column) => (
                   // oxlint-disable-next-line react/no-array-index-key -- see above
-                  <th key={column}>{cell}</th>
+                  <th key={column} data-short={isShort(cell)}>
+                    {cell}
+                  </th>
                 ))}
               </tr>
             </thead>
@@ -50,7 +56,9 @@ export default function Rows({ text }: { text: string }) {
                 <tr key={line}>
                   {row.map((cell, column) => (
                     // oxlint-disable-next-line react/no-array-index-key -- see above
-                    <td key={column}>{cell}</td>
+                    <td key={column} data-short={isShort(cell)}>
+                      {cell}
+                    </td>
                   ))}
                 </tr>
               ))}

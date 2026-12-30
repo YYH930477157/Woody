@@ -7,6 +7,7 @@
 import React, { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ManualBlock, ManualRunText } from '@/common/types/todo/manualRun';
+import { isShort } from '../Rows';
 import styles from './Paper.module.css';
 
 const Runs = ({ runs }: { runs: ManualRunText[] }) => (
@@ -33,7 +34,9 @@ function Block({ block }: { block: ManualBlock }) {
               <tr>
                 {block.columns.map((column, index) => (
                   // oxlint-disable-next-line react/no-array-index-key -- two columns can have the same name
-                  <th key={index}>{column}</th>
+                  <th key={index} data-short={isShort(column)}>
+                    {column}
+                  </th>
                 ))}
               </tr>
             </thead>
@@ -43,7 +46,9 @@ function Block({ block }: { block: ManualBlock }) {
                 <tr key={at}>
                   {row.map((cell, index) => (
                     // oxlint-disable-next-line react/no-array-index-key -- the cells of a row stay as they are
-                    <td key={index}>{cell}</td>
+                    <td key={index} data-short={isShort(cell)}>
+                      {cell}
+                    </td>
                   ))}
                 </tr>
               ))}
