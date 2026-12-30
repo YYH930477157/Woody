@@ -123,6 +123,11 @@ export const questionKeys = (questions: readonly GuideQuestion[]): Map<string, s
 
 const numberOf = (id: string): number => Number(id.slice(1));
 
+const BEYOND = 'beyond';
+/** The chapters whose own lines do not ask what else there is. */
+export const chaptersWithoutBeyond = (guides: Record<string, ChapterGuide>): string[] =>
+  Object.entries(guides).flatMap(([chapter, { from }]) => (from.includes(BEYOND) ? [] : [chapter]));
+
 /**
  * The checklist of one module's chapter with its questions numbered; null when none fits. Questions
  * that were there `before` keep their numbers, others get new ones: answers and texts name them.
@@ -143,7 +148,9 @@ function chapterGuide(
       : guides.filter((guide) => guide.text.trim() && module.from.some((entry) => isCalled(guide, entry)));
   if (found.length === 0 && !beyond) return null;
   const known = questionKeys(before?.questions ?? []);
-  const lines = [...found.map(({ text }) => text), beyond ?? ''].flatMap(readGuide);
+  // With a checklist it is asked once for all chapters, at the end; a manual from before keeps its lines.
+  const asksMore = Boolean(beyond) && (found.length === 0 || Boolean(before?.from.includes(BEYOND)));
+  const lines = [...found.map(({ text }) => text), asksMore ? beyond! : ''].flatMap(readGuide);
   const ids = new Map<Line, string>();
   const taken = new Set<string>();
   for (const line of lines) {
@@ -157,7 +164,7 @@ function chapterGuide(
       ...found.map(({ id, origin, text }) =>
         origin === 'builtin' ? id : `${id}:${createHash('sha1').update(text).digest('base64').slice(0, 12)}`
       ),
-      ...(beyond ? ['beyond'] : []),
+      ...(asksMore ? [BEYOND] : []),
     ],
     names: found.length ? found.map(({ name }) => name) : [module.name],
     // What Woody brings along does not overrule the order a company's own chapter has.
@@ -173,7 +180,7 @@ function chapterGuide(
 
 /**
  * The checklists for the chapters of a plan, by chapter. Those that are the same as `before` stay as
- * they are. `beyond`: for a manual without a list, what else every chapter is asked.
+ * they are. `beyond`: for a manual without a list, what a chapter is asked that has no checklist.
  */
 export function planGuides(
   guides: readonly ModuleGuideView[],

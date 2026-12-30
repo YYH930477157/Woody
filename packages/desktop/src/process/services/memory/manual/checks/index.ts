@@ -42,6 +42,11 @@ export type CheckUnit = {
   places: ChangedPlace[];
   /** Lines of the chapter's checklist to answer. */
   questions: GuideQuestion[];
+  /**
+   * The chapters for which to report what no checklist asked: of several by a unit that belongs to no
+   * module, of one along with its last lines.
+   */
+  rest: string[];
 };
 
 const UNIT_ITEMS = 20;
@@ -50,6 +55,8 @@ const UNIT_UNSUPPORTED = 60;
 const UNIT_PLACES = 60;
 const UNIT_QUESTIONS = 8;
 const UNIT_CHARS = 9000;
+/** Asked once, when all else is answered. */
+export const REST_UNIT = 'check-0-0';
 
 const same = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase();
 
@@ -102,6 +109,7 @@ const NOTHING = {
   extras: [] as ExtraFeature[],
   places: [] as ChangedPlace[],
   questions: [] as GuideQuestion[],
+  rest: [] as string[],
 };
 
 /** The work of checking; during an update only what it looks at again. */
@@ -151,8 +159,20 @@ export function checkUnits(run: ManualRun): CheckUnit[] {
   });
   const module = { name: '', from: [], tables: run.list.tables.map(({ id }) => id), chapter: '' } as ManualModule;
   const changed = chunks(update?.places ?? [], UNIT_PLACES, ({ file, name }) => file.length + name.length);
-  return [...units, ...changed.map((places, at) => ({ id: `check-0-${at + 1}`, ...NOTHING, module, places }))];
+  const rest = (run.rest ?? []).filter((id) => run.plan.modules.some(({ chapter }) => chapter === id));
+  // For one chapter, who answers its last lines has just read its code.
+  const own = rest.length === 1 && units.findLast((unit) => unit.module.chapter === rest[0] && unit.questions.length);
+  if (own) own.rest = rest;
+  return [
+    ...units,
+    ...changed.map((places, at) => ({ id: `check-0-${at + 1}`, ...NOTHING, module, places })),
+    ...(rest.length > 0 && !own ? [{ id: REST_UNIT, ...NOTHING, module, rest }] : []),
+  ];
 }
+
+/** Whether what else there is has been asked. */
+export const isRestAnswered = (run: ManualRun): boolean =>
+  checkUnits(run).every(({ id, rest }) => rest.length === 0 || run.units_done.includes(id));
 
 /** Models give a number or a list where one text is meant. */
 const detailSchema = z
@@ -366,7 +386,7 @@ export async function acceptCheck(
     const text = extra.data.text || (earlier?.text ?? '');
     const ref = extra.data.ref?.toUpperCase() ?? earlier?.ref;
     const row = extra.data.row ? { ...extra.data.row, after: extra.data.row.after.toUpperCase() } : earlier?.row;
-    const module = unit.places.length
+    const module = !unit.module.chapter
       ? run.plan.modules.find(({ name }) => same(name, extra.data.module ?? ''))
       : unit.module;
     const rowTable =
@@ -440,6 +460,8 @@ export async function acceptCheck(
     extra.id ||= before?.id ?? '';
   }
   const open = unit.refs.filter((ref) => !run.results[ref]);
-  if (open.length === 0 && problems.length === 0 && !run.units_done.includes(unit.id)) run.units_done.push(unit.id);
+  // With lines of a checklist, those decide whether the unit is done.
+  const isDone = unit.questions.length === 0 && open.length === 0 && problems.length === 0;
+  if (isDone && !run.units_done.includes(unit.id)) run.units_done.push(unit.id);
   return { saved, extras: extras.map(({ id }) => id), problems, open };
 }

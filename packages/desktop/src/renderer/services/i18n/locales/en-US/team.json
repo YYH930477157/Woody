@@ -786,6 +786,7 @@
         "isNew": "New",
         "leftOut": "the linker left out {{name}}",
         "changedCode": "changed code",
+        "rest": "functions beyond the checklists",
         "reason": {
           "new": "New in the list",
           "list": "Changed in the list",
@@ -832,12 +833,12 @@
           "place": "User manual: place new entries"
         },
         "message": {
-          "plan": "Please plan the user manual: see what is to be written, the template chapters and the build with manual_run op: survey, then begin with op: start. One manual covers all types of the product, so do not ask which one it is for. I already chose what it is written from and the output file: leave them out and do not ask me. Give every module that survey shows to a chapter to write; name those the manual has no place for in not_covered, with the reason. Replace the template's product and model names on the cover and in the page headers with those of this product in cover; leave out what you do not know, such as the version, and make nothing up. End your turn once start succeeds.",
-          "check": "Please check {{unit}} of the user manual (module \"{{title}}\"): get it with manual_run op: next, look up every entry in the code and hand it in with op: submit until the tool says that the unit is done. For what cannot be found or decided, give the verdict that says so; do not ask me. Do not change code. Then end your turn.",
-          "write": "Please write {{unit}} of the user manual (chapter \"{{title}}\"): get the facts and the form with manual_run op: next, write it and hand it in with op: submit until the tool says that it is saved. Do not ask me and do not change code. Then end your turn.",
-          "review": "Please review a chapter of the user manual (\"{{title}}\"): get the text and what it is based on with manual_run op: next, unit: {{unit}}, compare them, and hand in the problems with op: submit, unit: {{unit}}; an empty list when there are none. Only read: write no files and change no code. Then end your turn.",
+          "plan": "Please plan the user manual: see what is to be written, the template chapters and the build with manual_run op: survey, then begin with op: start. One manual covers all types of the product, so do not ask which one it is for. I already chose what it is written from and the output file: leave them out and do not ask me. Give every module that survey shows to a chapter to write; name those the manual has no place for in not_covered, with the reason. Replace the template's product and model names on the cover and in the page headers with those of this product in cover; leave out what you do not know, such as the version, and make nothing up. Once start succeeds, end your turn with the one word \"done\", without a summary.",
+          "check": "Please check {{unit}} of the user manual (module \"{{title}}\"): get it with manual_run op: next, look up every entry in the code and hand it in with op: submit until the tool says that the unit is done. For what cannot be found or decided, give the verdict that says so; do not ask me. Do not change code. Then end your turn with the one word \"done\", without a summary.",
+          "write": "Please write {{unit}} of the user manual (chapter \"{{title}}\"): get the facts and the form with manual_run op: next, write it and hand it in with op: submit until the tool says that it is saved. Do not ask me and do not change code. Then end your turn with the one word \"done\", without a summary.",
+          "review": "Please review a chapter of the user manual (\"{{title}}\"): get the text and what it is based on with manual_run op: next, unit: {{unit}}, compare them, and hand in the problems with op: submit, unit: {{unit}}; an empty list when there are none. Only read: write no files and change no code. Then end your turn with the one word \"done\", without a summary.",
           "again": "This piece was not finished when the last turn ended. Please finish it.",
-          "place": "There are new modules or detail tables that no chapter takes yet. See them with manual_run op: next, then hand in where they belong with op: submit, unit: {{unit}}; name those the manual has no place for in not_covered, with the reason. Do not ask me. Then end your turn."
+          "place": "There are new modules or detail tables that no chapter takes yet. See them with manual_run op: next, then hand in where they belong with op: submit, unit: {{unit}}; name those the manual has no place for in not_covered, with the reason. Do not ask me. Then end your turn with the one word \"done\", without a summary."
         },
         "state": {
           "running": "In progress",

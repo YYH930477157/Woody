@@ -114,6 +114,12 @@ describe('the line about what is going on', () => {
     expect(line('nothing')).toContain('manualApp.scene.tick');
   });
 
+  it('names what belongs to no chapter as the work calls it', () => {
+    const line = actionOf(t, { scene: null, doing: null, part: null, phase: 'check', name: '清单以外的功能' });
+
+    expect(line).toBe('manualApp.phase.check {"title":"清单以外的功能"}');
+  });
+
   it('is about what is played, before what is done', () => {
     const both = detail('1', part('C7'), part('C8'));
 

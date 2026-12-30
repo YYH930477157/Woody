@@ -9,6 +9,7 @@
 import type { BuiltinLanguage, TemplateChapter } from '@/common/types/todo/docStandards';
 import { itemsOf, rowsFor, tableOf, type CheckUnit } from './checks';
 import { guideFacts, NOT_FOR_CUSTOMERS, questionsText } from './checks/guides/texts';
+import { restPlacesText, whereText, type WhereToLook } from './checks/where';
 import { outcomeOf, requirementText, type Difference } from './confirmation';
 import { typeNames } from './checks/variants';
 import { compactRefs, tickColumns } from './list';
@@ -237,6 +238,7 @@ function earlierText(run: ManualRun, ref: string): string {
 
 const REPORTED_SHOWN = 60;
 const CHANGES_SHOWN = 60;
+const ASKED_SHOWN = 80;
 
 /** Features beyond the list that are known already, so that no unit reports one a second time. */
 function reportedText(run: ManualRun, module?: string): string[] {
@@ -318,6 +320,31 @@ function updateText(run: ManualRun, unit: CheckUnit): string[] {
   ];
 }
 
+/** Asked once for the whole manual: what the checklists of its chapters did not ask about. */
+function restText(run: ManualRun, { id, rest }: CheckUnit): string[] {
+  const modules = run.plan.modules.filter(({ chapter }) => rest.includes(chapter));
+  return [
+    'Every chapter has its answers. This is asked once for all of them: what else does this build have that a customer sees, operates or sets, that belongs in one of these chapters, and that their checklists did not ask about? What you report goes in the manual; what is told already does not come again. Submit {"extra": []} when there is nothing.',
+    ...(run.plan.only ? ['This manual is only about these chapters: leave out what belongs to none of them.'] : []),
+    '',
+    'The chapters, with what was asked and answered:',
+    ...modules.map(({ name, chapter }) => {
+      const asked = (run.guides?.[chapter]?.questions ?? []).map(({ text }) => clip(oneLine(text), ASKED_SHOWN));
+      return `- ${name}: ${asked.join('; ')}`;
+    }),
+    ...reportedText(run),
+    '',
+    `Submit with unit "${id}" and data:`,
+    `{"extra": [{"module": "<one of: ${modules.map(({ name }) => name).join(', ')}>", "title": "...", "text": "...", "evidence": [{"file": "src/a.c", "line": 12, "seen": "<text on that line>"}]}]}`,
+    '- title and text: words for the manual, without files, line numbers or names from the code. text says what it is for, when it takes effect, and how it is operated or set, with its default and range.',
+    `- Leave out what customers have no use for (${NOT_FOR_CUSTOMERS}), what is about nothing but the hardware, and what this build never does.`,
+    ...(run.plan.shared
+      ? ['- types: ["<type>"], names the types of the product that have it when not all of them do.']
+      : []),
+    'seen is compared with the file, and the line must be compiled in this build.',
+  ];
+}
+
 /** What the checked entries of a module say, in short, for the one who answers its checklist. */
 const knownOf = (run: ManualRun, module: ManualModule): string[] => [
   ...itemsOf(run, module).flatMap(({ ref, title, requirement }) => {
@@ -357,6 +384,7 @@ export function checkText(
   unit: CheckUnit,
   build: string | null,
   position: string,
+  where: WhereToLook,
   spoken?: BuiltinLanguage
 ): string {
   const items = run.list.items.filter((item) => unit.refs.includes(item.ref));
@@ -364,15 +392,18 @@ export function checkText(
   const answered = unit.refs.filter((ref) => run.results[ref]);
   const open = new Set(unit.refs.filter((ref) => !run.results[ref]));
   const head = [
-    `Unit ${unit.id} (${position}): ${unit.places.length ? 'look through changed code' : `check module "${unit.module.name}" against the code`}. ${build ? `Build: ${build}.` : 'The compile status is unknown: no build is configured.'}`,
+    `Unit ${unit.id} (${position}): ${unit.places.length ? 'look through changed code' : !unit.module.chapter ? 'what else there is' : `check module "${unit.module.name}" against the code`}. ${build ? `Build: ${build}.` : 'The compile status is unknown: no build is configured.'}`,
     // The configured build needs no name; a target of a Keil or IAR project does.
     ...(run.plan.build ? [`Give compile_status "build": "${run.plan.build}".`] : []),
     ...(run.plan.wishes ? [`What the user asked for this manual: ${oneLine(run.plan.wishes)}`] : []),
     ...(answered.length && open.size ? [`${answered.length} entries of this unit are already answered.`] : []),
   ];
   if (unit.extras.length || unit.places.length) return [...head, ...updateText(run, unit)].join('\n');
-  if (unit.questions.length)
-    return [...head, ...questionsText(run, unit, knownOf(run, unit.module), spoken)].join('\n');
+  if (unit.questions.length) {
+    const questions = questionsText(run, unit, knownOf(run, unit.module), spoken);
+    return [...head, ...questions, ...whereText(run, unit, where)].join('\n');
+  }
+  if (unit.rest.length) return [...head, ...restText(run, unit), ...restPlacesText(run, unit, where)].join('\n');
   if (unit.unsupported.length) {
     return [
       ...head,
@@ -382,6 +413,7 @@ export function checkText(
         const { title, text } = requirementText(run, ref);
         return `${ref} ${title}${text && text !== title ? ` | ${clip(oneLine(text), 300)}` : ''}`;
       }),
+      ...whereText(run, unit, where),
     ].join('\n');
   }
   return [
@@ -432,6 +464,7 @@ export function checkText(
     ...reportedText(run, unit.module.name),
     'value, cells, details, title and text are words for the manual: no file, line number, function, variable or macro in them. Those go in evidence and note only.',
     'seen is compared with the file, and the line must be compiled in this build. compile_status tells what is compiled and what a macro is worth.',
+    ...whereText(run, unit, where),
   ].join('\n');
 }
 

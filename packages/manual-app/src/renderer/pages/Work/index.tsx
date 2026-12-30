@@ -123,6 +123,8 @@ export default function Work({ project, onFolders, onModel, onWrite }: WorkProps
   const front = planning ? null : partInFront(detail, scene);
   const phase = phaseOf(scene, drive, front);
   const isBuilding = isRunning && phase === 'build';
+  // What is asked once for the whole manual belongs to no chapter.
+  const name = titleOf(front) || (drive?.step?.title ?? '');
   const parts = detail?.parts ?? [];
   const found = parts
     .flatMap((part) => answeredIn(part, playback))
@@ -133,7 +135,7 @@ export default function Work({ project, onFolders, onModel, onWrite }: WorkProps
     ? t('manualApp.finish.headline')
     : isBuilding
       ? t('manualApp.work.tasks.word')
-      : titleOf(front) || t('manualApp.work.planning.headline');
+      : name || t('manualApp.work.planning.headline');
   const where =
     front && !isDone && !isBuilding
       ? t('manualApp.work.where', { position: parts.indexOf(front) + 1, total: parts.length })
@@ -141,7 +143,7 @@ export default function Work({ project, onFolders, onModel, onWrite }: WorkProps
   const action = isDone
     ? t('manualApp.finish.next')
     : isRunning
-      ? actionOf(t, { scene, doing, part: front, phase })
+      ? actionOf(t, { scene, doing, part: front, phase, name })
       : t(`manualApp.work.halted.${shown}`);
 
   return (

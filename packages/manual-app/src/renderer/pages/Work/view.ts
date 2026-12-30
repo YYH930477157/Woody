@@ -50,7 +50,13 @@ export const titleOf = (part: ManualPart | null): string => (part ? chapterName(
 /** One line about what is going on at the moment. */
 export function actionOf(
   t: TFunction,
-  { scene, doing, part, phase }: { scene: Scene | null; doing: Doing | null; part: ManualPart | null; phase: Phase }
+  {
+    scene,
+    doing,
+    part,
+    phase,
+    name = titleOf(part),
+  }: { scene: Scene | null; doing: Doing | null; part: ManualPart | null; phase: Phase; name?: string }
 ): string {
   if (scene?.kind === 'answer') {
     const point = part?.points.find(({ id }) => id === scene.point);
@@ -63,7 +69,7 @@ export function actionOf(
   if (scene) return t(`manualApp.scene.${scene.kind}`, { title: titleOf(part) });
   // The chat still says its last words about a chapter that is done.
   if (phase === 'review' && part?.needs === 'nothing') return t('manualApp.scene.tick', { title: titleOf(part) });
-  if (!doing) return t(`manualApp.phase.${phase}`, { title: titleOf(part) });
+  if (!doing) return t(`manualApp.phase.${phase}`, { title: name });
   if (doing.kind === 'read' && !doing.values.to) return t('manualApp.doing.readFrom', doing.values);
   if (doing.kind === 'think' && phase === 'check') return t('manualApp.doing.think', doing.values);
   return t(`manualApp.doing.${doing.kind}`, doing.values);

@@ -135,6 +135,9 @@ export type Evidence = {
   leftOut?: string;
 };
 
+/** A function, table or setting in the code, for one who looks for something. */
+export type CodePlace = { file: string; start: number; end: number; kind: string; name: string; value?: string };
+
 /** What a reader needs to know about an entry beyond that it is there, as the code has it. */
 export const DETAILS = ['purpose', 'default', 'range', 'operation', 'conditions', 'result', 'by_type'] as const;
 export type Details = Partial<Record<(typeof DETAILS)[number], string>>;
@@ -306,6 +309,14 @@ export type ManualRun = {
   outline?: string[];
   /** The marks of the code the answers were given for: a file in the same folder. */
   code?: string;
+  /** Without a list: the chapters for which the last piece of the check asks what else there is. */
+  rest?: string[];
+  /** By chapter, where its subject probably is in that code, the likeliest first. */
+  places?: Record<string, CodePlace[]>;
+  /** By chapter, words of its subject that no source of the build has. */
+  absent?: Record<string, string[]>;
+  /** The folders with sources, and what of them the build takes in. */
+  layout?: string[];
   update?: ManualUpdate;
   /** The differences the user looked at, as marks; in an update those are in `update.seen`. */
   looked?: Record<string, string>;

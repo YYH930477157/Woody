@@ -29,11 +29,13 @@ import {
   type ManualQuestions,
   type ManualView,
 } from '@/common/types/todo/manualRun';
-import { acceptCheck, checkUnits } from './checks';
+import { acceptCheck, checkUnits, type CheckUnit } from './checks';
 import { acceptAnswers, openQuestions } from './checks/answers';
 import type { CompiledLines } from './checks/evidence';
-import { areaNames, matchGuides, planGuides, sameName } from './checks/guides';
+import { areaNames, chaptersWithoutBeyond, matchGuides, planGuides, sameName } from './checks/guides';
+import { createPlaceFinder, topicsOf } from './checks/places';
 import { rowsForNone, typesOfPlan } from './checks/variants';
+import { featureCards, layoutOf, type WhereToLook } from './checks/where';
 import {
   chaptersToDecide,
   differenceMap,
@@ -86,6 +88,7 @@ import {
   type ManualRun,
 } from './types';
 import { compareCode, takeSnapshot, type CodeSnapshot, type IsOff, type SnapshotBuild } from './update/codeChanges';
+import { takenInBy } from './update/headers';
 import { countRecheck, inChapters, outlineOf, rebase, restoreDecisions, type UpdateInput } from './update/rebase';
 import { detailOf } from './workbench/detail';
 import { listInfoOf, questionsOf, viewOf } from './workbench/view';
@@ -102,8 +105,10 @@ export type ManualDependencies = {
   rules?: () => string;
   /** What chapters about display, load profile and so on have to tell. */
   guides?: () => ModuleGuideView[];
-  /** What every chapter is asked beyond them when there is no requirement list. */
+  /** What is asked beyond them when there is no requirement list: of a chapter without any, else once for all. */
   beyond?: () => string;
+  /** What the document standards say about where things are in the code. */
+  codeGuide?: () => string;
   /** What the user speaks, for questions to them in a manual of another language. */
   spoken?: () => BuiltinLanguage;
   /** Fonts, headings and tables as ticked in the document standards. */
@@ -278,7 +283,9 @@ export function createManualService(deps: ManualDependencies) {
 
   const keyOf = (workspace: string): string => path.resolve(workspace).toLowerCase();
   const goOn = (workspace: string): string =>
-    driven.has(keyOf(workspace)) ? 'End your turn here: Woody hands out the next piece.' : CALL_NEXT;
+    driven.has(keyOf(workspace))
+      ? 'End your turn here with the one word "done", nobody reads a summary: Woody hands out the next piece.'
+      : CALL_NEXT;
 
   /** What the user chose holds for the agent Woody gave the plan to, not for one they talk to themselves. */
   const orderOf = (workspace: string): ManualOrder | undefined =>
@@ -362,9 +369,45 @@ export function createManualService(deps: ManualDependencies) {
     file ? readRequirementList(file, sheet) : { ...NO_LIST, candidates: [] as string[] };
   /** The checklists that ask something. */
   const checklists = (): ModuleGuideView[] => (deps.guides?.() ?? []).filter(({ text }) => text.trim());
-  /** Without a list, what every chapter is asked beyond its checklists. */
+  /** Without a list, what a chapter is asked beyond its checklists. */
   const beyondFor = (plan: Pick<ManualPlan, 'list'>): string | undefined =>
     isFromCode(plan) ? (deps.beyond?.() ?? '') : undefined;
+
+  /** The chapters whose checklists do not ask what else there is: that is the last piece of the check. */
+  const restFor = (plan: Pick<ManualPlan, 'list'>, guides: ManualRun['guides'] = {}): string[] =>
+    beyondFor(plan) ? chaptersWithoutBeyond(guides) : [];
+  /** The checklists a module's chapter goes by. */
+  const guidesOf = ({ guides = {} }: ManualRun) => {
+    const all = checklists();
+    return (module: ManualModule): ModuleGuideView[] => {
+      const from = new Set(guides[module.chapter]?.from.map((entry) => entry.split(':')[0]));
+      return all.filter(({ id }) => from.has(id));
+    };
+  };
+  /** The marks of the code; on the way the run learns where the code of each chapter probably is. */
+  const readCode = async (workspace: string, run: ManualRun, build: SnapshotBuild): Promise<CodeSnapshot> => {
+    const finder = createPlaceFinder(topicsOf(run.plan.modules, guidesOf(run)));
+    const code = await takeSnapshot(workspace, build, finder.visit);
+    const taken = takenInBy(code);
+    run.places = finder.places(taken);
+    run.absent = finder.absent(taken);
+    run.layout = layoutOf(code, taken);
+    return code;
+  };
+  /** Where a piece of the check is to look. */
+  const whereFor = async (workspace: string, run: ManualRun, unit: CheckUnit): Promise<WhereToLook> => {
+    // An update has other lines, and a manual from an earlier version none.
+    if (!run.places && !unit.places.length && !unit.extras.length) {
+      const inputs = (await deps.inputs?.(workspace, run.plan.build)) ?? null;
+      await readCode(workspace, run, { label: null, inputs });
+      await save(workspace, run);
+    }
+    const [cards, code] = await Promise.all([
+      featureCards(workspace),
+      unit.module.chapter ? null : readSnapshot(workspace, run),
+    ]);
+    return { codeGuide: deps.codeGuide?.() ?? '', cards, guidesOf: guidesOf(run), sources: code?.sources ?? null };
+  };
 
   const survey = async (workspace: string, request: ManualRequest): Promise<Reply> => {
     const order = orderOf(workspace);
@@ -631,6 +674,7 @@ export function createManualService(deps: ManualDependencies) {
       outputs: {},
       ...(deps.guides ? { guides: planGuides(deps.guides(), plan.modules, word.chapters, {}, beyondFor(plan)) } : {}),
     };
+    run.rest = restFor(plan, run.guides);
     const problems = [
       ...(isWordPath(output) ? [] : ['output: give a full path ending in .docx']),
       ...(build && !builds.includes(build) ? [`build: there is no "${build}"; give one of ${builds.join('; ')}`] : []),
@@ -648,7 +692,7 @@ export function createManualService(deps: ManualDependencies) {
     ];
     if (problems.length) return refuse(`The plan does not fit:\n${problemsText(problems)}`);
     const [label, inputs] = await Promise.all([deps.build(workspace, build), deps.inputs?.(workspace, build) ?? null]);
-    await saveWithCode(workspace, run, await takeSnapshot(workspace, { label, inputs }), before);
+    await saveWithCode(workspace, run, await readCode(workspace, run, { label, inputs }), before);
     orders.delete(keyOf(workspace));
     const units = checkUnits(run);
     const entries = units.reduce((sum, unit) => sum + unit.refs.length, 0);
@@ -986,7 +1030,8 @@ export function createManualService(deps: ManualDependencies) {
     const unit = units.find((entry) => !run.units_done.includes(entry.id));
     if (unit) {
       const position = `check ${units.indexOf(unit) + 1} of ${units.length}`;
-      return { text: checkText(run, unit, await deps.build(workspace, run.plan.build), position, deps.spoken?.()) };
+      const [label, where] = await Promise.all([deps.build(workspace, run.plan.build), whereFor(workspace, run, unit)]);
+      return { text: checkText(run, unit, label, position, where, deps.spoken?.()) };
     }
     const word = await openTemplate(run);
     const chapters = chaptersFor(run, word);
@@ -1100,6 +1145,8 @@ export function createManualService(deps: ManualDependencies) {
         ? given
         : plan.modules.filter(({ chapter }) => !run.plan.modules.some((module) => module.chapter === chapter));
       const guides = planGuides(deps.guides?.() ?? [], added, word.chapters, run.guides, beyondFor(plan));
+      const known = new Set([...Object.keys(run.guides), ...(run.rest ?? [])]);
+      run.rest = [...(run.rest ?? []), ...restFor(plan, guides).filter((chapter) => !known.has(chapter))];
       run.guides = { ...run.guides, ...guides };
       const lines = Object.values(guides).flatMap(({ questions }) =>
         questions.filter(({ id }) => !before.has(id)).map(({ id }): [string, GuideAnswer[]] => [id, []])
@@ -1115,6 +1162,7 @@ export function createManualService(deps: ManualDependencies) {
       delete run.chapters[chapter];
     }
     run.plan = plan;
+    delete run.places;
     update.placed = true;
     Object.assign(update.changes, countRecheck(run, word.chapters, chapterLabel), { unplaced: [] });
     await save(workspace, run);
@@ -1399,12 +1447,12 @@ export function createManualService(deps: ManualDependencies) {
     const units = checkUnits(run);
     const at = units.findIndex((unit) => !run.units_done.includes(unit.id));
     if (at >= 0) {
-      const { id, module } = units[at];
-      const group = id.split('-').slice(0, 2).join('-');
+      const { id, module, rest } = units[at];
       const left =
         units[at].refs.filter((ref) => !run.results[ref]).length + openQuestions(run, units[at].questions).length;
-      const title = module.name || t(`${KEY}.changedCode`);
-      return { kind: 'check', unit: id, group, title, position: at + 1, total: units.length, left };
+      const title = module.name || t(`${KEY}.${rest.length > 0 ? 'rest' : 'changedCode'}`);
+      // A chat of its own: one that goes on for long is slow, and forgets what it read.
+      return { kind: 'check', unit: id, group: id, title, position: at + 1, total: units.length, left };
     }
     const chapters = chaptersFor(run, await openTemplate(run));
     // The code had nothing of what was asked for: a file without chapters would not say so.

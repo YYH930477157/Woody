@@ -82,6 +82,7 @@ export function createManualDrive({ manual, conversations, t, wait, hold, ended 
       return null;
     } catch (error) {
       if (job.stopped) return null;
+      console.warn('[ManualDrive] a turn failed:', error);
       if (error instanceof HiddenTurnError && error.reason === 'timeout') await job.turn.cancel();
       return failureOf(error, t);
     } finally {

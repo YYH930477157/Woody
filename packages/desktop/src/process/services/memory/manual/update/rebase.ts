@@ -11,7 +11,8 @@
  */
 
 import type { ManualChanges } from '@/common/types/todo/manualRun';
-import { checkUnits } from '../checks';
+import { checkUnits, isRestAnswered } from '../checks';
+import { chaptersWithoutBeyond } from '../checks/guides';
 import { typesNow } from '../checks/variants';
 import type { CompiledLines } from '../checks/evidence';
 import { differenceMap, differenceMarks, refsOf, requirementText } from '../confirmation';
@@ -488,6 +489,13 @@ export async function rebase(run: ManualRun, input: UpdateInput, context: Update
       evidenceNow: async (answers) =>
         everything ? answers.map((): null => null) : evidenceNow(answers, { code, compiled }),
     });
+  }
+
+  // What else there is was asked once: it is asked again for other code, and where nobody answered it yet.
+  if (isFromCode(next.plan)) {
+    const all = everything || !isFromCode(run.plan);
+    const open = isRestAnswered(run) ? [] : idsNow(ids, run.rest ?? []);
+    next.rest = all ? chaptersWithoutBeyond(next.guides ?? {}) : open;
   }
 
   const seenBefore = run.update && !run.update.asked ? Object.entries(run.update.seen) : null;

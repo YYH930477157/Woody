@@ -72,6 +72,7 @@ export function createManualSetup({ dir, cmake, appLanguage, t }: ManualSetupOpt
     rules: () => manualStandard().rules,
     guides,
     beyond: () => beyondGuides(spoken()),
+    codeGuide: () => standards.get().code_guide,
     spoken,
     format: () => manualStandard().format,
     // Without a configured build the manual can still be written; its compile status is unknown then.

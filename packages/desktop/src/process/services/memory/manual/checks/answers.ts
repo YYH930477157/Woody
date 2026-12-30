@@ -10,7 +10,7 @@
  */
 
 import { z } from 'zod';
-import { itemsOf, rowsFor, tableOf, typesSchema, type Accepted, type CheckUnit } from './index';
+import { acceptCheck, itemsOf, rowsFor, tableOf, typesSchema, type Accepted, type CheckUnit } from './index';
 import { conditionOf, createEvidenceCheck, evidenceSchema, isOff, issueText, type CompiledLines } from './evidence';
 import { codeInAnswer } from './leaks';
 import { readTypes } from './variants';
@@ -78,11 +78,15 @@ export async function acceptAnswers(
   workspace: string,
   compiled: CompiledLines
 ): Promise<Accepted> {
+  // What else a chapter has comes along with its last lines, or by itself.
+  const { answers: all, extra } = (data ?? {}) as { answers?: unknown; extra?: unknown };
+  const isMore = unit.rest.length > 0 && Array.isArray(extra) && extra.length > 0;
   const openNow = () => openQuestions(run, unit.questions).map(labelOf);
-  const given = (data as { answers?: unknown } | null)?.answers;
+  const given = isMore ? (all ?? []) : all;
   if (!Array.isArray(given)) return { saved: [], extras: [], problems: ['Send {"answers": [...]}.'], open: openNow() };
 
-  const problems: string[] = [];
+  const more = isMore ? await acceptCheck(run, unit, { extra }, workspace, compiled) : null;
+  const problems: string[] = [...(more?.problems ?? [])];
   const read = given.flatMap((entry, index) => {
     const parsed = answerSchema.safeParse(entry);
     if (parsed.success) return [parsed.data];
@@ -183,5 +187,5 @@ export async function acceptAnswers(
   }
   const open = openNow();
   if (open.length === 0 && problems.length === 0 && !run.units_done.includes(unit.id)) run.units_done.push(unit.id);
-  return { saved: [...new Set(saved)], extras: [], problems, open };
+  return { saved: [...new Set(saved)], extras: more?.extras ?? [], problems, open };
 }

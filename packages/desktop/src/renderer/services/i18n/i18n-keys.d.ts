@@ -4986,6 +4986,7 @@ export type I18nKey =
   | 'team.workbench.docs.manualRun.reason.open'
   | 'team.workbench.docs.manualRun.reason.removed'
   | 'team.workbench.docs.manualRun.reason.types'
+  | 'team.workbench.docs.manualRun.rest'
   | 'team.workbench.docs.manualRun.sheet.chapters'
   | 'team.workbench.docs.manualRun.sheet.conditions'
   | 'team.workbench.docs.manualRun.sheet.differences'

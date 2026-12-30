@@ -70,21 +70,23 @@ const DISPLAY_ANSWERS = [
   { q: 'Q1', names: ['Scrolling'], evidence: scroll },
   { q: 'Q2', of: 'Scrolling', text: 'Each screen stays for 8 seconds', evidence: scroll },
   { q: 'Q3', text: 'The light stays on for 10 seconds', evidence: light },
-  nothing('Q4'),
 ];
-const EVENTS_ANSWERS = [{ q: 'Q6', text: 'The voltage is below 180 V', evidence: low }, nothing('Q7')];
+/** What the last piece of the check gets when there is nothing else. */
+const NO_MORE = { extra: [] };
+const EVENTS_ANSWERS = [{ q: 'Q4', text: 'The voltage is below 180 V', evidence: low }];
 const DISPLAY_TEXT = {
   markdown: '## Modes\nScrolling shows each screen for 8 seconds. The light stays on for 10 seconds.',
   told: { Q1: 'Modes', Q2: ['Modes'], Q3: 'Modes' },
 };
 const EVENTS_TEXT = {
   markdown: '## Causes\nAn event is recorded when the voltage is below 180 V.',
-  told: { Q6: 'Causes' },
+  told: { Q4: 'Causes' },
 };
 const answered = async (events: object[] = EVENTS_ANSWERS) => {
   await start();
   expect((await submit('check-1-1', { answers: DISPLAY_ANSWERS })).text).toContain('is done');
   expect((await submit('check-2-1', { answers: events })).text).toContain('is done');
+  expect((await submit('check-0-0', NO_MORE)).text).toContain('is done');
 };
 
 it('has the open questions asked in the language of the user, whatever that of the manual is', async () => {
@@ -132,6 +134,8 @@ describe('planning without a requirement list', () => {
     const { text } = await project.call({ op: 'next' });
     expect(text).toContain('This is about "Valve"');
     expect(text).toContain('For each function not asked about above');
+    // Its own lines ask that already.
+    expect((await run()).rest).toEqual([]);
   });
 
   it('refuses an area the user did not choose', async () => {
@@ -149,11 +153,11 @@ describe('planning without a requirement list', () => {
 });
 
 describe('answering the checklists from the code', () => {
-  it('asks what else there is, and warns of what customers have no use for', async () => {
+  it('warns of what customers have no use for, and speaks of no list', async () => {
     await start();
     const { text } = await project.call({ op: 'next' });
     expect(text).toContain('There is no requirement list');
-    expect(text).toContain('Q4 [name what there is] For each function not asked about above');
+    expect(text).not.toContain('For each function not asked about above');
     expect(text).toContain('commands and modes of the factory');
     expect(text).not.toMatch(/"refs"|nor the list/);
   });
@@ -196,7 +200,7 @@ describe('writing from the answers', () => {
   });
 
   it('leaves out a chapter the code has nothing for, and says so', async () => {
-    await answered([nothing('Q6'), nothing('Q7')]);
+    await answered([nothing('Q4')]);
     await submit('write-1', DISPLAY_TEXT);
     await project.call({ op: 'next' });
     const { built } = (await project.service.view(root))!;
@@ -208,7 +212,7 @@ describe('writing from the answers', () => {
   it('writes no file at all when the code has nothing of what was asked for', async () => {
     order({ modules: ['Events'] });
     expect((await start({ modules: [EVENTS], not_covered: [] })).error).toBeFalsy();
-    await submit('check-1-1', { answers: [nothing('Q1'), nothing('Q2')] });
+    await submit('check-1-1', { answers: [nothing('Q1')] });
     await expect(project.service.step(root)).rejects.toThrow('manualRun.nothing');
     const { text, error } = await project.call({ op: 'next' });
     expect(error).toBe(true);
@@ -218,7 +222,7 @@ describe('writing from the answers', () => {
   it('lists what the code cannot answer, and writes the chapter again with the words of the user', async () => {
     await start({ modules: [DISPLAY], not_covered: [NO_CREDIT], only: ['Display'] });
     const open = { q: 'Q3', state: 'unclear', text: 'How long does the light stay on? A part of the lamp decides it.' };
-    await submit('check-1-1', { answers: [DISPLAY_ANSWERS[0], DISPLAY_ANSWERS[1], open, nothing('Q4')] });
+    await submit('check-1-1', { answers: [DISPLAY_ANSWERS[0], DISPLAY_ANSWERS[1], open] });
     const told = { Q1: 'Modes', Q2: ['Modes'] };
     const markdown = '## Modes\nScrolling shows each screen for 8 seconds.';
     await submit('write-1', { markdown, told });
@@ -240,7 +244,7 @@ describe('what only the hardware decides', () => {
 
   it('is neither written nor asked of the user', async () => {
     await begun();
-    const answers = [DISPLAY_ANSWERS[0], DISPLAY_ANSWERS[1], HARDWARE, nothing('Q4')];
+    const answers = [DISPLAY_ANSWERS[0], DISPLAY_ANSWERS[1], HARDWARE];
     expect((await submit('check-1-1', { answers })).text).toContain('is done');
     const { text } = await project.call({ op: 'next' });
     expect(text).toContain('Scrolling');
@@ -254,7 +258,7 @@ describe('what only the hardware decides', () => {
   it('does not make a chapter when there is nothing else', async () => {
     order({ modules: ['Events'] });
     expect((await start({ modules: [EVENTS], not_covered: [] })).error).toBeFalsy();
-    await submit('check-1-1', { answers: [{ q: 'Q1', state: 'hardware' }, nothing('Q2')] });
+    await submit('check-1-1', { answers: [{ q: 'Q1', state: 'hardware' }] });
     await expect(project.service.step(root)).rejects.toThrow('manualRun.nothing');
   });
 });
@@ -264,7 +268,7 @@ it('asks the user once what is open in the same words for several', async () => 
   const modes = { ...DISPLAY_ANSWERS[0], names: ['Scrolling', 'By key', 'Test'] };
   const open = { q: 'Q2', of: ['Scrolling', 'By key'], state: 'unclear', text: 'How long does a screen stay?' };
   const other = { q: 'Q2', of: 'Test', state: 'unclear', text: 'When does the test end?' };
-  await submit('check-1-1', { answers: [modes, open, other, DISPLAY_ANSWERS[2], nothing('Q4')] });
+  await submit('check-1-1', { answers: [modes, open, other, DISPLAY_ANSWERS[2]] });
   const [asked] = (await project.service.questions(root)).differences;
   expect(asked.actual).toBe('Scrolling, By key: How long does a screen stay?\nTest: When does the test end?');
 });
