@@ -69,8 +69,8 @@ const TOOLS = [
 ];
 const GITIGNORE = ['node_modules/', 'out-manual/', 'resources/bundled-aioncore*/', 'coverage/', '*.log', ''].join('\n');
 
-/** The user guide: written next to this script, read in `docs/guide` over there. */
-const GUIDE = path.join(__dirname, 'guide');
+/** The user guide as a PDF, made by guide/print.js. */
+const GUIDE = 'Woody手册使用手册.pdf';
 
 const slashes = (file) => file.replace(/\\/g, '/');
 const absolute = (file) => path.join(root, file);
@@ -198,13 +198,7 @@ function main() {
     '.gitignore': GITIGNORE,
     'README.md': fs.readFileSync(path.join(__dirname, 'README.md')),
     'package.json': `${JSON.stringify(manifest(packages), null, 2)}\n`,
-    ...Object.fromEntries(
-      fs
-        .readdirSync(GUIDE, { recursive: true, withFileTypes: true })
-        .filter((entry) => entry.isFile())
-        .map((entry) => path.join(entry.parentPath, entry.name))
-        .map((file) => [`docs/guide/${slashes(path.relative(GUIDE, file))}`, fs.readFileSync(file)])
-    ),
+    [`docs/${GUIDE}`]: fs.readFileSync(path.join(__dirname, 'guide', GUIDE)),
   };
   const kept = new Set([...files, ...Object.keys(written), 'bun.lock']);
   const git = (...args) => execFileSync('git', ['-C', target, ...args], { encoding: 'utf8' });

@@ -9,7 +9,7 @@
 - 是另一个程序，有自己的窗口和数据文件夹，不用安装。可以和 Woody 在同一台电脑上用，互不影响。
 - 核对、编写、复核、生成 Word 的代码和 Woody 是同一份（`packages/desktop/src/process/services/memory/manual`）。在一处改好，两边都有。不复制。
 - **单独的仓库：** `YYH930477157/woodyManual`（私有）只放这个程序用到的文件，单独拉下来就能测试和打包。共用的代码在 Woody 的仓库里改，改完运行 `node packages/manual-app/standalone/export.js <新仓库的文件夹>` 导出，再到那边提交。直接改那边的文件，下次导出会被覆盖。
-- **使用手册：** 给同事看的，有截图，写在 `packages/manual-app/standalone/guide`，导出后在新仓库的 `docs/guide`。界面改了要一起改；截图只用虚构的项目，路径里不能有用户名。
+- **使用手册：** 给同事看的 PDF，有截图，导出后在新仓库的 `docs`。底稿是 `packages/manual-app/standalone/guide/guide.md`，改完用 `bunx electron packages/manual-app/standalone/guide/print.js` 重新生成 PDF。界面改了要一起改；截图只用虚构的项目，路径里不能有用户名。
 - Woody 里的手册功能保留。手册写到一半的进度存在代码文件夹的 `.woody/manual` 里，格式相同，两边都能接着做；不要两边同时写。
 
 ## 界面

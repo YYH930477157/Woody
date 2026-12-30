@@ -7,13 +7,13 @@
 - **能看到过程：** 现在写哪一章、正在看哪段代码、查到了什么、还剩哪些任务。
 - 可以换成自己公司的 Word 模板、格式和内容清单，也能导出一份给同事用。
 
-**第一次用请看 [使用手册](docs/guide/README.md)，** 有截图，从连接模型一直讲到拿到 Word。
+**第一次用请看 [使用手册（PDF）](docs/Woody手册使用手册.pdf)，** 有截图，从连接模型一直讲到拿到 Word。
 
 设计说明见 [手册软件](docs/prds/workspaces/manual-app.md) 和 [用户手册怎么生成](docs/prds/workspaces/user-manual.md)。
 
 ## 使用
 
-解压免安装包，双击 `WoodyManual.exe`，在“设置”里填好模型，再新建项目。每一步怎么做见 [使用手册](docs/guide/README.md)。项目、设置和密钥在 `%APPDATA%\WoodyManual`，不在程序文件夹里。
+解压免安装包，双击 `WoodyManual.exe`，在“设置”里填好模型，再新建项目。每一步怎么做见 [使用手册](docs/Woody手册使用手册.pdf)。项目、设置和密钥在 `%APPDATA%\WoodyManual`，不在程序文件夹里。
 
 ## 开发
 
