@@ -44,8 +44,8 @@
  * and template for a user manual, and where the code keeps its defaults. They live
  * in Woody's data folder.
  *
- * User manual: manual_run hands the documentation expert one piece of the manual at a time and
- * checks what comes back (main process, memory/manual).
+ * User manual: with manual_run the documentation expert has Woody write the whole manual; it also
+ * hands out one piece at a time and checks what comes back (main process, memory/manual).
  *
  * Document library: doc_library keeps the full text of the project's Word, Excel and
  * PDF documents in <workspace>/.woody/doc-library, cut into passages by chapter, and
@@ -647,7 +647,7 @@ async function toolDocLibrary(params) {
   return callWoody(request, 'The document library', op === 'add' ? DOC_LIBRARY_ADD_TIMEOUT_MS : PLANE_ITEM_TIMEOUT_MS);
 }
 
-const MANUAL_OPS = ['survey', 'start', 'next', 'submit', 'decide', 'update', 'status'];
+const MANUAL_OPS = ['write', 'survey', 'start', 'next', 'submit', 'decide', 'update', 'status'];
 /** Reading a large list, looking up evidence in the build and writing the manual take a while. */
 const MANUAL_TIMEOUT_MS = 3 * 60 * 1000;
 
@@ -661,7 +661,7 @@ function manualData(value) {
   }
 }
 
-/** Survey, start, next, submit, decide or status of this project's user manual. */
+/** Has this project's user manual written, or works on one piece of it. */
 async function toolManualRun(params) {
   const op = params && typeof params.op === 'string' ? params.op.trim() : '';
   if (!MANUAL_OPS.includes(op)) throw new Error(`give op: ${MANUAL_OPS.join(', ')}`);
@@ -1024,12 +1024,16 @@ const TOOLS = [
   {
     name: 'manual_run',
     description:
-      "Writes the product's user manual (Word) from its standard requirement list (Excel) and its code, piece by piece; the state is kept in the project, so a new session goes on where the last one stopped. survey (list) shows the modules and tables of the list, the chapters of the company template and the configured build; start (list, data) begins with your plan; next gives the next piece of work with everything it needs and how to hand it in; submit (unit, data) hands it in and says what is wrong with it; decide (file) takes what the user changed in the workbook of differences after they looked at the finished manual; update (list) brings a manual that was started before to a new list and the code as it is now, and only gives out what changed; status shows the progress. Follow what next says until it reports the finished files.",
+      "Writes the product's user manual (Word) from its code and, when there is one, its standard requirement list (Excel). When somebody asks you for a user manual, or for the manual of one area such as the display, call op write at once, with what they want in data, also when they want something in a finished manual otherwise (change): Woody then deals out the work, checks every answer against the code, has every chapter read by a second reader and builds the Word file. A requirement list is not needed. Never write a user manual by hand, with scripts or with officecli instead. The other ops are for the pieces Woody hands you, and for working without it: survey shows the modules of the list or the checklists, the chapters of the company template and the configured build; start (data, and list when there is one) begins with your plan; next gives the next piece of work with everything it needs and how to hand it in; submit (unit, data) hands it in and says what is wrong with it; decide (file) takes what the user changed in the workbook of differences after they looked at the finished manual; update (list when there is one) brings a finished manual to the list and the code as they are now, and only gives out what changed; status shows the progress. Do what each answer says.",
     inputSchema: {
       type: 'object',
       properties: {
         op: { type: 'string', enum: MANUAL_OPS },
-        list: { type: 'string', description: 'survey, start, update: the standard requirement list (.xlsx).' },
+        list: {
+          type: 'string',
+          description:
+            'write, survey, start, update: the standard requirement list (.xlsx), when the project has one. write finds one in the requirement folder by itself; "none" leaves it aside.',
+        },
         sheet: {
           type: 'string',
           description: 'survey, start, update: the main sheet, when survey chose the wrong one.',
@@ -1042,10 +1046,14 @@ const TOOLS = [
         data: {
           type: 'object',
           description:
-            'start, submit: an object in the form that survey or next describes. update: {"output": "<full path>.docx", "cover": [{"from", "to"}]} when they change.',
+            'write: all of it can be left out: {"modules": ["<area to write, such as display>"] (none: the whole manual), "language": "zh" or "en" (only when the user asks for one; the user\'s standard decides otherwise), "types": ["<model names customers know>"], "output": "<full path>.docx", "build": "<Keil or IAR target, when the answer asks for one>", "wishes": "<what else the user asked for, beyond area and language, in their words>", "change": "<what the user wants otherwise in the manual there is, such as more detailed steps; modules then names the chapters>", "add": true (only when modules are to go into the finished manual, not in a file of their own)}. start, submit: an object in the form that survey or next describes. update: {"output": "<full path>.docx", "cover": [{"from", "to"}]} when they change.',
         },
         file: { type: 'string', description: 'decide: the workbook in which the user changed something.' },
-        restart: { type: 'boolean', description: 'start: true only when the user gives up the manual in work.' },
+        restart: {
+          type: 'boolean',
+          description:
+            'write, start: true only when the user gives up the manual there is and wants it from the beginning.',
+        },
       },
       required: ['op'],
     },

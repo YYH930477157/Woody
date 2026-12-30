@@ -224,8 +224,20 @@ describe('what the documentation expert reads', () => {
     expect(describeDocStandard(standards.get(), { builtin: file })).not.toContain(file);
   });
 
+  it('names the language of the built-in template, but none for a template of the user', async () => {
+    const standards = store();
+    const builtin = path.join(dir, 'builtin', 'manual-en.docx');
+    const text = describeDocStandard(standards.get(), { builtin, language: 'en' });
+    expect(text).toContain('Language: English');
+    expect(text).toContain('whatever language the user talks to you in');
+    await standards.setTemplate('manual', sample('manual.docx'));
+    expect(describeDocStandard(standards.get(), { builtin, language: 'en' })).not.toContain('Language:');
+  });
+
   it('keeps the code out of a manual that no program checks', () => {
     const text = describeDocStandard(store().get());
+    expect(text).toContain('commands and modes of the factory');
+    expect(text).toContain('call manual_run with op: write first');
     expect(text).toContain('names a source file, a line number');
     expect(text).toContain('separate internal file beside the manual');
   });

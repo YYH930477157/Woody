@@ -83,8 +83,9 @@ describe('the todo MCP endpoint in the main process', () => {
     expect(manualRun).toHaveBeenCalledWith('D:/proj', expect.objectContaining({ op: 'submit', unit: 'write-1', data }));
     expect((await post({ action: 'manual_run', op: 'submit', data: 'x'.repeat(1_100_000) })).status).toBe(400);
     expect((await post({ action: 'manual_run', op: 'delete' })).status).toBe(400);
+    expect((await post({ action: 'manual_run', op: 'write' })).status).toBe(200);
     expect((await post({ action: 'doc_library', op: 'search', query: 'x'.repeat(9000) })).status).toBe(400);
-    expect(manualRun).toHaveBeenCalledTimes(1);
+    expect(manualRun).toHaveBeenCalledTimes(2);
     expect(docLibrary).not.toHaveBeenCalled();
   });
 

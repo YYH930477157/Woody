@@ -10,29 +10,31 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { ipcBridge } from '@/common';
 import { BUILTIN_LANGUAGES, type BuiltinLanguage } from '@/common/types/todo/docStandards';
-import type { ManualState } from '@/common/types/todo/manualRun';
+import { namedFor, partName, type ManualState } from '@/common/types/todo/manualRun';
 import {
   BuildRow,
   isOutput,
   ListRows,
-  namedFor,
   OutputRow,
-  partName,
   Row,
+  useAreas,
   useChosenBuild,
   useChosenList,
+  useRequirementLists,
 } from './fields';
 import styles from './ManualRun.module.css';
 import { manualError, MANUAL_K } from './useManualRun';
 
-/** Chooses the requirement list and the file, names the types of the product, and starts the manual. */
+const BASES = ['list', 'code'] as const;
+type Basis = (typeof BASES)[number];
+
+/** Chooses what the manual is written from and the file, names the types of the product, and starts it. */
 export default function StartModal({
   team_id,
   state,
   output,
   onClose,
   onStarted,
-  onWithout,
 }: {
   team_id: string;
   state: ManualState;
@@ -40,22 +42,26 @@ export default function StartModal({
   output: (language?: BuiltinLanguage) => string;
   onClose: () => void;
   onStarted: () => void;
-  /** Hands the job to the expert's chat, for projects without a standard list. */
-  onWithout: () => void;
 }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const chosen = useChosenList(state.run?.list ?? '');
   const { list, sheet, info } = chosen;
+  const { lists, loading } = useRequirementLists(team_id);
+  const [picked, setPicked] = useState<Basis | null>(state.run ? (state.run.list ? 'list' : 'code') : null);
+  // Without a list to choose the code is all there is.
+  const basis = picked ?? (list || lists.length > 0 || loading ? 'list' : 'code');
+  const fromCode = basis === 'code';
+  const areas = useAreas(fromCode);
   const builds = useChosenBuild(team_id, state.run?.build ?? null);
   // Names of types belong to the list they were chosen for.
-  const listKey = `${list}\n${sheet ?? ''}`;
+  const listKey = fromCode ? '' : `${list}\n${sheet ?? ''}`;
   const [before] = useState({ of: listKey, types: state.run?.types ?? [] });
   const [ownTypes, setOwnTypes] = useState<typeof before | null>(null);
   const types =
     ownTypes?.of === listKey
       ? ownTypes.types
-      : [...new Set([...(info?.types ?? []), ...(before.of === listKey ? before.types : [])])];
+      : [...new Set([...((!fromCode && info?.types) || []), ...(before.of === listKey ? before.types : [])])];
   const builtin = 'builtin' in state.template ? state.template.builtin : undefined;
   const [language, setLanguage] = useState(builtin);
   // Starting over a manual of some modules must not quietly become the whole one, which takes far longer.
@@ -65,21 +71,26 @@ export default function StartModal({
   const [starting, setStarting] = useState(false);
 
   // A module of the list before says nothing about this one.
-  const names = info?.names;
+  const names = fromCode ? areas.map(({ name }) => name) : info?.names;
+  const listed = fromCode ? undefined : info?.names;
   useEffect(() => {
-    if (names) setModules((chosen) => chosen.filter((name) => names.includes(name)));
-  }, [names]);
+    if (listed) setModules((chosen) => chosen.filter((name) => listed.includes(name)));
+  }, [listed]);
   // The name tells a manual of some modules from the whole one, until the user gives one.
   const proposed = output(language);
-  const file = typed ?? (modules.length > 0 ? namedFor(proposed, partName(t, modules, language)) : proposed);
+  // Checklists have a name in the language of the manual, whatever that of the app is.
+  const called = modules.map(
+    (name) => (fromCode && language && areas.find((area) => area.name === name)?.called[language]) || name
+  );
+  const file = typed ?? (modules.length > 0 ? namedFor(proposed, partName(t, called, language)) : proposed);
 
   const start = async () => {
     setStarting(true);
     try {
       await ipcBridge.manualRun.start.invoke({
         team_id,
-        list,
-        ...(sheet ? { sheet } : {}),
+        list: fromCode ? '' : list,
+        ...(sheet && !fromCode ? { sheet } : {}),
         types,
         ...(modules.length > 0 ? { modules } : {}),
         output: file.trim(),
@@ -99,7 +110,7 @@ export default function StartModal({
   };
 
   // Why the button is grey, in the order of the dialog.
-  const missing = [...(info ? [] : ['list']), ...(isOutput(file) ? [] : ['output'])].map((what) =>
+  const missing = [...(info || fromCode ? [] : ['list']), ...(isOutput(file) ? [] : ['output'])].map((what) =>
     t(`${MANUAL_K}.start.missing.${what}`)
   );
   const again = state.run ? 'again' : 'title';
@@ -112,9 +123,6 @@ export default function StartModal({
       style={{ width: 600 }}
       footer={
         <div className='flex items-center gap-8px'>
-          <Button type='text' size='small' data-testid='manual-start-without' onClick={onWithout}>
-            {t(`${MANUAL_K}.start.without`)}
-          </Button>
           <span className='ms-auto text-12px text-t-tertiary' data-testid='manual-start-missing'>
             {missing.length > 0 &&
               t(`${MANUAL_K}.start.missingFirst`, { list: missing.join(t(`${MANUAL_K}.start.missingAnd`)) })}
@@ -163,26 +171,49 @@ export default function StartModal({
             </Radio.Group>
           )}
         </Row>
-        <ListRows team_id={team_id} chosen={chosen} testId='manual-start' />
-        {info && (
-          <Row label={t(`${MANUAL_K}.start.types`)} hint={t(`${MANUAL_K}.start.typesHint`)}>
+        <Row label={t(`${MANUAL_K}.start.basis`)} hint={t(`${MANUAL_K}.start.basisHint.${basis}`)}>
+          <Radio.Group
+            value={basis}
+            onChange={(next: Basis) => {
+              setPicked(next);
+              setModules([]);
+            }}
+            data-testid='manual-start-basis'
+          >
+            {BASES.map((entry) => (
+              <Radio key={entry} value={entry}>
+                {t(`${MANUAL_K}.start.${entry === 'list' ? 'basisList' : 'basisCode'}`)}
+              </Radio>
+            ))}
+          </Radio.Group>
+        </Row>
+        {!fromCode && <ListRows team_id={team_id} chosen={chosen} testId='manual-start' />}
+        {(info || fromCode) && (
+          <Row
+            label={t(`${MANUAL_K}.start.types`)}
+            hint={t(`${MANUAL_K}.start.${fromCode ? 'typesHintCode' : 'typesHint'}`)}
+          >
             <Select
               mode='multiple'
               allowCreate
               allowClear
               value={types}
               placeholder={t(`${MANUAL_K}.start.typesNone`)}
-              options={info.types}
+              options={fromCode ? [] : (info?.types ?? [])}
               onChange={(chosen: string[]) => setOwnTypes({ of: listKey, types: chosen })}
               data-testid='manual-start-types'
             />
           </Row>
         )}
         {names && names.length > 1 && (
-          <Row label={t(`${MANUAL_K}.start.modules`)} hint={t(`${MANUAL_K}.start.modulesHint`)}>
+          <Row
+            label={t(`${MANUAL_K}.start.modules`)}
+            hint={t(`${MANUAL_K}.start.${fromCode ? 'modulesHintCode' : 'modulesHint'}`)}
+          >
             <Select
               mode='multiple'
               allowClear
+              allowCreate={fromCode}
               value={modules}
               placeholder={t(`${MANUAL_K}.start.modulesAll`)}
               options={names}

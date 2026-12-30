@@ -40,10 +40,12 @@ export type DetailTable = {
 };
 
 export type RequirementList = { sheet: string; items: RequirementItem[]; tables: DetailTable[] };
+/** What a manual that is written from the code alone has for a list. */
+export const NO_LIST: RequirementList = { sheet: '', items: [], tables: [] };
 
 export type ManualModule = {
   name: string;
-  /** Module names in the list that belong here. */
+  /** Module names in the list that belong here; names of checklists when there is no list. */
   from: string[];
   /** Detail tables that belong here. */
   tables: string[];
@@ -52,6 +54,7 @@ export type ManualModule = {
 };
 
 export type ManualPlan = {
+  /** The requirement list; empty when the manual is written from the code alone. */
   list: string;
   sheet?: string;
   /** The types of the product this manual is for: tick columns of the list, and names the user added. */
@@ -59,7 +62,10 @@ export type ManualPlan = {
   /** It says where the types differ. One from before that was written for the chosen types alone. */
   shared?: true;
   modules: ManualModule[];
-  /** The only modules of the list this manual is about; the others and their chapters are left out. */
+  /**
+   * The only modules of the list this manual is about; the others and their chapters are left out.
+   * Without a list these are checklists, or areas of the product in the user's words.
+   */
   only?: string[];
   /** The manual to write (.docx). */
   output: string;
@@ -77,7 +83,12 @@ export type ManualPlan = {
   review?: boolean;
   /** The built-in template it is written in; left out for a template of the user. */
   language?: BuiltinLanguage;
+  /** What the user asked for this one manual, in their words. */
+  wishes?: string;
 };
+
+/** Written from the code alone: nothing but the checklists says what to look for. */
+export const isFromCode = ({ list }: Pick<ManualPlan, 'list'>): boolean => !list;
 
 /** `everywhere` also replaces it in the chapters that stay, as for the product's name. */
 export type Replacement = { from: string; to: string; everywhere?: boolean };

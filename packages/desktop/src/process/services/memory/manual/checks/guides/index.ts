@@ -14,8 +14,8 @@ import { createHash } from 'crypto';
 import type { BuiltinLanguage, ModuleGuide, ModuleGuideView } from '@/common/types/todo/docStandards';
 import type { Chapter } from '../../office/template';
 import type { ChapterGuide, GuideQuestion, ManualModule } from '../../types';
-import { EN } from './en';
-import { ZH } from './zh';
+import { EN, EN_BEYOND } from './en';
+import { ZH, ZH_BEYOND } from './zh';
 
 /** Chapters are found by the words of both languages: a Chinese app often has an English template. */
 const withWords = (guides: readonly ModuleGuide[], others: readonly ModuleGuide[]): readonly ModuleGuide[] =>
@@ -26,6 +26,8 @@ const withWords = (guides: readonly ModuleGuide[], others: readonly ModuleGuide[
 const BUILTIN: Record<BuiltinLanguage, readonly ModuleGuide[]> = { zh: withWords(ZH, EN), en: withWords(EN, ZH) };
 
 export const builtinGuides = (language: BuiltinLanguage): readonly ModuleGuide[] => BUILTIN[language];
+/** What to ask beyond the checklists when no requirement list names what else there is. */
+export const beyondGuides = (language: BuiltinLanguage): string => (language === 'zh' ? ZH_BEYOND : EN_BEYOND);
 
 const isEqual = (a: ModuleGuide, b: ModuleGuide): boolean =>
   a.name === b.name && a.text.trim() === b.text.trim() && a.words.join('\n') === b.words.join('\n');
@@ -63,6 +65,26 @@ export function matchGuides<T extends ModuleGuide>(guides: readonly T[], title: 
   const byTitle = found(title);
   return byTitle.length > 0 ? byTitle : found(names.join('\n'));
 }
+
+export const sameName = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase();
+/** Whether a name means this checklist, also by what Woody calls it in either language. */
+const isCalled = (guide: ModuleGuide, name: string): boolean =>
+  [guide, ...[ZH, EN].flatMap((all) => all.filter(({ id }) => id === guide.id))].some(
+    ({ id, name: known }) => sameName(known, name) || sameName(id, name)
+  );
+/**
+ * The checklists that names of areas mean, by what these are called now: the checklist of that name,
+ * else those whose words are in it, as in "display module". What means none of them stays as it is.
+ */
+export const areaNames = (guides: readonly ModuleGuide[], names: readonly string[]): string[] => {
+  const inUse = guides.filter(({ text }) => text.trim());
+  const meant = (name: string): string[] => {
+    const exact = inUse.filter((guide) => isCalled(guide, name));
+    const found = exact.length ? exact : matchGuides(inUse, name, []);
+    return found.length ? found.map((guide) => guide.name) : [name.trim()];
+  };
+  return [...new Set(names.filter((name) => name.trim()).flatMap(meant))];
+};
 
 const EACH = /^(?:每|(?:for )?(?:each|every)\b)/i;
 const POINT = /^\s*[-*•·]\s*/;
@@ -110,13 +132,18 @@ function chapterGuide(
   module: ManualModule,
   chapter: Chapter,
   hasSections: boolean,
+  beyond: string | undefined,
   before: ChapterGuide | undefined,
   nextId: () => string
 ): ChapterGuide | null {
-  const found = matchGuides(guides, chapter.title, [module.name, ...module.from]);
-  if (found.length === 0) return null;
+  // Without a list the plan names the checklists themselves.
+  const found =
+    beyond === undefined
+      ? matchGuides(guides, chapter.title, [module.name, ...module.from])
+      : guides.filter((guide) => guide.text.trim() && module.from.some((entry) => isCalled(guide, entry)));
+  if (found.length === 0 && !beyond) return null;
   const known = questionKeys(before?.questions ?? []);
-  const lines = found.flatMap(({ text }) => readGuide(text));
+  const lines = [...found.map(({ text }) => text), beyond ?? ''].flatMap(readGuide);
   const ids = new Map<Line, string>();
   const taken = new Set<string>();
   for (const line of lines) {
@@ -126,10 +153,13 @@ function chapterGuide(
   }
   const isUsers = found.some(({ origin }) => origin !== 'builtin');
   return {
-    from: found.map(({ id, origin, text }) =>
-      origin === 'builtin' ? id : `${id}:${createHash('sha1').update(text).digest('base64').slice(0, 12)}`
-    ),
-    names: found.map(({ name }) => name),
+    from: [
+      ...found.map(({ id, origin, text }) =>
+        origin === 'builtin' ? id : `${id}:${createHash('sha1').update(text).digest('base64').slice(0, 12)}`
+      ),
+      ...(beyond ? ['beyond'] : []),
+    ],
+    names: found.length ? found.map(({ name }) => name) : [module.name],
     // What Woody brings along does not overrule the order a company's own chapter has.
     ordered: isUsers || !hasSections,
     questions: lines.map((line) => ({
@@ -141,12 +171,16 @@ function chapterGuide(
   };
 }
 
-/** The checklists for the chapters of a plan, by chapter. Those that are the same as `before` stay as they are. */
+/**
+ * The checklists for the chapters of a plan, by chapter. Those that are the same as `before` stay as
+ * they are. `beyond`: for a manual without a list, what else every chapter is asked.
+ */
 export function planGuides(
   guides: readonly ModuleGuideView[],
   modules: readonly ManualModule[],
   chapters: readonly Chapter[],
-  before: Record<string, ChapterGuide> = {}
+  before: Record<string, ChapterGuide> = {},
+  beyond?: string
 ): Record<string, ChapterGuide> {
   let last = Math.max(0, ...Object.values(before).flatMap(({ questions }) => questions.map(({ id }) => numberOf(id))));
   const nextId = () => `Q${++last}`;
@@ -157,7 +191,7 @@ export function planGuides(
       const hasSections = chapters.some(
         (other) => other !== chapter && other.start > chapter.start && other.end <= chapter.end
       );
-      const now = chapterGuide(guides, module, chapter, hasSections, before[module.chapter], nextId);
+      const now = chapterGuide(guides, module, chapter, hasSections, beyond, before[module.chapter], nextId);
       const old = before[module.chapter];
       const kept = old && now && old.from.join() === now.from.join() ? old : now;
       return kept ? [[module.chapter, kept]] : [];

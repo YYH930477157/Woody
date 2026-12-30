@@ -14,6 +14,7 @@ import { z } from 'zod';
 import { expandRefs, rowApplies } from '../list';
 import {
   DETAILS,
+  isFromCode,
   VERDICTS,
   type CheckResult,
   type Details,
@@ -47,6 +48,7 @@ const UNIT_ITEMS = 20;
 const UNIT_ROWS = 40;
 const UNIT_UNSUPPORTED = 60;
 const UNIT_PLACES = 60;
+const UNIT_QUESTIONS = 8;
 const UNIT_CHARS = 9000;
 
 const same = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase();
@@ -74,6 +76,22 @@ function chunks<T>(entries: readonly T[], most: number, size: (entry: T) => numb
       out.push([entry]);
       used = chars;
     }
+  }
+  return out;
+}
+
+/** Lines of a checklist in pieces; what is asked of each of several things stays with the line that names them. */
+function questionPieces(questions: readonly GuideQuestion[]): GuideQuestion[][] {
+  const groups: GuideQuestion[][] = [];
+  for (const question of questions) {
+    if (question.each && groups.length) groups.at(-1)!.push(question);
+    else groups.push([question]);
+  }
+  const out: GuideQuestion[][] = [];
+  for (const group of groups) {
+    const last = out.at(-1);
+    if (last && last.length + group.length <= UNIT_QUESTIONS) last.push(...group);
+    else out.push([...group]);
   }
   return out;
 }
@@ -122,8 +140,12 @@ export function checkUnits(run: ManualRun): CheckUnit[] {
         UNIT_ITEMS,
         (extra) => extra.title.length + extra.text.length
       ).map((part) => ({ ...NOTHING, module, extras: part })),
-      // Last, when the entries have shown what there is.
-      ...(questions.length ? [{ ...NOTHING, module, questions }] : []),
+      // Last, when the entries have shown what there is. Without any, the lines are all the work there is.
+      ...(isFromCode(run.plan) ? questionPieces(questions) : questions.length ? [questions] : []).map((part) => ({
+        ...NOTHING,
+        module,
+        questions: part,
+      })),
     ];
     return pieces.map((piece, at) => ({ id: `check-${index + 1}-${at + 1}`, ...piece }));
   });

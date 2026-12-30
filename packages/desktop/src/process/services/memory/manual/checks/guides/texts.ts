@@ -6,13 +6,18 @@
 
 /** What an agent reads about a chapter's checklist: the lines to answer, and the answers to write from. */
 
-import type { ChapterGuide, GuideAnswer, GuideQuestion, ManualRun } from '../../types';
+import type { BuiltinLanguage } from '@/common/types/todo/docStandards';
+import { isFromCode, type ChapterGuide, type GuideAnswer, type GuideQuestion, type ManualRun } from '../../types';
 import { labelOf, openQuestions } from '../answers';
 import type { CheckUnit } from '../index';
 
 const oneLine = (text: string): string => text.replace(/\s*\n\s*/g, ' / ').trim();
 const clip = (text: string, most: number): string => (text.length > most ? `${text.slice(0, most)}…` : text);
 const KNOWN_SHOWN = 240;
+
+/** What a customer has no use for, though the code has it: said to everyone who works on a manual. */
+export const NOT_FOR_CUSTOMERS =
+  'commands and modes of the factory, of calibration, production tests, certification or debugging; the layout of messages and data objects, field by field or byte by byte; limits of memory or of a single write; how a value is kept or worked out inside';
 
 const saysOf = ({ state, text, names, types }: GuideAnswer): string =>
   state === 'none'
@@ -41,9 +46,14 @@ export const earlierAnswers = (answers: readonly GuideAnswer[]): string =>
 
 /**
  * The lines of a checklist for the one who reads the code. `known`: what the entries of the
- * module already say, by ref.
+ * module already say, by ref. `spoken`: the language of the user, who gets the questions that stay open.
  */
-export function questionsText(run: ManualRun, unit: CheckUnit, known: readonly string[]): string[] {
+export function questionsText(
+  run: ManualRun,
+  unit: CheckUnit,
+  known: readonly string[],
+  spoken?: BuiltinLanguage
+): string[] {
   const { names = [] } = run.guides?.[unit.module.chapter] ?? {};
   const open = openQuestions(run, unit.questions);
   const isOpen = (id: string) => open.some((entry) => entry.id === id);
@@ -58,8 +68,16 @@ export function questionsText(run: ManualRun, unit: CheckUnit, known: readonly s
     const earlier = run.update?.questions?.[id] ?? [];
     return `${id} ${what}${text}${earlier.length ? ` [the code behind it may have changed; earlier answer: ${earlierAnswers(earlier)}]` : ''}`;
   };
+  const fromCode = isFromCode(run.plan);
   return [
-    `The chapter is written from the answers to this checklist (${names.join(', ')}). Answer each line from the code: read all of the module, not only what the entries of the list are about.`,
+    `The chapter is written from the answers to this checklist (${names.join(', ')}). Answer each line from the code: read all of the module${fromCode ? '' : ', not only what the entries of the list are about'}.`,
+    ...(fromCode
+      ? [
+          'There is no requirement list: what these answers do not say is not in the manual, so look until you have all of it. Begin where the product shows, stores or receives such a thing, and follow every case from there to its default value and its limits.',
+          'Notes about the modules in .woody/features, when the project has them, tell you quickly where to look. They may be out of date: evidence is always the code itself.',
+          `This is about "${unit.module.name}". A function of another area of the product is told in another chapter: do not name it here.`,
+        ]
+      : []),
     '',
     ...unit.questions.map(line),
     ...(started
@@ -78,17 +96,20 @@ export function questionsText(run: ManualRun, unit: CheckUnit, known: readonly s
       : []),
     '',
     `Submit with unit "${unit.id}" and data (as many answers at a time as you like; what holds is kept):`,
-    '{"answers": [{"q": "Q1", "names": ["<one>", "<another>"], "evidence": [{"file": "src/a.c", "line": 12, "seen": "<text on that line>"}]}, {"q": "Q2", "of": "<one of the names>", "text": "...", "refs": ["R3"], "evidence": [...]}, {"q": "Q9", "state": "none", "searched": ["<name>", "<text>"]}]}',
+    `{"answers": [{"q": "Q1", "names": ["<one>", "<another>"], "evidence": [{"file": "src/a.c", "line": 12, "seen": "<text on that line>"}]}, {"q": "Q2", "of": "<one of the names>", "text": "...", ${fromCode ? '' : '"refs": ["R3"], '}"evidence": [...]}, {"q": "Q9", "state": "none", "searched": ["<name>", "<text>"]}]}`,
     '- text: the whole answer for a reader of the manual: every value with its unit, every object by its name, steps in order with what the product shows; no files, line numbers or names from the code (they go in evidence), and not how the program does it inside. Where a line asks for a table, give every row on a line of its own, cells separated by " | ".',
     '- names: everything of the kind that this build has, in words a reader understands, the most important first. of: one of these names, several as a list, or left out when the answer holds for all of them. Never send the same text again for each.',
-    '- refs: entries that say it, or a part of it. evidence can be left out when they say all of it.',
+    ...(fromCode
+      ? []
+      : ['- refs: entries that say it, or a part of it. evidence can be left out when they say all of it.']),
     '- Leave out what is only defined in the code and never happens in this build.',
+    `- The readers are customers who install, read and set the product. Leave out what they have no use for: ${NOT_FOR_CUSTOMERS}. When a line has nothing else, its state is "none".`,
     '- Doing nothing is an answer too: when the product does not fill in entries it missed, say so in text, with evidence of the code that runs instead.',
     '- state "none": the product has nothing of the kind. Give in searched at least two names or texts you searched for, or evidence of what switches it off.',
-    '- state "unclear": neither the code nor the list can tell, for example because the hardware decides it. In text, ask the user one plain question, then say in one more sentence what is known; no list of what you searched. Never guess, and never write "to be confirmed" into an answer that is told.',
+    `- state "unclear": ${fromCode ? 'the code cannot tell' : 'neither the code nor the list can tell'}, for example because the hardware decides it. In text, ask the user one plain question, then say in one more sentence what is known${spoken ? `, both in ${spoken === 'zh' ? 'Chinese' : 'English'} whatever the language of the manual is` : ''}; no list of what you searched. Never guess, and never write "to be confirmed" into an answer that is told.`,
     ...(run.plan.shared
       ? [
-          `- One manual is written for all types of the product${run.plan.types.length ? ` (${run.plan.types.join(', ')})` : ''}. When an answer is not the same for all of them, text says what holds for which, each named; when it only holds for some, also give "types": ["<type>"]. Code that this build leaves out by a condition for another type counts then.`,
+          `- One manual is written for all types of the product${run.plan.types.length ? ` (${run.plan.types.join(', ')})` : ''}. When an answer is not the same for all of them, text says what holds for which, each named; when it only holds for some, also give "types": ["<type>"]. Code that this build leaves out by a condition for another type counts then.${run.plan.types.length ? '' : ' Name a type as a customer knows it, such as "three-phase meters" or the model on the nameplate; never by the name of a build, a folder or a macro.'}`,
         ]
       : []),
     'seen is compared with the file, and the line must be compiled in this build.',

@@ -17,19 +17,20 @@ import type { CompiledLines } from '../checks/evidence';
 import { differenceMap, differenceMarks, refsOf, requirementText } from '../confirmation';
 import { compactRefs, expandRefs } from '../list';
 import type { Chapter } from '../office/template';
-import type {
-  ChapterText,
-  CheckResult,
-  Decision,
-  Evidence,
-  ExtraFeature,
-  ManualModule,
-  ManualPlan,
-  ManualRun,
-  ManualTable,
-  ManualUpdate,
-  Replacement,
-  RequirementList,
+import {
+  isFromCode,
+  type ChapterText,
+  type CheckResult,
+  type Decision,
+  type Evidence,
+  type ExtraFeature,
+  type ManualModule,
+  type ManualPlan,
+  type ManualRun,
+  type ManualTable,
+  type ManualUpdate,
+  type Replacement,
+  type RequirementList,
 } from '../types';
 import { factsBy } from '../writing';
 import type { ChangedPlace, CodeChanges } from './codeChanges';
@@ -37,6 +38,9 @@ import { carryAnswers, type PlanGuides } from './guides';
 import { compareLists, type ListChanges } from './listChanges';
 
 export type UpdateInput = {
+  /** What the user asked for this time, for the chapters that are written; else what they asked before. */
+  wishes?: string;
+  /** Empty to go on without one. */
   list: string;
   sheet?: string;
   output: string;
@@ -93,7 +97,8 @@ function planNow(
   changes: ListChanges,
   ids: Map<string, string>
 ) {
-  const present = (name: string) => list.items.some((item) => same(item.module, name));
+  // Without a list the names are those of checklists.
+  const present = (name: string) => isFromCode(input) || list.items.some((item) => same(item.module, name));
   const tablesNow = (tables: readonly string[]) =>
     tables.flatMap((id): string[] => (changes.tables.has(id) ? [changes.tables.get(id)!] : []));
   const { not_covered = [], no_entries = [], by_hand = [], ...plan } = run.plan;

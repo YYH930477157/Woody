@@ -33,14 +33,10 @@ vi.mock('@/renderer/pages/team/components/teamCreateModelResolver', () => ({
 }));
 
 import { DOC_EXPERT_ID } from '@/common/types/todo/docStandards';
+import { manualFileName } from '@/common/types/todo/manualRun';
 import { handOffMessage, handOffTodo } from '@/renderer/pages/todo/workbench/handOff';
 import { keepOldNameAsAlias, toWorkbench } from '@/renderer/pages/todo/workbench/useWorkbenches';
-import {
-  addDocExpert,
-  findDocExpert,
-  manualFileName,
-  manualTaskMessage,
-} from '@/renderer/pages/team/Workbench/docTasks';
+import { addDocExpert, findDocExpert } from '@/renderer/pages/team/Workbench/docTasks';
 
 let zh: TFunction;
 let en: TFunction;
@@ -166,30 +162,6 @@ describe('documentation expert tasks', () => {
     const day = new Date(2026, 11, 6, 15).getTime();
     expect(manualFileName(zh, '北辰 A1', 'en', day)).toBe('北辰A1_User_Manual_2026-12-06.docx');
     expect(manualFileName(en, 'A1', 'zh', day)).toBe('A1_用户手册_2026-12-06.docx');
-  });
-
-  it('gives the expert the folders and the file to write', () => {
-    const context = {
-      workbenchName: '北辰 A1',
-      codeFolder: 'D:\\work\\beichen-a1',
-      requirementsDir: '\\\\fileserver\\北辰A1\\需求文档',
-      outputDir: 'D:\\work\\beichen-a1\\.woody\\会话文件\\2026-12-06_北辰A1\\成品',
-      fileName: '北辰A1_用户手册_2026-12-06.docx',
-    };
-    const manual = manualTaskMessage(zh, context);
-    expect(manual.split('\n')).toEqual([
-      '请为工作台“北辰 A1”编写用户手册。',
-      '代码：D:\\work\\beichen-a1',
-      '需求文档：\\\\fileserver\\北辰A1\\需求文档',
-      '先用 doc_library add 把需求文档文件夹收进文档资料库（已收录且没变的会跳过），之后用 doc_library search 按问题检索，不用反复打开原文件；引用时写明文档、章节和页码。',
-      '输出文件：在 D:\\work\\beichen-a1\\.woody\\会话文件\\2026-12-06_北辰A1\\成品 里新建 北辰A1_用户手册_2026-12-06.docx',
-      '写之前先调用 doc_standard（kind 填 manual），按用户设置的公司模板和文档规范写；没有设置就按技能的默认做法。',
-      expect.stringContaining('manual_run'),
-    ]);
-    const english = manualTaskMessage(en, { ...context, outputDir: null, fileName: 'x.docx' });
-    expect(english).toContain('write the user manual');
-    expect(english).toContain('create x.docx in your output folder');
-    expect(english).toContain('Writing the user manual');
   });
 });
 

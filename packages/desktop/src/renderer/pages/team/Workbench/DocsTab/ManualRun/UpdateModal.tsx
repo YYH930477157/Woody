@@ -10,7 +10,7 @@ import { useTranslation } from 'react-i18next';
 import dayjs from 'dayjs';
 import useSWR from 'swr';
 import { ipcBridge } from '@/common';
-import type { ManualChanges, ManualView } from '@/common/types/todo/manualRun';
+import { namedFor, partName, type ManualChanges, type ManualView } from '@/common/types/todo/manualRun';
 import {
   BuildRow,
   CoverFields,
@@ -18,10 +18,9 @@ import {
   coverFilled,
   isOutput,
   ListRows,
-  namedFor,
   OutputRow,
-  partName,
   Row,
+  useAreas,
   useChosenBuild,
   useChosenList,
 } from './fields';
@@ -29,7 +28,7 @@ import styles from './ManualRun.module.css';
 import { manualError, MANUAL_K } from './useManualRun';
 
 /** What is different from the last version, and what that means for the work. */
-function Changes({ changes }: { changes: ManualChanges }) {
+function Changes({ changes, fromCode }: { changes: ManualChanges; fromCode: boolean }) {
   const { t } = useTranslation();
   const { list, code, build, recheck, places, chapters, unplaced, types } = changes;
   const nothing =
@@ -37,10 +36,10 @@ function Changes({ changes }: { changes: ManualChanges }) {
     !build &&
     !types;
   const text = (key: string, values?: Record<string, string | number>) => t(`${MANUAL_K}.update.${key}`, values);
-  if (nothing) return <div>{text('nothing')}</div>;
+  if (nothing) return <div>{text(fromCode ? 'nothingCode' : 'nothing')}</div>;
   return (
     <>
-      <div>{text('listChanges', { ...list })}</div>
+      <div>{fromCode ? text('listChangesNone') : text('listChanges', { ...list })}</div>
       <div>{code === null ? text('codeUnknown') : text('codeChanges', { count: code })}</div>
       {build && (
         <div className='text-warning break-words'>
@@ -51,7 +50,7 @@ function Changes({ changes }: { changes: ManualChanges }) {
       )}
       {types && <div data-testid='manual-update-types'>{text('types')}</div>}
       <div className='font-500 text-t-primary'>{text('recheck', { count: recheck })}</div>
-      {places > 0 && <div>{text('places', { count: places })}</div>}
+      {places > 0 && <div>{text(fromCode ? 'placesCode' : 'places', { count: places })}</div>}
       {chapters.length > 0 && (
         <div>{text('chapters', { list: chapters.join(t('team.workbench.docs.manualRun.and')) })}</div>
       )}
@@ -86,17 +85,25 @@ export default function UpdateModal({
   const { t } = useTranslation();
   const chosen = useChosenList(run.list, run.sheet ?? undefined);
   const { list, sheet, info } = chosen;
+  const fromCode = !run.list;
+  const areas = useAreas(fromCode);
+  const isReadable = fromCode || Boolean(info);
   const builds = useChosenBuild(team_id, run.build);
   const { build } = builds;
   const [typed, setTyped] = useState<string | null>(null);
   const [cover, setCover] = useState(() => coverDraft(run.cover, dayjs().format('YYYY-MM-DD')));
   const [starting, setStarting] = useState(false);
   const [more, setMore] = useState<string[]>(whole ? [REST] : []);
-  const others = run.only.length ? (info?.names ?? []).filter((name) => !run.only.includes(name)) : [];
+  const names = fromCode ? areas.map(({ name }) => name) : (info?.names ?? []);
+  const others = run.only.length ? names.filter((name) => !run.only.includes(name)) : [];
   const isWhole = more.includes(REST);
   const add = isWhole ? ('all' as const) : more;
   const only = isWhole ? [] : [...run.only, ...more];
-  const file = typed ?? (only.length > 0 ? namedFor(output, partName(t, only, run.language)) : output);
+  // Checklists have a name in the language of the manual, whatever that of the app is.
+  const called = only.map(
+    (name) => (run.language && areas.find((area) => area.name === name)?.called[run.language]) || name
+  );
+  const file = typed ?? (only.length > 0 ? namedFor(output, partName(t, called, run.language)) : output);
   const input = {
     team_id,
     list,
@@ -105,7 +112,7 @@ export default function UpdateModal({
     ...(add.length ? { add } : {}),
   };
   const changes = useSWR(
-    info && !builds.isLoading ? `manual-run/changes/${JSON.stringify(input)}` : null,
+    isReadable && !builds.isLoading ? `manual-run/changes/${JSON.stringify(input)}` : null,
     () => ipcBridge.manualRun.changes.invoke(input),
     { revalidateOnFocus: false, shouldRetryOnError: false, dedupingInterval: 0 }
   );
@@ -124,7 +131,7 @@ export default function UpdateModal({
     }
   };
 
-  const ready = Boolean(info && changes.data && !changes.error && isOutput(file));
+  const ready = Boolean(isReadable && changes.data && !changes.error && isOutput(file));
   return (
     <Modal
       visible
@@ -140,7 +147,7 @@ export default function UpdateModal({
       <div className='flex flex-col gap-14px' data-testid='manual-update'>
         <div className='text-12px leading-18px text-t-secondary'>{t(`${MANUAL_K}.update.hint`)}</div>
         {run.edited && <Alert type='warning' content={t(`${MANUAL_K}.edited`)} data-testid='manual-update-edited' />}
-        <ListRows team_id={team_id} chosen={chosen} testId='manual-update' />
+        {!fromCode && <ListRows team_id={team_id} chosen={chosen} testId='manual-update' />}
         {others.length > 0 && (
           <Row
             label={t(`${MANUAL_K}.update.add`)}
@@ -160,7 +167,7 @@ export default function UpdateModal({
           </Row>
         )}
         <BuildRow {...builds} />
-        {info &&
+        {isReadable &&
           (changes.error ? (
             <Alert
               type='error'
@@ -173,7 +180,7 @@ export default function UpdateModal({
               data-testid='manual-update-changes'
             >
               {changes.data ? (
-                <Changes changes={changes.data} />
+                <Changes changes={changes.data} fromCode={fromCode} />
               ) : (
                 <span className='flex items-center gap-6px'>
                   <Spin size={14} /> {t(`${MANUAL_K}.update.comparing`)}

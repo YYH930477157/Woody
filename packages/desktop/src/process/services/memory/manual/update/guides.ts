@@ -57,7 +57,7 @@ export async function carryAnswers(
   const evidence = await context.evidenceNow(
     given.map(({ answer }) => ({ ...answer, verdict: VERDICT_OF[answer.state] }))
   );
-  for (const { id } of questions) {
+  for (const { id, each } of questions) {
     const answers = given.flatMap((entry, index): (GuideAnswer | null)[] => {
       if (entry.id !== id) return [];
       const { answer } = entry;
@@ -67,7 +67,10 @@ export async function carryAnswers(
       return [refs && found ? { ...answer, refs, evidence: found } : null];
     });
     const decision = known.has(id) ? (run.decisions?.[id] ?? run.update?.before[id]?.decision) : undefined;
-    if (answers.length > 0 && answers.every((answer) => answer !== null)) {
+    // A point below something the product still does not have is asked of nothing.
+    const [group] = (each && next.answers[each]) || [];
+    const isSettled = Boolean(group && !group.names?.length);
+    if (isSettled || (answers.length > 0 && answers.every((answer) => answer !== null))) {
       next.answers[id] = answers;
       if (decision && next.decisions) next.decisions[id] = decision;
     } else {

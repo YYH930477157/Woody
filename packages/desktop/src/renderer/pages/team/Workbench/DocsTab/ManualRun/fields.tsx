@@ -8,14 +8,14 @@
 
 import React, { useEffect, useState } from 'react';
 import { Alert, Button, Input, Select } from '@arco-design/web-react';
-import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import useSWR from 'swr';
 import { ipcBridge } from '@/common';
-import type { BuiltinLanguage } from '@/common/types/todo/docStandards';
 import {
   isDateBlank,
   typesAlone,
+  withoutReserved,
+  type ManualArea,
   type ManualBuilds,
   type ManualCover,
   type ManualListInfo,
@@ -38,11 +38,6 @@ export function Row({ label, hint, children }: { label: string; hint?: string; c
 
 /** A folder with a file name that is allowed in it. */
 export const isOutput = (file: string): boolean => /[\\/][^\\/]*[^\\/\s][^\\/]*\.docx$/i.test(file);
-
-const withoutReserved = (name: string): string => name.replace(/[\\/:*?"<>|]/g, '');
-/** The file with an addition to its name. */
-export const namedFor = (file: string, addition: string): string =>
-  file.replace(/\.docx$/i, `_${withoutReserved(addition).replace(/\s+/g, ' ').trim()}.docx`);
 
 /** A text of the template that only keeps a place, such as 【版本】 or [Version]. */
 const PLACE = /^(?:【([^【】]+)】|\[([^[\]]+)\])$/;
@@ -105,12 +100,6 @@ export function CoverFields({
     </>
   );
 }
-
-/** How the file of a manual of some modules is told from the whole one, in the language of the manual. */
-export const partName = (t: TFunction, modules: readonly string[], language?: BuiltinLanguage | null): string =>
-  modules.length === 1
-    ? modules[0]
-    : t(`${MANUAL_K}.start.${language ? `modulesFileIn.${language}` : 'modulesFile'}`, { count: modules.length });
 
 /** Where the manual goes: its name to type, and the folder it is in. */
 export function OutputRow({
@@ -176,10 +165,21 @@ export function useChosenList(first: string, firstSheet?: string): ChosenList {
   };
 }
 
+/** Excel files among the requirement documents: one of them can be the list. */
+export function useRequirementLists(team_id: string) {
+  const { list: folder, loading } = useWorkbenchDocuments(team_id, 'requirements', true);
+  return { lists: (folder?.files ?? []).filter((file) => LIST_EXTENSIONS.includes(file.ext)), loading };
+}
+
+/** What a manual without a requirement list can be about. */
+export function useAreas(isWanted: boolean): ManualArea[] {
+  const { data } = useSWR(isWanted ? 'manual-run/areas' : null, () => ipcBridge.manualRun.areas.invoke());
+  return data ?? [];
+}
+
 export function ListRows({ team_id, chosen, testId }: { team_id: string; chosen: ChosenList; testId: string }) {
   const { t } = useTranslation();
-  const { list: folder } = useWorkbenchDocuments(team_id, 'requirements', true);
-  const lists = (folder?.files ?? []).filter((file) => LIST_EXTENSIONS.includes(file.ext));
+  const { lists } = useRequirementLists(team_id);
   const { list, sheet, info, failed, setList, setSheet } = chosen;
   // With one list there is nothing to choose.
   const only = !list && lists.length === 1 ? lists[0].path : null;

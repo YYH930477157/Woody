@@ -85,13 +85,15 @@ export function ManualSteps({ state: { run, drive }, shown }: { state: ManualSta
 /** One sentence: what is going on, or what the user does next. */
 export function guidance(t: TFunction, { run, drive }: ManualState, shown: Shown): string {
   const next = (key: string, values?: Record<string, number>) => t(`${MANUAL_K}.next.${key}`, values);
+  // While a manual is planned, `run` is the one before it: whether the new one has a list is not known here.
+  const checking = !run || drive?.step?.kind === 'plan' ? 'planning' : run.list ? 'checking' : 'checkingCode';
   switch (shown) {
     case 'running':
       // Between two pieces there is no step for a moment.
-      if (!drive?.step) return next(run && isChecked(run) ? 'writing' : 'checking');
-      return next(['plan', 'place', 'check'].includes(drive.step.kind) ? 'checking' : 'writing');
+      if (!drive?.step) return next(run && isChecked(run) ? 'writing' : checking);
+      return next(['plan', 'place', 'check'].includes(drive.step.kind) ? checking : 'writing');
     case 'done':
-      if (run!.fresh === 0) return next(run!.update ? 'updated' : 'done');
+      if (run!.fresh === 0) return next(run!.update ? (run!.list ? 'updated' : 'updatedCode') : 'done');
       return next(run!.update ? 'updatedLook' : 'doneLook', { count: run!.fresh });
     case 'failed':
       if (!drive?.message) return next('failed');
@@ -110,11 +112,11 @@ export function ManualNumbers({ run }: { run: ManualView }) {
     t(`${MANUAL_K}.numbers.${key}`, { count, ...more });
   const verdicts = Object.entries(run.verdicts);
   const total = verdicts.reduce((sum, [verdict, count]) => sum + (verdict === 'extra' ? 0 : count), 0);
-  if (total === 0) return null;
+  if (total === 0 && run.questions === 0) return null;
   const same = verdicts.reduce((sum, [verdict, count]) => sum + (AGREE.includes(verdict) ? count : 0), 0);
   const parts = [
-    text('checked', total, { same, differ: total - same }),
-    ...(run.verdicts.extra ? [text('extra', run.verdicts.extra)] : []),
+    ...(total > 0 ? [text('checked', total, { same, differ: total - same })] : []),
+    ...(run.verdicts.extra && run.list ? [text('extra', run.verdicts.extra)] : []),
     ...(run.questions > 0 ? [text('questions', run.questions)] : []),
   ];
   return (
@@ -124,7 +126,7 @@ export function ManualNumbers({ run }: { run: ManualView }) {
       </div>
       <div className='flex gap-6px flex-wrap' data-testid='manual-run-verdicts'>
         {verdicts
-          .filter(([verdict]) => !AGREE.includes(verdict))
+          .filter(([verdict]) => !AGREE.includes(verdict) && run.list)
           .map(([verdict, count]) => (
             <Tooltip key={verdict} content={t(`team.workbench.docs.manualRun.kindHint.${verdict}`)} mini>
               <Tag size='small'>

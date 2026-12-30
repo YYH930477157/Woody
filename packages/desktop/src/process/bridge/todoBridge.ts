@@ -35,12 +35,19 @@ import { describeDocSample } from '@process/services/todo/docSample';
 import { createDocStandardsStore, describeDocStandard } from '@process/services/todo/docStandards';
 import { answerDocLibraryTool, getDocLibrary, testEmbeddingModel } from '@process/services/memory/docLibrary';
 import { createManualService } from '@process/services/memory/manual';
-import { guidesFor, guidesText, matchGuides } from '@process/services/memory/manual/checks/guides';
+import {
+  areaNames,
+  beyondGuides,
+  guidesFor,
+  guidesText,
+  matchGuides,
+} from '@process/services/memory/manual/checks/guides';
 import { builtinTemplateFile, chaptersOfBuiltin } from '@process/services/memory/manual/office/builtin';
 import { chapterSources, LABEL_LEVELS } from '@process/services/memory/manual/office/sources';
 import { openWord } from '@process/services/memory/manual/office/template';
 import { createManualConversations } from '@process/services/memory/manual/workbench/conversations';
 import { createManualDrive } from '@process/services/memory/manual/workbench/drive';
+import { createHandOver } from '@process/services/memory/manual/workbench/handOver';
 import { getCmakeRuntime } from '@process/services/cmake/runtime';
 import i18n from '@process/services/i18n';
 import { createPlaneService, PlaneApiError } from '@process/services/todo/plane';
@@ -62,8 +69,8 @@ import { app, BrowserWindow, dialog, net, powerSaveBlocker, safeStorage, shell }
 import fs from 'fs';
 import path from 'path';
 import type { ICronJob } from '@/common/adapter/ipcBridge';
-import { builtinLanguageOf, type BuiltinLanguage } from '@/common/types/todo/docStandards';
-import type { ManualNotice } from '@/common/types/todo/manualRun';
+import { BUILTIN_LANGUAGES, builtinLanguageOf, type BuiltinLanguage } from '@/common/types/todo/docStandards';
+import { manualFileName, type ManualArea, type ManualNotice } from '@/common/types/todo/manualRun';
 import type { TodoScanSession } from '@/common/types/todo/todoTypes';
 
 export const TODO_SCAN_JOB_NAME = 'Todo email scan';
@@ -123,9 +130,10 @@ export function initTodoBridge(): void {
   // Chromium's network stack: system certificates and proxy rules, which intranet embedding services need.
   const embeddingFetch = (url: string, init: RequestInit) => net.fetch(url, init);
   const library = getDocLibrary(path.join(getTodoDir(), 'doc-library.json'), embeddingFetch);
+  const teamOf = async (team_id: string) => (await backendWorkbenchApi.teams()).find((entry) => entry.id === team_id);
   /** The team's project folder, which holds its document library; null when it has none. */
   const teamWorkspace = async (team_id: string): Promise<string | null> => {
-    const team = (await backendWorkbenchApi.teams()).find((entry) => entry.id === team_id);
+    const team = await teamOf(team_id);
     return team?.workspace?.trim() ? team.workspace : null;
   };
   const libraryWorkspace = async (team_id: string): Promise<string> => {
@@ -155,6 +163,16 @@ export function initTodoBridge(): void {
     return template ? chapters : chaptersOfBuiltin(language, chapters);
   };
   const moduleGuides = () => guidesFor(builtinLanguageOf(undefined, i18n.language), manualStandard().guides);
+  /** What a manual can be asked for without a requirement list: the checklists, as either language calls them. */
+  const manualAreas = (): ManualArea[] => {
+    const [zh, en] = BUILTIN_LANGUAGES.map((language) => guidesFor(language));
+    return moduleGuides()
+      .filter(({ text }) => text.trim())
+      .map(({ id, name, origin }) => {
+        const [inChinese, inEnglish] = [zh, en].map((guides) => guides.find((guide) => guide.id === id)?.name ?? name);
+        return { name, called: origin === 'builtin' ? { zh: inChinese, en: inEnglish } : { zh: name, en: name } };
+      });
+  };
   /** The checklists for an expert that writes without the program. */
   const guidesFile = async (): Promise<string> => {
     const file = path.join(getTodoDir(), 'doc-standards', 'checklists.md');
@@ -173,6 +191,8 @@ export function initTodoBridge(): void {
     chapters: manualChapters,
     rules: () => manualStandard().rules,
     guides: moduleGuides,
+    beyond: () => beyondGuides(builtinLanguageOf(undefined, i18n.language)),
+    spoken: () => builtinLanguageOf(undefined, i18n.language),
     format: () => manualStandard().format,
     build: buildLabel,
     builds: async (workspace) => (await getCmakeRuntime()).service.compiledBuilds(workspace).catch((): string[] => []),
@@ -192,9 +212,14 @@ export function initTodoBridge(): void {
   const tellManualEnded = async (team_id: string, state: ManualNotice['state']): Promise<void> => {
     try {
       const workspace = state === 'done' ? await teamWorkspace(team_id) : null;
+      if (workspace) {
+        await handOver.ended(team_id, workspace, state).catch((error: unknown) => {
+          console.warn('[TodoBridge] the expert could not be told that the manual is finished:', error);
+        });
+      }
       const run = workspace ? await manual.view(workspace) : null;
       const differences = run?.fresh ?? 0;
-      const name = (await backendWorkbenchApi.teams()).find((entry) => entry.id === team_id)?.name ?? '';
+      const name = (await teamOf(team_id))?.name ?? '';
       ipcBridge.manualRun.ended.emit({ team_id, name, state, differences });
       const key = 'team.workbench.docs.manualDrive.notice';
       await showNotification({
@@ -220,6 +245,34 @@ export function initTodoBridge(): void {
     },
   });
   onConfirmedQuit(() => manualDrive.dispose());
+  const handOver = createHandOver({
+    manual,
+    drive: manualDrive,
+    teams: () => backendWorkbenchApi.teams(),
+    isBusy: async (conversation_id) => {
+      const path = `/api/conversations/${encodeURIComponent(conversation_id)}`;
+      return Boolean(
+        (await httpRequest<{ runtime?: { is_processing?: boolean } }>('GET', path)).runtime?.is_processing
+      );
+    },
+    lists: async (team_id) =>
+      (await listDocuments(workbenches.get(team_id).requirements_dir)).files
+        .filter(({ ext }) => ['xlsx', 'xlsm'].includes(ext))
+        .map((file) => file.path),
+    areas: manualAreas,
+    meant: (names) => areaNames(moduleGuides(), names),
+    language: () => (manualStandard().template ? undefined : builtinLanguage()),
+    output: async (team, language) =>
+      path.join(
+        (await teamOutputDir(backendWorkbenchApi, team)) ?? path.join(team.workspace, '.woody', 'manual'),
+        manualFileName((key, values) => i18n.t(key, values ?? {}), team.name, language)
+      ),
+    tell: (team_id, slot_id, content) =>
+      httpRequest('POST', `/api/teams/${encodeURIComponent(team_id)}/agents/${encodeURIComponent(slot_id)}/messages`, {
+        content,
+      }),
+    t: (key, values) => i18n.t(key, values ?? {}),
+  });
   const manualWorkspace = async (team_id: string): Promise<string> =>
     (await teamWorkspace(team_id)) ??
     (() => {
@@ -254,10 +307,14 @@ export function initTodoBridge(): void {
       }
     },
     docStandard: async () => ({
-      text: describeDocStandard(docStandards.get(), { builtin: await builtinFile(), guides: await guidesFile() }),
+      text: describeDocStandard(docStandards.get(), {
+        builtin: await builtinFile(),
+        language: builtinLanguage(),
+        guides: await guidesFile(),
+      }),
     }),
     docLibrary: (request) => answerDocLibraryTool(library.service, request),
-    manualRun: (workspace, request) => manual.answer(workspace, request),
+    manualRun: (workspace, request) => handOver.answer(workspace, request),
   });
 
   ipcBridge.docStandards.get.provider(() => docStandards.get());
@@ -311,6 +368,7 @@ export function initTodoBridge(): void {
   });
   ipcBridge.manualRun.builds.provider(async ({ team_id }) => manual.builds(await manualWorkspace(team_id)));
   ipcBridge.manualRun.listInfo.provider(({ list, sheet }) => manual.listInfo(list, sheet));
+  ipcBridge.manualRun.areas.provider(async () => manualAreas());
   ipcBridge.manualRun.start.provider(async ({ team_id, ...order }) =>
     manualDrive.start(team_id, await manualWorkspace(team_id), order)
   );

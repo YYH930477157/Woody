@@ -27,8 +27,11 @@ function DifferenceCard({
   difference,
   decision,
   marksNew,
+  fromCode,
   onChange,
 }: {
+  /** There is no requirement list that could have said something. */
+  fromCode: boolean;
   /** Tells what an update brought from what was there before. */
   marksNew: boolean;
   difference: ManualDifference;
@@ -65,7 +68,9 @@ function DifferenceCard({
         <span className='ms-auto shrink-0 text-12px text-t-tertiary'>{module}</span>
       </div>
       <div className='text-12px leading-18px text-t-secondary'>
-        {ref.startsWith('Q') ? t(`${MANUAL_K}.decisions.noAnswer`) : t(`${RUN_K}.kindHint.${kind}`)}
+        {ref.startsWith('Q')
+          ? t(`${MANUAL_K}.decisions.${fromCode ? 'code.noAnswer' : 'noAnswer'}`)
+          : t(`${RUN_K}.kindHint.${kind}`)}
       </div>
       {(requirement || code) && (
         <div className='flex gap-8px max-[720px]:flex-col'>
@@ -188,6 +193,7 @@ export default function DecisionDrawer({
   team_id,
   workbook,
   updating = false,
+  fromCode = false,
   types,
   opensAt,
   onClose,
@@ -201,10 +207,13 @@ export default function DecisionDrawer({
   workbook: string | null;
   /** The manual was updated: most was there before. */
   updating?: boolean;
+  /** Written without a requirement list, so only what the code cannot tell is open. */
+  fromCode?: boolean;
   onClose: () => void;
   onDecided: () => void;
 }) {
   const { t } = useTranslation();
+  const open = fromCode ? `${MANUAL_K}.decisions.code` : `${MANUAL_K}.decisions`;
   const { data, error } = useSWR(
     `manual-run/questions/${team_id}`,
     () => ipcBridge.manualRun.questions.invoke({ team_id }),
@@ -327,9 +336,9 @@ export default function DecisionDrawer({
         <Spin className='block mx-auto my-24px' size={20} />
       ) : (
         <Tabs className={styles.outlined} defaultActiveTab={opensAt}>
-          <Tabs.TabPane key='differences' title={t(`${MANUAL_K}.decisions.differences`)}>
+          <Tabs.TabPane key='differences' title={t(`${open}.differences`)}>
             <div className='flex flex-col gap-10px'>
-              <div className='text-12px leading-18px text-t-secondary'>{t(`${MANUAL_K}.decisions.hint`)}</div>
+              <div className='text-12px leading-18px text-t-secondary'>{t(`${open}.hint`)}</div>
               {filtered && (
                 <Radio.Group type='button' size='small' value={onlyNew} onChange={setOnlyNew}>
                   <Radio value={true}>{t(`${MANUAL_K}.decisions.new`, { count: fresh.length })}</Radio>
@@ -345,13 +354,14 @@ export default function DecisionDrawer({
                   data-testid='manual-emptied'
                 />
               )}
-              {shown.length === 0 && <Empty description={t(`${MANUAL_K}.decisions.empty`)} />}
+              {shown.length === 0 && <Empty description={t(`${open}.empty`)} />}
               {shown.map((difference) => (
                 <DifferenceCard
                   key={difference.ref}
                   difference={difference}
                   decision={made[difference.ref] ?? decisionBefore(difference)}
                   marksNew={updating}
+                  fromCode={fromCode}
                   onChange={(next) => setMade((before) => ({ ...before, [difference.ref]: next }))}
                 />
               ))}

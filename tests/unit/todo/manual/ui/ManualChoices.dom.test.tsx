@@ -24,6 +24,7 @@ const mocks = vi.hoisted(() => ({
   questions: vi.fn(),
   listInfo: vi.fn(),
   builds: vi.fn(),
+  areas: vi.fn(),
   documents: vi.fn(),
   showItem: vi.fn(),
   error: vi.fn(),
@@ -51,6 +52,7 @@ vi.mock('@/common', () => ({
       questions: { invoke: mocks.questions },
       listInfo: { invoke: mocks.listInfo },
       builds: { invoke: mocks.builds },
+      areas: { invoke: mocks.areas },
       ended: {
         on: (listener: (notice: unknown) => void) => {
           mocks.heard.current = listener;
@@ -125,6 +127,10 @@ beforeEach(() => {
   mocks.listInfo.mockResolvedValue(info);
   mocks.documents.mockResolvedValue({ dir: 'D:\\req', files: [], truncated: false });
   mocks.builds.mockResolvedValue({ current: null, choices: [] });
+  mocks.areas.mockResolvedValue([
+    { name: '显示', called: { zh: '显示', en: 'Display' } },
+    { name: '时钟', called: { zh: '时钟', en: 'Clock' } },
+  ]);
 });
 afterEach(cleanup);
 
@@ -138,7 +144,6 @@ describe('starting a manual', () => {
         output={(language) => `D:\\out\\manual-${language ?? 'template'}.docx`}
         onClose={vi.fn()}
         onStarted={started}
-        onWithout={vi.fn()}
       />
     );
     return started;
@@ -188,6 +193,38 @@ describe('starting a manual', () => {
     mocks.documents.mockResolvedValue({ dir: 'D:\\req', files: [file('list.xlsx')], truncated: false });
     show({ run: view({ only: ['Display', 'Gone'] }) });
     expect(await screen.findByDisplayValue('manual-zh_Display')).toBeTruthy();
+  });
+
+  const begin = async (started: ReturnType<typeof show>) => {
+    await waitFor(() => expect(button('manual-start-begin').disabled).toBe(false));
+    fireEvent.click(button('manual-start-begin'));
+    await waitFor(() => expect(started).toHaveBeenCalled());
+    return mocks.start.mock.calls[0][0];
+  };
+
+  it('is written from the code alone where there is no list, and asks for none', async () => {
+    const started = show();
+    expect(await screen.findByText('manualDrive.start.basisHint.code')).toBeTruthy();
+    expect(screen.getByTestId('manual-start-missing').textContent).toBe('');
+    expect(await begin(started)).toMatchObject({ list: '', types: [], output: 'D:\\out\\manual-zh.docx' });
+    expect(mocks.start.mock.calls[0][0]).not.toHaveProperty('modules');
+  });
+
+  it('can leave a list aside, and names the file after the area in the language of the manual', async () => {
+    mocks.documents.mockResolvedValue({ dir: 'D:\\req', files: [file('list.xlsx')], truncated: false });
+    const started = show({ run: view({ list: '', only: ['显示'] }) });
+    expect(await screen.findByDisplayValue('manual-zh_显示')).toBeTruthy();
+    fireEvent.click(screen.getByText('manualDrive.start.languages.en'));
+    expect(await screen.findByDisplayValue('manual-en_Display')).toBeTruthy();
+    expect(await begin(started)).toMatchObject({ list: '', modules: ['显示'], language: 'en' });
+  });
+
+  it('forgets the chosen modules when it is written from something else', async () => {
+    mocks.documents.mockResolvedValue({ dir: 'D:\\req', files: [file('list.xlsx')], truncated: false });
+    show({ run: view({ only: ['Display'] }) });
+    expect(await screen.findByDisplayValue('manual-zh_Display')).toBeTruthy();
+    fireEvent.click(screen.getByText('manualDrive.start.basisCode'));
+    expect(await screen.findByDisplayValue('manual-zh')).toBeTruthy();
   });
 
   it('has no language to choose when the template of the company decides it', async () => {
@@ -349,6 +386,17 @@ describe('writing the modules that were left out', () => {
     fireEvent.click(begin());
     await waitFor(() => expect(started).toHaveBeenCalled());
     expect(mocks.update.mock.calls[0][0]).toMatchObject({ add: 'all', output: 'D:\\out\\v2.docx' });
+  });
+
+  it('needs no list for a manual from the code alone, and offers the other areas', async () => {
+    const started = show({ list: '', only: ['显示'], language: 'en' });
+    expect(await screen.findByText('manualDrive.update.listChangesNone')).toBeTruthy();
+    expect(mocks.listInfo).not.toHaveBeenCalled();
+    expect(screen.getByTestId('manual-update-add')).toBeTruthy();
+    await waitFor(() => expect(begin().disabled).toBe(false));
+    fireEvent.click(begin());
+    await waitFor(() => expect(started).toHaveBeenCalled());
+    expect(mocks.update.mock.calls[0][0]).toMatchObject({ list: '', output: 'D:\\out\\v2_Display.docx' });
   });
 
   it('stays with its modules in a plain update, and offers nothing to a whole manual', async () => {

@@ -12,7 +12,7 @@ import { SWRConfig } from 'swr';
 import type { TTeam } from '@/common/types/team/teamTypes';
 import type { WorkbenchEntry } from '@/renderer/pages/todo/workbench/useWorkbenches';
 
-const mocks = vi.hoisted(() => ({ manual: vi.fn(), send: vi.fn(), success: vi.fn(), error: vi.fn() }));
+const mocks = vi.hoisted(() => ({ manual: vi.fn(), success: vi.fn(), error: vi.fn() }));
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
@@ -23,9 +23,14 @@ vi.mock('@arco-design/web-react', async () => {
 });
 vi.mock('@/common', () => ({
   ipcBridge: {
-    team: { sendMessageToAgent: { invoke: mocks.send } },
     shell: { openFile: { invoke: vi.fn() } },
-    manualRun: { state: { invoke: mocks.manual }, changed: { on: () => () => {} } },
+    manualRun: {
+      state: { invoke: mocks.manual },
+      changed: { on: () => () => {} },
+      areas: { invoke: async () => [{ name: '显示', called: { zh: '显示', en: 'Display' } }] },
+      builds: { invoke: async () => ({ current: null, choices: [] }) },
+    },
+    workbench: { documents: { invoke: async () => null } },
   },
 }));
 vi.mock('@renderer/pages/team/components/teamCreateModelResolver', () => ({
@@ -69,26 +74,20 @@ afterEach(() => {
 });
 
 describe('the documentation expert on the workbench', () => {
-  it('sends the manual task to the expert, naming the standard', async () => {
-    mocks.send.mockResolvedValue({});
-    renderPanel();
-    fireEvent.click(screen.getByTestId('workbench-doc-manual'));
-    await waitFor(() => expect(mocks.send).toHaveBeenCalledTimes(1));
-    const { input, slot_id } = mocks.send.mock.calls[0][0];
-    expect(slot_id).toBe('slot-doc');
-    expect(input).toContain('team.workbench.docs.task.standard');
-  });
-
-  it('cannot start a manual before the requirement folder is chosen', () => {
+  it('opens the start dialog also for a workbench without any requirement documents', async () => {
+    mocks.manual.mockResolvedValue({ template: { builtin: 'zh' }, run: null, drive: null });
     renderPanel({ ...workbench, settings: { ...workbench.settings, requirements_dir: null } });
-    expect((screen.getByTestId('workbench-doc-manual') as HTMLButtonElement).disabled).toBe(true);
+    const button = screen.getByTestId('workbench-doc-manual') as HTMLButtonElement;
+    await waitFor(() => expect(button.disabled).toBe(false));
+    fireEvent.click(button);
+    expect(await screen.findByTestId('manual-start-basis')).toBeTruthy();
   });
 
-  it('says so when the task cannot be sent', async () => {
-    mocks.send.mockRejectedValue(new Error('offline'));
-    renderPanel();
-    fireEvent.click(screen.getByTestId('workbench-doc-manual'));
-    await waitFor(() => expect(mocks.error).toHaveBeenCalledWith('team.workbench.docs.sendFailed'));
+  it('cannot start a manual for a team without a project folder', async () => {
+    mocks.manual.mockResolvedValue(null);
+    renderPanel({ ...workbench, team: { ...team, workspace: '' } });
+    await waitFor(() => expect(mocks.manual).toHaveBeenCalled());
+    expect((screen.getByTestId('workbench-doc-manual') as HTMLButtonElement).disabled).toBe(true);
   });
 
   it('offers a new manual only while none is in work: that one has its own card', async () => {

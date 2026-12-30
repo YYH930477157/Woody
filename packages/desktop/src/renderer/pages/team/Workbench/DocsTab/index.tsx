@@ -13,16 +13,17 @@ import { useSWRConfig } from 'swr';
 import { ipcBridge } from '@/common';
 import type { TTeam } from '@/common/types/team/teamTypes';
 import type { BuiltinLanguage } from '@/common/types/todo/docStandards';
+import { manualFileName } from '@/common/types/todo/manualRun';
 import type { WorkbenchDocument, WorkbenchDocumentList } from '@/common/types/todo/workbench';
 import { getConversationCreateErrorMessage } from '@renderer/pages/conversation/utils/conversationCreateError';
 import { WORKBENCH_SETTINGS_KEY, type WorkbenchEntry } from '@renderer/pages/todo/workbench/useWorkbenches';
-import { addDocExpert, findDocExpert, manualFileName, manualTaskMessage } from '../docTasks';
+import { addDocExpert, findDocExpert } from '../docTasks';
 import { useWorkbenchDocuments } from '../useWorkbenchData';
 import LibraryPanel from './LibraryPanel';
 import ManualRun from './ManualRun';
 import StartModal from './ManualRun/StartModal';
 import UpdateModal from './ManualRun/UpdateModal';
-import { useManualRun } from './ManualRun/useManualRun';
+import { MANUAL_K, useManualRun } from './ManualRun/useManualRun';
 
 const EXT_COLOR: Record<string, string> = {
   docx: 'arcoblue',
@@ -167,9 +168,9 @@ export function RequirementsFolder({ workbench, compact }: { workbench: Workbenc
 }
 
 /**
- * The documentation expert's user manual, and the files the team produced. Without a requirement
- * list the task is a message to the expert with the folders and the file to write; the expert's chat
- * opens afterwards. The expert follows the document standards set in Settings, which the link opens.
+ * The documentation expert's user manual, and the files the team produced. The manual can be written
+ * without a requirement list. The expert follows the document standards set in Settings, which the
+ * link opens.
  */
 export function DocExpertPanel({
   workbench,
@@ -187,10 +188,9 @@ export function DocExpertPanel({
   const { t } = useTranslation();
   const navigate = useNavigate();
   const { mutate } = useSWRConfig();
-  const { team, settings } = workbench;
+  const { team } = workbench;
   const expert = findDocExpert(team);
-  const [busy, setBusy] = useState<'manual' | 'add' | null>(null);
-  const requirementsDir = settings.requirements_dir;
+  const [busy, setBusy] = useState(false);
   const manual = useManualRun(team.id);
   const [starting, setStarting] = useState(false);
   const [updating, setUpdating] = useState<'same' | 'whole' | null>(null);
@@ -204,7 +204,7 @@ export function DocExpertPanel({
   };
 
   const add = async () => {
-    setBusy('add');
+    setBusy(true);
     try {
       await addDocExpert(team, t('team.workbench.docs.expertName'));
       await mutate(`team/${team.id}`);
@@ -212,42 +212,21 @@ export function DocExpertPanel({
     } catch (error) {
       Message.error(getConversationCreateErrorMessage(error, t));
     } finally {
-      setBusy(null);
+      setBusy(false);
     }
   };
 
-  const sendTask = async () => {
-    if (!expert || !requirementsDir) return;
-    setBusy('manual');
-    try {
-      const input = manualTaskMessage(t, {
-        workbenchName: team.name,
-        codeFolder: team.workspace,
-        requirementsDir,
-        outputDir: outputs?.dir ?? null,
-        fileName: manualFileName(t, team.name),
-      });
-      await ipcBridge.team.sendMessageToAgent.invoke({ team_id: team.id, slot_id: expert.slot_id, input });
-      Message.success(t('team.workbench.docs.sent', { name: expert.assistant_name }));
-      onOpenMember(expert.slot_id);
-    } catch (error) {
-      console.error('[Workbench] sending the document task failed:', error);
-      Message.error(t('team.workbench.docs.sendFailed'));
-    } finally {
-      setBusy(null);
-    }
-  };
-
+  // The state of the manual is in the project folder.
+  const hasProject = Boolean(team.workspace.trim());
   // A manual in work has its own card, with what can be done about it.
   const inWork = Boolean(manual.state?.run || manual.state?.drive);
   const writeManual = (
     <Button
       size='small'
       type='primary'
-      loading={busy === 'manual'}
-      disabled={!requirementsDir}
+      disabled={!manual.state}
       data-testid='workbench-doc-manual'
-      onClick={() => (manual.state ? setStarting(true) : void sendTask())}
+      onClick={() => setStarting(true)}
     >
       {t('team.workbench.docs.writeManual')}
     </Button>
@@ -280,10 +259,10 @@ export function DocExpertPanel({
       </div>
       {expert && !inWork && (
         <div>
-          {requirementsDir ? (
+          {hasProject ? (
             writeManual
           ) : (
-            <Tooltip content={t('team.workbench.docs.needFolder')}>
+            <Tooltip content={t(`${MANUAL_K}.errors.noProject`)}>
               <span>{writeManual}</span>
             </Tooltip>
           )}
@@ -295,7 +274,7 @@ export function DocExpertPanel({
           <Button
             size='small'
             type='primary'
-            loading={busy === 'add'}
+            loading={busy}
             data-testid='workbench-add-doc-expert'
             onClick={() => void add()}
           >
@@ -325,7 +304,7 @@ export function DocExpertPanel({
           }}
         />
       )}
-      {starting && manual.state && requirementsDir && (
+      {starting && manual.state && (
         <StartModal
           team_id={team.id}
           state={manual.state}
@@ -334,10 +313,6 @@ export function DocExpertPanel({
           onStarted={() => {
             setStarting(false);
             void manual.refresh();
-          }}
-          onWithout={() => {
-            setStarting(false);
-            void sendTask();
           }}
         />
       )}

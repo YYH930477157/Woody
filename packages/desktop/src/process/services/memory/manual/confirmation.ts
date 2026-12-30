@@ -21,6 +21,7 @@ import { workbookEntries, type OutputSheet } from './office/workbook';
 import { writeZip } from './office/zip';
 import {
   CHOICES,
+  isFromCode,
   type CheckResult,
   type Choice,
   type Decision,
@@ -163,6 +164,7 @@ export const refsOf = (run: ManualRun, module: ManualRun['plan']['modules'][numb
   ];
 };
 
+/** Where list and code do not agree, and what neither can tell. Without a list the code has nothing to disagree with. */
 export function differences(run: ManualRun): Difference[] {
   return run.plan.modules.flatMap((module) => {
     const entry = (ref: string, kind: DifferenceKind, actual: string, evidence: Evidence[]): Difference => {
@@ -190,7 +192,7 @@ export function differences(run: ManualRun): Difference[] {
         return [entry(ref, result.verdict, actual, result.evidence)];
       }),
       ...run.extras
-        .filter((extra) => extra.module === module.name)
+        .filter((extra) => extra.module === module.name && !isFromCode(run.plan))
         .map((extra) => ({
           ...entry(extra.id, extra.ref ? 'unsupported' : 'extra', extra.text, extra.evidence),
           ...(extra.ref ? { requirement: requirementText(run, extra.ref).text } : {}),
@@ -258,10 +260,12 @@ export function outcomeOf(run: ManualRun, ref: string, known: ReadonlyMap<string
     const types = onlyTypes(run, ref, cells);
     return types ? { types } : {};
   };
-  if (!difference)
+  if (!difference) {
+    const extra = run.extras.find(({ id }) => id === ref);
     return run.results[ref]?.verdict === 'absent'
       ? { write: false, reason: 'absent' }
-      : { write: true, text, ...forTypes() };
+      : { write: true, text: extra?.text ?? text, ...forTypes() };
+  }
   const result = run.results[ref];
   const code = (result ? codeText(result) : difference.actual) || text;
   switch (choiceFor(run, ref, known)) {
@@ -285,9 +289,29 @@ export function outcomeOf(run: ManualRun, ref: string, known: ReadonlyMap<string
 export const differenceMap = (run: ManualRun): Map<string, Difference> =>
   new Map(differences(run).map((difference) => [difference.ref, difference]));
 
+/** Written from the code alone: modules of which the code has nothing to tell, so there is no chapter to write. */
+export function emptyModules(run: ManualRun): ManualModule[] {
+  if (!isFromCode(run.plan)) return [];
+  return run.plan.modules.filter((module) => {
+    const questions = guideQuestions(run, module);
+    if (questions.length === 0 || run.extras.some((extra) => extra.module === module.name)) return false;
+    return questions.every(({ id, each }) => {
+      if (run.decisions?.[id]?.choice === 'value') return false;
+      const answers = run.answers?.[id] ?? [];
+      // Where nothing was named, there is nothing to ask of each.
+      return answers.length ? answers.every(({ state }) => state !== 'told') : each !== undefined;
+    });
+  });
+}
+
 /** The modules whose chapters are written: the user neither removed those nor keeps them as they are. */
-export const writtenModules = (run: ManualRun): ManualModule[] =>
-  run.plan.modules.filter(({ chapter }) => run.chapters[chapter] === undefined && !run.removed_with?.includes(chapter));
+export const writtenModules = (run: ManualRun): ManualModule[] => {
+  const empty = new Set(emptyModules(run).map(({ name }) => name));
+  return run.plan.modules.filter(
+    ({ chapter, name }) =>
+      run.chapters[chapter] === undefined && !run.removed_with?.includes(chapter) && !empty.has(name)
+  );
+};
 
 /** The chapters the user can remove or keep; a manual of only some modules has no others. */
 export const chaptersToDecide = (run: ManualRun, chapters: readonly Chapter[]): Chapter[] =>
@@ -298,7 +322,8 @@ export const chaptersToDecide = (run: ManualRun, chapters: readonly Chapter[]): 
 
 /** Differences the user should look at in the finished manual; striking an entry out was their own choice. */
 export const worthALook = (run: ManualRun): Difference[] => {
-  const written = new Set(writtenModules(run).map(({ name }) => name));
+  // The user may know what the code does not tell, and then there is a chapter.
+  const written = new Set([...writtenModules(run), ...emptyModules(run)].map(({ name }) => name));
   return differences(run).filter(({ module, kind }) => written.has(module) && kind !== 'struck');
 };
 

@@ -6,13 +6,18 @@
 
 import type { ModuleGuide } from '@/common/types/todo/docStandards';
 
+/** Asked last of every chapter when no requirement list names what else there is. */
+export const ZH_BEYOND = `每项上面没有问到、但用户能看到、操作或设置的功能：
+- 做什么用，什么时候起作用
+- 怎样操作或设置，默认值和可设范围`;
+
 /** What the chapters of an electricity meter's manual tell, the most important first. Nothing in it is a company's. */
 export const ZH: readonly ModuleGuide[] = [
   {
     id: 'display',
     name: '显示',
     words: ['显示', '液晶', '按键'],
-    text: `每种显示模式（如自动轮显、按键查看、检验模式、停电显示）：
+    text: `每种显示模式（如自动轮显、按键查看、停电显示）：
 - 怎样进入，怎样退出，多久不操作会自动退出
 - 显示哪些对象，按什么顺序，代码各是什么（表格）
 - 每个对象的显示格式：整数位数、小数位数、单位（表格）

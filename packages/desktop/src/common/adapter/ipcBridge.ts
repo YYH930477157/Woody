@@ -29,6 +29,7 @@ import type {
   TemplateChapter,
 } from '@/common/types/todo/docStandards';
 import type {
+  ManualArea,
   ManualBuilds,
   ManualChanges,
   ManualDecisions,
@@ -1943,6 +1944,8 @@ export const manualRun = {
   /** The configured build, and the Keil and IAR targets to choose from. */
   builds: replyProvider<ManualBuilds, { team_id: string }>('manual-run.builds'),
   listInfo: replyProvider<ManualListInfo, { list: string; sheet?: string }>('manual-run.list-info'),
+  /** What there is to choose from when it is written from the code alone. */
+  areas: replyProvider<ManualArea[], void>('manual-run.areas'),
   start: replyProvider<void, ManualStartInput>('manual-run.start'),
   /** What an update to this list and the code as it is now would look at again. */
   changes: replyProvider<ManualChanges, Pick<ManualUpdateInput, 'team_id' | 'list' | 'sheet' | 'build' | 'add'>>(

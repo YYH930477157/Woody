@@ -6,13 +6,18 @@
 
 import type { ModuleGuide } from '@/common/types/todo/docStandards';
 
+/** Asked last of every chapter when no requirement list names what else there is. */
+export const EN_BEYOND = `For each function the lines above do not ask about, and that a user sees, operates or sets:
+- what it is for and when it takes effect
+- how to operate or set it, with its default and range`;
+
 /** The same as the Chinese ones, line by line. */
 export const EN: readonly ModuleGuide[] = [
   {
     id: 'display',
     name: 'Display',
     words: ['display', 'LCD', 'keys'],
-    text: `For each display mode (such as automatic scrolling, reading by key, test mode, display without power):
+    text: `For each display mode (such as automatic scrolling, reading by key, display without power):
 - How to enter and leave it, and after how long without a key press it ends by itself
 - Which objects it shows, in which order, with their codes (table)
 - The format of each object: digits before and after the decimal point, unit (table)

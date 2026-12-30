@@ -12,7 +12,7 @@ import { HiddenTurnError, startHiddenTurn, type Request } from '@process/service
 import { createManualConversations } from '@process/services/memory/manual/workbench/conversations';
 import { createManualDrive } from '@process/services/memory/manual/workbench/drive';
 import type { ManualOrder } from '@process/services/memory/manual';
-import { makeXlsx } from '../docLibrary/fixtures';
+import { makeXlsx } from '../../docLibrary/fixtures';
 import {
   ANSWERS,
   EVENTS_CHAPTER,
@@ -22,7 +22,7 @@ import {
   planFor,
   submitAll,
   translate,
-} from './fixtures';
+} from '../fixtures';
 
 const PORT = ['红外口', 'C-1', '是', '通信', '', '', '可以通过红外口读数', ''];
 

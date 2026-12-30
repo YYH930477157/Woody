@@ -40,6 +40,7 @@ import {
   type DocFormatPart,
   type DocPartFormat,
 } from '@/common/types/todo/docFormat';
+import { NOT_FOR_CUSTOMERS } from '../memory/manual/checks/guides/texts';
 
 const STANDARDS_FILE = 'standards.json';
 const TEMPLATES_DIR = 'templates';
@@ -313,10 +314,15 @@ const dateOf = (at: number): string => new Date(at).toISOString().slice(0, 10);
  */
 export function describeDocStandard(
   data: DocStandards,
-  { builtin, guides }: { builtin?: string; guides?: string } = {}
+  { builtin, language, guides }: { builtin?: string; language?: BuiltinLanguage; guides?: string } = {}
 ): string {
   const standard = data.standards.manual;
-  const lines = ['Document standard for the user manual (manual), set by the user in Woody.', ''];
+  const lines = [
+    'Document standard for the user manual (manual), set by the user in Woody.',
+    '',
+    'When you are asked for a user manual, or for the manual of some area such as the display, call manual_run with op: write first, also without a requirement list: Woody then has it written by all that stands below, checked against the code and read by a second reader. The rest is for what manual_run hands you, and for writing without that tool.',
+    '',
+  ];
   if (standard.template) {
     lines.push(
       `Template: ${standard.template.path}`,
@@ -325,7 +331,9 @@ export function describeDocStandard(
   } else if (builtin) {
     lines.push(
       `Template: ${builtin}`,
-      '(the general one Woody brings along; the user has set none). manual_run fills a copy of it by itself. Without manual_run, copy it to your output file and write into that copy; never change this file. Fill in blanks such as 【产品名称】 or [Product name], and remove the paragraphs in the style for writing guides.'
+      `(the general one Woody brings along, in ${language === 'en' ? 'English' : 'Chinese'}).`,
+      `Language: ${language === 'en' ? 'English' : 'Chinese'}, ${standard.builtin ? 'which the user chose in Settings' : 'as the app is set'}. The whole manual is written in it, whatever language the user talks to you in, unless they ask for another one.`,
+      'manual_run fills a copy of it by itself. Without manual_run, copy it to your output file and write into that copy; never change this file. Fill in blanks such as 【产品名称】 or [Product name], and remove the paragraphs in the style for writing guides.'
     );
   } else {
     lines.push('Template: none. Build the document as your skill describes.');
@@ -347,7 +355,7 @@ export function describeDocStandard(
   }
   lines.push(
     '',
-    'The manual is for customers, who never see the code. No chapter, table, note or appendix of it names a source file, a line number, a function, variable or macro, quotes a statement, or mentions the source code, whatever your skill says. Evidence and open points go in a separate internal file beside the manual, named like it with _待确认 (or _to-confirm) at the end. Without manual_run nothing checks this for you: read the finished text once more before you report, and take out what is left.'
+    `The manual is for customers, who never see the code. No chapter, table, note or appendix of it names a source file, a line number, a function, variable or macro, quotes a statement, or mentions the source code, whatever your skill says. Leave out what customers have no use for, also when the code has it: ${NOT_FOR_CUSTOMERS}. Evidence and open points go in a separate internal file beside the manual, named like it with _待确认 (or _to-confirm) at the end. Without manual_run nothing checks this for you: read the finished text once more before you report, and take out what is left.`
   );
   lines.push(
     '',

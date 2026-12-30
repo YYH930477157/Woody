@@ -683,25 +683,12 @@
       "addExpert": "Add the documentation expert",
       "expertAdded": "The documentation expert joined the team",
       "writeManual": "Write the user manual",
-      "needFolder": "Choose the requirement folder first",
-      "sent": "Sent to {{name}}",
-      "sendFailed": "Sending failed, please try again",
       "outputs": "Team output",
       "noOutputFolder": "This team has no output folder (no workspace was chosen when it was created)",
       "noOutputs": "No output files yet",
       "count": "{{count}} documents",
       "folderHint": "Choose the folder holding the requirement documents; its Word, Excel, PDF and Markdown files are listed here.",
       "manualFile": "{{project}}_User_Manual_{{date}}.docx",
-      "task": {
-        "manualIntro": "Please write the user manual for the workbench \"{{name}}\".",
-        "code": "Code: {{dir}}",
-        "requirements": "Requirement documents: {{dir}}",
-        "library": "Put the requirement documents in the document library first with doc_library add on that folder (documents already there and unchanged are skipped), then look things up with doc_library search instead of opening the files again; cite document, chapter and page.",
-        "output": "Output file: create {{file}} in {{dir}}",
-        "outputOwn": "Output file: create {{file}} in your output folder",
-        "manualSteps": "When the requirement documents have a standard requirement list (.xlsx, a row per requirement), write the manual step by step with the manual_run tool: call op: next first to see whether a manual is in work, else begin with op: survey. When the build variant is not clear, ask me once, before you start. Where the requirements and the code differ, the code wins: do not stop to ask me, go on until the manual is finished. Without such a list, follow \"Writing the user manual\" in the woody-doc-specialist skill and build the Word document with officecli. Then reply with the full path of the file, how many points the requirements and the code differ on, and which of them I should look at first.",
-        "standard": "Before writing, call doc_standard (kind: manual) and follow the company template and rules the user set; when none are set, follow the skill."
-      },
       "standards": "Document standards",
       "standardsHint": "Set the company templates and rules the documentation expert follows",
       "manualRun": {
@@ -760,6 +747,7 @@
         },
         "file": {
           "confirm": "_differences",
+          "openQuestions": "_not_found",
           "draft": "_draft",
           "trace": "_internal_trace"
         },
@@ -788,7 +776,11 @@
           "nothing_updated": "This update had no chapter to write again; the text stays as it was",
           "hollow": "The list has nothing for these chapters, and the template only has a guide for the writer there, so the manual leaves them out: {{list}}",
           "new_figures": "Pictures to add here; the text marks the places with [Picture to add]: {{list}}",
-          "emptied": "The new list has nothing left for these chapters, so they are not in the manual: {{list}}"
+          "emptied": "The new list has nothing left for these chapters, so they are not in the manual: {{list}}",
+          "not_covered_code": "Not in the manual: {{modules}} ({{why}})",
+          "no_entries_code": "No checklist is about chapter \"{{chapter}}\", so it stays as the template has it: {{why}}",
+          "hollow_code": "There is nothing to write in these chapters, and the template only has a guide for the writer there, so the manual leaves them out: {{list}}",
+          "nothing": "The code has nothing for these chapters, so the manual leaves them out: {{list}}"
         },
         "isNew": "New",
         "leftOut": "the linker left out {{name}}",
@@ -839,12 +831,12 @@
           "place": "User manual: place new entries"
         },
         "message": {
-          "plan": "Please plan the user manual: look at the requirement list, the template chapters and the build with manual_run op: survey, then begin with op: start. One manual covers all types of the product, so do not ask which one it is for. I already chose the list and the output file: leave them out and do not ask me. Give every module of the list to a chapter to write; name those the manual has no place for in not_covered, with the reason. Replace the template's product and model names on the cover and in the page headers with those of this product in cover; leave out what you do not know, such as the version, and make nothing up. End your turn once start succeeds.",
+          "plan": "Please plan the user manual: see what is to be written, the template chapters and the build with manual_run op: survey, then begin with op: start. One manual covers all types of the product, so do not ask which one it is for. I already chose what it is written from and the output file: leave them out and do not ask me. Give every module that survey shows to a chapter to write; name those the manual has no place for in not_covered, with the reason. Replace the template's product and model names on the cover and in the page headers with those of this product in cover; leave out what you do not know, such as the version, and make nothing up. End your turn once start succeeds.",
           "check": "Please check {{unit}} of the user manual (module \"{{title}}\"): get it with manual_run op: next, look up every entry in the code and hand it in with op: submit until the tool says that the unit is done. For what cannot be found or decided, give the verdict that says so; do not ask me. Do not change code. Then end your turn.",
           "write": "Please write {{unit}} of the user manual (chapter \"{{title}}\"): get the facts and the form with manual_run op: next, write it and hand it in with op: submit until the tool says that it is saved. Do not ask me and do not change code. Then end your turn.",
           "review": "Please review a chapter of the user manual (\"{{title}}\"): get the text and what it is based on with manual_run op: next, unit: {{unit}}, compare them, and hand in the problems with op: submit, unit: {{unit}}; an empty list when there are none. Only read: write no files and change no code. Then end your turn.",
           "again": "This piece was not finished when the last turn ended. Please finish it.",
-          "place": "The requirement list has new modules or detail tables that no chapter takes yet. See them with manual_run op: next, then hand in where they belong with op: submit, unit: {{unit}}; name those the manual has no place for in not_covered, with the reason. Do not ask me. Then end your turn."
+          "place": "There are new modules or detail tables that no chapter takes yet. See them with manual_run op: next, then hand in where they belong with op: submit, unit: {{unit}}; name those the manual has no place for in not_covered, with the reason. Do not ask me. Then end your turn."
         },
         "state": {
           "running": "In progress",
@@ -856,7 +848,7 @@
           "idle": "Unfinished"
         },
         "step": {
-          "plan": "Planning: giving the modules of the list to chapters",
+          "plan": "Planning: giving what is to be written to chapters",
           "check": "Checking: {{title}} ({{position}}/{{total}})",
           "write": "Writing: {{title}} ({{position}}/{{total}})",
           "review": "Reviewing: {{title}} ({{position}}/{{total}})",
@@ -905,7 +897,6 @@
           "restart": "This project has an unfinished manual. Starting gives it up, with the results checked so far.",
           "replace": "This project already has a finished manual. Starting over checks everything again; the files already written stay.",
           "begin": "Start",
-          "without": "No standard list: hand it to the documentation expert",
           "started": "Started; the progress is shown below",
           "buildChoose": "Choose a Keil or IAR target",
           "buildHintTarget": "Choose the most important model. Code that only other models have is checked too, and marked with the model.",
@@ -928,7 +919,16 @@
             "zh": "中文",
             "en": "English"
           },
-          "languageOfTemplate": "The manual is written in the language of this template."
+          "languageOfTemplate": "The manual is written in the language of this template.",
+          "basis": "Written from",
+          "basisList": "Requirement list and code",
+          "basisCode": "The code alone",
+          "basisHint": {
+            "list": "Every entry of the list is checked against the code. Where they differ the code holds, and you are told at the end.",
+            "code": "For projects without a standard list: the checklists are answered from the code. What it does not tell is left out and listed for you at the end."
+          },
+          "typesHintCode": "One manual covers all models and says where they differ. Use model names your customers know.",
+          "modulesHintCode": "Leave it empty for the whole manual. Otherwise only these are written, and the file only has their chapters. Type a name that is not on offer."
         },
         "decisions": {
           "title": "Look through the manual",
@@ -957,7 +957,13 @@
           "fine": "Looks good",
           "new": "New {{count}}",
           "omitsKnown": "\"{{module}}\" leaves this out. If other chapters speak of it too, use \"Change chapters\" once the manual is built again.",
-          "noAnswer": "A line of the checklist: neither the code nor the requirement list has an answer, so the manual leaves it out"
+          "noAnswer": "A line of the checklist: neither the code nor the requirement list has an answer, so the manual leaves it out",
+          "code": {
+            "differences": "Not found",
+            "hint": "The code has no answer to these, so the manual does not tell them. Fill in what you know; only the chapters concerned are written again.",
+            "empty": "Everything was found",
+            "noAnswer": "A line of the checklist that the code has no answer to"
+          }
         },
         "errors": {
           "noExpert": "The team has no documentation expert, or its chat was never opened",
@@ -970,7 +976,8 @@
           "templateChanged": "A chapter that was written is no longer in the template, so the manual cannot be updated. Use \"Start over\".",
           "noList": "This list cannot be read",
           "otherTemplate": "This manual was started with another template, so its chapters do not match. Choose the earlier template again in the document standards, or use \"Update\" or \"Start over\".",
-          "notWritten": "These chapters are not written yet, so they cannot be changed"
+          "notWritten": "These chapters are not written yet, so they cannot be changed",
+          "nothing": "The code has nothing of what was to be written, so there is no manual. Choose other modules, or check the project folder and the build."
         },
         "approval": "The documentation expert waits for your approval: open the chat to answer.",
         "openUpdate": "Update",
@@ -1000,7 +1007,10 @@
           "add": "Write these modules as well",
           "addHint": "This manual only has: {{modules}}. What is checked and written stays.",
           "addNone": "None, only update what is written",
-          "addAll": "All the others: the whole manual"
+          "addAll": "All the others: the whole manual",
+          "listChangesNone": "Written from the code alone, without a requirement list",
+          "placesCode": "Also looks through {{count}} changed places in the code for new functions",
+          "nothingCode": "The code did not change. You can still update after changing the cover texts, the file name or the format in the document standards."
         },
         "steps": {
           "check": "Check the code",
@@ -1010,6 +1020,7 @@
           "count": "{{done}}/{{total}}"
         },
         "next": {
+          "planning": "Finding out what is to be written, usually over ten minutes per module. Nothing for you to do: you are told when the manual is written.",
           "checking": "Checking the requirement list against the code, usually over ten minutes per module. Nothing for you to do: you are told when the manual is written.",
           "writing": "Writing the manual. Nothing for you to do: the Word file is built at the end and you are told.",
           "done": "The manual is ready.",
@@ -1020,7 +1031,9 @@
           "doneLook": "The manual is ready. The requirement list and the code differ in {{count}} places; the manual follows the code. Please have a look.",
           "updated": "The manual is updated. Nothing new differs.",
           "updatedLook": "The manual is updated. {{count}} new places differ between the requirement list and the code; the manual follows the code. Please have a look.",
-          "draft": "The draft is ready. Some places in the text are still marked as open: please have a look."
+          "draft": "The draft is ready. Some places in the text are still marked as open: please have a look.",
+          "checkingCode": "Finding out from the code what the manual has to tell, usually over ten minutes per module. Nothing for you to do: you are told when the manual is written.",
+          "updatedCode": "The manual is updated."
         },
         "numbers": {
           "separator": "; ",
@@ -1055,7 +1068,16 @@
           "failed": "Writing the manual failed. Please have a look.",
           "open": "Open",
           "doneLook": "The manual is ready. The requirement list and the code differ in {{count}} places; the manual follows the code. Please have a look."
-        }
+        },
+        "finished": {
+          "done": "The user manual is finished; the file is {{file}}. Please tell whoever asked for it in a sentence or two that it is ready and where it is, and ask them to have a look. Do not check or rewrite the file.",
+          "look": "The user manual is finished; the file is {{file}}. Please tell whoever asked for it in a few sentences that it is ready and where it is, ask them to have a look, and name the most important of the points below. Do not check or rewrite the file. Points to look at:",
+          "fresh": "The requirement list and the code differ in {{count}} places; the manual says what the code does. They can be looked through on the \"Requirements\" tab",
+          "questions": "Neither the code nor the list answers {{count}} of the questions, so the manual leaves them out; the answers can be added on the \"Requirements\" tab",
+          "questionsCode": "The code does not answer {{count}} of the questions, so the manual leaves them out; the answers can be added on the \"Requirements\" tab"
+        },
+        "openQuestions": "See what was not found",
+        "updateInfoCode": "This update: {{code}}; {{recheck}} to check again"
       },
       "manualFileIn": {
         "zh": "{{project}}_用户手册_{{date}}.docx",

@@ -103,7 +103,7 @@ export default function ManualRun({
     <div className='flex items-center gap-8px flex-wrap'>
       {hasDifferences && (
         <Button size='small' data-testid='manual-run-decide' onClick={() => look('differences')}>
-          {t(`${MANUAL_K}.openDecisions`)}
+          {t(`${MANUAL_K}.${run.list ? 'openDecisions' : 'openQuestions'}`)}
         </Button>
       )}
       <Button size='small' type='primary' data-testid='manual-run-open' onClick={() => openFile(run.built!.file)}>
@@ -176,7 +176,7 @@ export default function ManualRun({
           <ManualNumbers run={run} />
           {run.update && (
             <div className='text-12px text-t-tertiary' data-testid='manual-run-updated'>
-              {t(`${MANUAL_K}.updateInfo`, {
+              {t(`${MANUAL_K}.${run.list ? 'updateInfo' : 'updateInfoCode'}`, {
                 ...run.update.list,
                 recheck: run.update.recheck,
                 code:
@@ -304,6 +304,7 @@ export default function ManualRun({
           workbook={run.confirm}
           types={run.types}
           updating={run.update !== null}
+          fromCode={!run.list}
           opensAt={looking}
           onClose={() => setLooking(null)}
           onDecided={() => {

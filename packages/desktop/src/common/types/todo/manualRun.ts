@@ -6,6 +6,7 @@
 
 /** The user manual in work, as the workbench shows it. The state itself is in the project's `.woody/manual`. */
 
+import dayjs from 'dayjs';
 import type { BuiltinLanguage, ChapterSource } from './docStandards';
 
 /** What the user decides about a difference; `value` is a text of their own. */
@@ -98,6 +99,36 @@ export const typesAlone = (text: string, types: readonly string[]): string[] => 
   return named.length < types.length ? named : [];
 };
 
+type Translate = (key: string, values?: Record<string, string | number>) => string;
+
+/** Characters Windows does not allow in file names (names typed in the app hold no control characters). */
+const UNSAFE_NAME = /[<>:"/\\|?*]+/g;
+export const withoutReserved = (name: string): string => name.replace(UNSAFE_NAME, '');
+
+/** The file of the user manual, named after the workbench and the day in the language it is written in, e.g. 北辰A1_用户手册_2026-12-06.docx. */
+export function manualFileName(
+  t: Translate,
+  workbenchName: string,
+  language?: BuiltinLanguage,
+  now = Date.now()
+): string {
+  const date = dayjs(now).format('YYYY-MM-DD');
+  const project = withoutReserved(workbenchName).replace(/\s+/g, '') || 'project';
+  return t(`team.workbench.docs.${language ? `manualFileIn.${language}` : 'manualFile'}`, { project, date });
+}
+
+/** The file with an addition to its name. */
+export const namedFor = (file: string, addition: string): string =>
+  file.replace(/\.docx$/i, `_${withoutReserved(addition).replace(/\s+/g, ' ').trim()}.docx`);
+
+/** How the file of a manual of some modules is told from the whole one, in the language of the manual. */
+export const partName = (t: Translate, modules: readonly string[], language?: BuiltinLanguage | null): string =>
+  modules.length === 1
+    ? modules[0]
+    : t(`team.workbench.docs.manualDrive.start.${language ? `modulesFileIn.${language}` : 'modulesFile'}`, {
+        count: modules.length,
+      });
+
 /** What changed since a manual was written, and what an update looks at again. */
 export type ManualChanges = {
   /** Entries and table rows of the requirement list. */
@@ -120,9 +151,10 @@ export type ManualChanges = {
 
 export type ManualView = {
   output: string;
+  /** Empty when it is written from the code alone. */
   list: string;
   types: string[];
-  /** The modules of the list it is limited to; empty for the whole manual. */
+  /** The modules it is limited to; empty for the whole manual. */
   only: string[];
   /** Everything in the list has a chapter, or a reason why it has none; only then all checks are known. */
   placed: boolean;
@@ -190,6 +222,9 @@ export type ManualNotice = {
   differences: number;
 };
 
+/** An area of the product that a checklist asks about, with its name in either language. */
+export type ManualArea = { name: string; called: Record<BuiltinLanguage, string> };
+
 export type ManualListInfo = {
   sheet: string;
   /** Sheets that could be the main one. */
@@ -207,10 +242,11 @@ export type ManualBuilds = { current: string | null; choices: string[] };
 
 export type ManualStartInput = {
   team_id: string;
+  /** Empty to write it from the code alone. */
   list: string;
   sheet?: string;
   types: string[];
-  /** Only these modules of the list are checked and written; all of them when left out. */
+  /** Only these modules of the list, or areas without one, are checked and written; all of them when left out. */
   modules?: string[];
   output: string;
   /** A second chat reads every chapter. */
@@ -225,7 +261,7 @@ export type ManualStartInput = {
 
 export type ManualUpdateInput = {
   team_id: string;
-  /** The list as it is now, maybe under another name. */
+  /** The list as it is now, maybe under another name; empty for a manual without one. */
   list: string;
   sheet?: string;
   output: string;

@@ -193,6 +193,11 @@ describe('what the manual card says', () => {
     expect(screen.getByTestId('manual-run-restart')).toBeTruthy();
   });
 
+  it('speaks of no list while a manual is planned: whether it has one is not known yet', () => {
+    card({ run: null, drive: { ...drive('running'), step: plan } });
+    expect(screen.getByTestId('manual-run-next').textContent).toBe('manualDrive.next.planning');
+  });
+
   it('counts what agrees, what differs and what has no answer, without the features the list lacks', () => {
     card({ run: view({ verdicts: { match: 10, absent: 1, differs: 2, not_built: 1, extra: 4 }, questions: 2 }) });
     expect(screen.getByTestId('manual-run-numbers').textContent).toBe(
@@ -201,6 +206,24 @@ describe('what the manual card says', () => {
         .join('manualDrive.numbers.separator')
     );
     expect(screen.getByTestId('manual-run-verdicts').textContent).not.toContain('kind.match');
+  });
+
+  it('speaks of no list, and of no differences, for a manual from the code alone', async () => {
+    const fromCode = { list: '', verdicts: { extra: 2 }, questions: 3, differences: 3, fresh: 0 };
+    card({ run: view({ ...fromCode, checked: { done: 1, total: 3 } }), drive: drive('running') });
+    expect(screen.getByTestId('manual-run-next').textContent).toBe('manualDrive.next.checkingCode');
+    cleanup();
+    mocks.questions.mockResolvedValue({ differences: [], chapters: [], emptied: [], cover: [] });
+    card({ run: view({ ...fromCode, built: finished }) });
+    expect(screen.getByTestId('manual-run-numbers').textContent).toBe('manualDrive.numbers.questions 3');
+    expect(screen.getByTestId('manual-run-decide').textContent).toBe('manualDrive.openQuestions');
+    fireEvent.click(screen.getByTestId('manual-run-decide'));
+    expect(await screen.findByText('manualDrive.decisions.code.empty')).toBeTruthy();
+  });
+
+  it('says why there is no manual when the code has nothing for it', () => {
+    card({ run: view({ list: '' }), drive: { ...drive('failed'), message: 'manualRun.nothing' } });
+    expect(screen.getByTestId('manual-run-next').textContent).toBe('manualDrive.errors.nothing');
   });
 
   it('says that the agent waits for an approval, and which entries no chapter takes', () => {
@@ -254,7 +277,6 @@ describe('starting a manual', () => {
         output={(language) => (language === 'en' ? 'D:\\out\\new_en.docx' : 'D:\\out\\new.docx')}
         onClose={vi.fn()}
         onStarted={started}
-        onWithout={vi.fn()}
       />
     );
     return started;
@@ -397,7 +419,6 @@ describe('choosing a build', () => {
         output={(language) => (language === 'en' ? 'D:\\out\\new_en.docx' : 'D:\\out\\new.docx')}
         onClose={vi.fn()}
         onStarted={started}
-        onWithout={vi.fn()}
       />
     );
     await waitFor(() => expect((screen.getByTestId('manual-start-begin') as HTMLButtonElement).disabled).toBe(false));
