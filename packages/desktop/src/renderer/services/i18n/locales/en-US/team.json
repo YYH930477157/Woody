@@ -710,7 +710,8 @@
           "struck": "Struck out in the list",
           "unclear": "Support not stated",
           "told": "Found",
-          "none": "Not in the product"
+          "none": "Not in the product",
+          "hardware": "Hardware only, left out"
         },
         "column": {
           "ref": "Place",

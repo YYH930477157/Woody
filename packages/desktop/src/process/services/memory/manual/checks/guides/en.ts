@@ -145,7 +145,7 @@ What state the switch has after a power failure`,
     name: 'Communication',
     words: ['communication'],
     text: `For each communication port:
-- What it is for and how to connect it
+- What it is for
 - Default settings and range: baud rate, data bits, parity, stop bits, address (table)
 - Which protocol it uses
 - How to see that it works
@@ -160,7 +160,6 @@ What happens after several wrong passwords or failed authentications`,
 What setting the clock does to tariffs, billing, load profile and events
 Daylight saving time: on or off by default, when it changes, and how to set it
 How to set the time zone
-What keeps the clock running during a power failure, and for how long
 What is shown when the clock battery is low or the clock is wrong, and what to do then`,
   },
   {
@@ -198,11 +197,6 @@ How to see the present version`,
     id: 'specification',
     name: 'Technical data',
     words: ['technical data', 'specification', 'technical parameters'],
-    text: `Electrical data: rated voltage and working range, currents, frequency, accuracy class, own consumption (table)
-Pulse constant
-Temperature and humidity range for operation, limits and storage
-The highest number of tariffs and switching times, and how much billing, load profile and events can hold (table)
-How long data and clock are kept without power
-Degree of protection, size and weight`,
+    text: `The highest number of tariffs and switching times, and how much billing, load profile and events can hold (table)`,
   },
 ];

@@ -1931,6 +1931,10 @@ export const docStandards = {
   setBuiltin: replyProvider<DocStandards, { language: BuiltinLanguage }>('doc-standards.set-builtin'),
   /** Asks where to save a copy of the built-in template, for the user to change; null when canceled. */
   exportBuiltin: replyProvider<string | null, { language: BuiltinLanguage }>('doc-standards.export-builtin'),
+  /** Asks where to save all of the standards as one file for colleagues; null when canceled. */
+  exportAll: replyProvider<string | null, void>('doc-standards.export-all'),
+  /** Takes over the standards of such a file in place of the user's own. */
+  importAll: replyProvider<DocStandards, { path: string }>('doc-standards.import-all'),
 };
 
 /**

@@ -232,6 +232,43 @@ describe('writing from the answers', () => {
   });
 });
 
+describe('what only the hardware decides', () => {
+  const HARDWARE = { q: 'Q3', state: 'hardware' };
+  const begun = () => start({ modules: [DISPLAY], not_covered: [NO_CREDIT], only: ['Display'] });
+  const told = { Q1: 'Modes', Q2: ['Modes'] };
+  const markdown = '## Modes\nScrolling shows each screen for 8 seconds.';
+
+  it('is neither written nor asked of the user', async () => {
+    await begun();
+    const answers = [DISPLAY_ANSWERS[0], DISPLAY_ANSWERS[1], HARDWARE, nothing('Q4')];
+    expect((await submit('check-1-1', { answers })).text).toContain('is done');
+    const { text } = await project.call({ op: 'next' });
+    expect(text).toContain('Scrolling');
+    expect(text).not.toContain('How long the light is on');
+    await submit('write-1', { markdown, told });
+    await project.call({ op: 'next' });
+    expect((await project.service.questions(root)).differences).toEqual([]);
+    expect(await project.service.view(root)).toMatchObject({ questions: 0 });
+  });
+
+  it('does not make a chapter when there is nothing else', async () => {
+    order({ modules: ['Events'] });
+    expect((await start({ modules: [EVENTS], not_covered: [] })).error).toBeFalsy();
+    await submit('check-1-1', { answers: [{ q: 'Q1', state: 'hardware' }, nothing('Q2')] });
+    await expect(project.service.step(root)).rejects.toThrow('manualRun.nothing');
+  });
+});
+
+it('asks the user once what is open in the same words for several', async () => {
+  await start({ modules: [DISPLAY], not_covered: [NO_CREDIT], only: ['Display'] });
+  const modes = { ...DISPLAY_ANSWERS[0], names: ['Scrolling', 'By key', 'Test'] };
+  const open = { q: 'Q2', of: ['Scrolling', 'By key'], state: 'unclear', text: 'How long does a screen stay?' };
+  const other = { q: 'Q2', of: 'Test', state: 'unclear', text: 'When does the test end?' };
+  await submit('check-1-1', { answers: [modes, open, other, DISPLAY_ANSWERS[2], nothing('Q4')] });
+  const [asked] = (await project.service.questions(root)).differences;
+  expect(asked.actual).toBe('Scrolling, By key: How long does a screen stay?\nTest: When does the test end?');
+});
+
 describe('updating a manual without a requirement list', () => {
   const input = () => ({ list: '', output: output(), cover: [] });
   const finished = async () => {

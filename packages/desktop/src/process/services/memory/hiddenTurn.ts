@@ -31,11 +31,24 @@ type MessagePage = { items: Message[]; newest_cursor: string | null; has_more_af
 export class HiddenTurnError extends Error {
   constructor(
     readonly reason: 'busy' | 'cancelled' | 'failed' | 'timeout',
-    message: string = reason
+    message: string = reason,
+    /** What the model service answered, such as USER_LLM_PROVIDER_AUTH_FAILED. */
+    readonly code: string = ''
   ) {
     super(message);
   }
 }
+
+/** The code in the content of an error message. */
+const errorCode = (content: unknown): string => {
+  try {
+    const parsed: unknown = typeof content === 'string' ? JSON.parse(content) : content;
+    const code = (parsed as { error?: { code?: unknown } } | null)?.error?.code;
+    return typeof code === 'string' ? code : '';
+  } catch {
+    return '';
+  }
+};
 
 /** Message content is plain text, an object with `content`, or that object as JSON text. */
 const readText = (content: unknown): string => {
@@ -97,7 +110,8 @@ export function startHiddenTurn(
         if (!found) continue;
         // The user wrote while the hidden turn ran: the answer is no longer ours alone.
         if (message.position === 'right' && !message.hidden) throw new HiddenTurnError('busy');
-        if (message.status === 'error') throw new HiddenTurnError('failed', readText(message.content));
+        if (message.status === 'error')
+          throw new HiddenTurnError('failed', readText(message.content), errorCode(message.content));
         if (message.type === 'text' && message.position !== 'right') answers.push(readText(message.content));
       }
       if (!result.has_more_after) {

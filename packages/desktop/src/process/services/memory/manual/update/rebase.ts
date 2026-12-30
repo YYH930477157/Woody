@@ -71,7 +71,7 @@ const same = (a: string, b: string): boolean => a.trim().toLowerCase() === b.tri
 const isPresent = ({ verdict }: Pick<CheckResult, 'verdict'>): boolean => verdict === 'match' || verdict === 'differs';
 
 /** Chapters by level, title and count: ids are only their order in the template. */
-export function outlineOf(chapters: readonly Chapter[]): string[] {
+export function outlineOf(chapters: readonly Pick<Chapter, 'level' | 'title'>[]): string[] {
   const seen = new Map<string, number>();
   return chapters.map(({ level, title }) => {
     const key = `${level} ${title}`;
@@ -80,13 +80,53 @@ export function outlineOf(chapters: readonly Chapter[]): string[] {
   });
 }
 
+type Heading = Pick<Chapter, 'id' | 'level' | 'title'>;
 /** Chapter ids before to now; a run without an outline is from the same template. */
-function chapterMap(run: ManualRun, chapters: readonly Chapter[]): Map<string, string> {
+function chapterMap(run: ManualRun, chapters: readonly Heading[]): Map<string, string> {
   const now = new Map(outlineOf(chapters).map((key, index) => [key, chapters[index].id]));
   if (!run.outline) return new Map(chapters.map(({ id }) => [id, id]));
   return new Map(
     run.outline.flatMap((key, index) => (now.has(key) ? [[`C${index + 1}`, now.get(key)!] as const] : []))
   );
+}
+
+const idsNow = (ids: ReadonlyMap<string, string>, from: readonly string[]): string[] =>
+  from.map((id) => ids.get(id)).filter((id) => id !== undefined);
+const byIdNow = <T>(ids: ReadonlyMap<string, string>, from: Record<string, T>): Record<string, T> =>
+  Object.fromEntries(Object.entries(from).flatMap(([id, value]) => (ids.has(id) ? [[ids.get(id)!, value]] : [])));
+
+/**
+ * A manual in the built-in template when a newer Woody has other chapters there: the same manual, its
+ * chapters where they are now. One that writes a chapter that is gone stays as it is.
+ */
+export function inChapters(run: ManualRun, chapters: readonly Heading[]): ManualRun {
+  const outline = outlineOf(chapters);
+  if (!run.outline || run.outline.join('\n') === outline.join('\n')) return run;
+  const ids = chapterMap(run, chapters);
+  const { plan, update } = run;
+  if (plan.modules.some(({ chapter }) => !ids.has(chapter))) return run;
+  return {
+    ...run,
+    outline,
+    plan: {
+      ...plan,
+      modules: plan.modules.map((module) => ({ ...module, chapter: ids.get(module.chapter)! })),
+      ...(plan.no_entries
+        ? {
+            no_entries: plan.no_entries.flatMap((entry) =>
+              idsNow(ids, [entry.chapter]).map((chapter) => ({ ...entry, chapter }))
+            ),
+          }
+        : {}),
+      ...(plan.by_hand ? { by_hand: idsNow(ids, plan.by_hand) } : {}),
+    },
+    chapters: byIdNow(ids, run.chapters),
+    written: byIdNow(ids, run.written),
+    ...(run.guides ? { guides: byIdNow(ids, run.guides) } : {}),
+    ...(run.handed ? { handed: byIdNow(ids, run.handed) } : {}),
+    ...(run.removed_with ? { removed_with: idsNow(ids, run.removed_with) } : {}),
+    ...(update ? { update: { ...update, emptied: idsNow(ids, update.emptied) } } : {}),
+  };
 }
 
 /** The plan with the tables, module names and chapters as they are now. */
@@ -122,7 +162,7 @@ function planNow(
     no_entries: no_entries.flatMap((entry) =>
       ids.has(entry.chapter) ? [{ ...entry, chapter: ids.get(entry.chapter)! }] : []
     ),
-    by_hand: by_hand.flatMap((id): string[] => (ids.has(id) ? [ids.get(id)!] : [])),
+    by_hand: idsNow(ids, by_hand),
   };
   if (next.only && input.add?.length) {
     if (input.add === 'all') delete next.only;
@@ -298,8 +338,6 @@ export async function rebase(run: ManualRun, input: UpdateInput, context: Update
   const ids = chapterMap(run, chapters);
   // A manual of one type says nothing about the others: each entry is asked about them.
   const everything = !code || code.otherBuild || !run.plan.shared;
-  const chosen = (from: Record<string, 'keep' | 'delete'>) =>
-    Object.fromEntries(Object.entries(from).flatMap(([id, choice]) => (ids.has(id) ? [[ids.get(id)!, choice]] : [])));
 
   const update: ManualUpdate = {
     at,
@@ -346,10 +384,8 @@ export async function rebase(run: ManualRun, input: UpdateInput, context: Update
     confirm: null,
     decisions: run.decisions ? {} : null,
     outline: outlineOf(chapters),
-    chapters: chosen(run.chapters),
-    ...(run.removed_with
-      ? { removed_with: run.removed_with.flatMap((id): string[] => (ids.has(id) ? [ids.get(id)!] : [])) }
-      : {}),
+    chapters: byIdNow(ids, run.chapters),
+    ...(run.removed_with ? { removed_with: idsNow(ids, run.removed_with) } : {}),
     written: {},
     // The manual of before is not this run's to overwrite.
     outputs: {},

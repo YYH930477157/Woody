@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HiddenTurnError, startHiddenTurn, type Request } from '@process/services/memory/hiddenTurn';
-import { createManualConversations } from '@process/services/memory/manual/workbench/conversations';
+import { createManualConversations, expertChat } from '@process/services/memory/manual/workbench/conversations';
 import { createManualDrive } from '@process/services/memory/manual/workbench/drive';
 import type { ManualOrder } from '@process/services/memory/manual';
 import { makeXlsx } from '../../docLibrary/fixtures';
@@ -176,6 +176,54 @@ describe('handing out the work on a manual', () => {
       ['team', 'done'],
       ['team', 'failed'],
     ]);
+  });
+
+  describe('when the model service refuses', () => {
+    const refusedWith = (code: string) => () => ({
+      answer: Promise.reject(new HiddenTurnError('failed', 'The model provider rejected the request', code)),
+      cancel: async () => {},
+    });
+    const waits: number[] = [];
+    const driveWaiting = (conversations: ReturnType<typeof makeAgent>['conversations']) => {
+      waits.length = 0;
+      const wait = async (ms: number) => void waits.push(ms);
+      const t = (...[key, values]: Parameters<typeof translate>) =>
+        key.startsWith('conversation.') ? key : translate(key, values);
+      return createManualDrive({ manual: project.service, conversations, t, wait });
+    };
+
+    it('stops at once when only the user can help, and says what to do', async () => {
+      const agent = makeAgent();
+      agent.conversations.turn.mockImplementation(refusedWith('USER_LLM_PROVIDER_AUTH_FAILED'));
+      const drive = driveWaiting(agent.conversations);
+      drive.start('team', root, order());
+      await settled(drive, 'failed');
+
+      expect(agent.conversations.turn).toHaveBeenCalledTimes(1);
+      expect(drive.state(root)?.message).toBe('conversation.agentError.codes.USER_LLM_PROVIDER_AUTH_FAILED.body');
+    });
+
+    it('waits for a service that is away longer than for an agent that does not get on', async () => {
+      const agent = makeAgent();
+      const refused = refusedWith('USER_LLM_PROVIDER_RATE_LIMITED');
+      for (let time = 0; time < 5; time++) agent.conversations.turn.mockImplementationOnce(refused);
+      const drive = driveWaiting(agent.conversations);
+      drive.start('team', root, order());
+      await settled(drive, 'done');
+
+      expect(waits.reduce((sum, ms) => sum + ms, 0)).toBe(12.5 * 60_000);
+    });
+
+    it('gives up when the service stays away', async () => {
+      const agent = makeAgent();
+      agent.conversations.turn.mockImplementation(refusedWith('USER_LLM_PROVIDER_NETWORK_ERROR'));
+      const drive = driveWaiting(agent.conversations);
+      drive.start('team', root, order());
+      await settled(drive, 'failed');
+
+      expect(waits.reduce((sum, ms) => sum + ms, 0)).toBe(25 * 60_000);
+      expect(drive.state(root)?.message).toBe('conversation.agentError.codes.USER_LLM_PROVIDER_NETWORK_ERROR.title');
+    });
   });
 
   it('keeps the manual in work when the user goes on with it after a new one could not be planned', async () => {
@@ -581,7 +629,8 @@ describe('the chats that write a manual', () => {
       ...over,
     };
     const request = vi.fn(async (method: string, url: string, _body?: unknown) => answers[`${method} ${url}`]);
-    const conversations = createManualConversations(request as never, { wait: async () => {}, now: () => 0 });
+    const clock = { wait: async () => {}, now: () => 0 };
+    const conversations = createManualConversations(request as never, clock, (id) => expertChat(request as never, id));
     return { request, conversations };
   };
 
@@ -626,5 +675,36 @@ describe('the chats that write a manual', () => {
     await expect(noExpert.conversations.open('t1', 'x')).rejects.toThrow('manualRun.noExpert');
     const noTools = backend({ 'GET /api/mcp/servers': [{ ...servers[0], enabled: false }] });
     await expect(noTools.conversations.open('t1', 'x')).rejects.toThrow('manualRun.noTools');
+  });
+});
+
+describe('a turn the model service refused', () => {
+  const turnWith = (content: unknown) => {
+    let sent = false;
+    const request = (async (method: string, url: string) => {
+      if (method === 'POST') {
+        sent = true;
+        return { turn_id: 'turn', msg_id: 'message' };
+      }
+      if (url.includes('/messages'))
+        return {
+          items: [{ id: 'message' }, { id: 'error', status: 'error', type: 'tips', content }],
+          has_more_after: false,
+        };
+      return { runtime: { is_processing: false, can_send_message: true, ...(sent ? { turn_id: 'turn' } : {}) } };
+    }) as unknown as Request;
+    return startHiddenTurn(request, 'chat', 'go', { wait: async () => {}, timeoutMs: 1000, now: () => 0 }).answer;
+  };
+
+  it('says with which code, whether the content is text or not', async () => {
+    const content = { content: 'refused', error: { code: 'USER_LLM_PROVIDER_AUTH_FAILED' } };
+    const wanted = { reason: 'failed', message: 'refused', code: 'USER_LLM_PROVIDER_AUTH_FAILED' };
+
+    await expect(turnWith(content)).rejects.toMatchObject(wanted);
+    await expect(turnWith(JSON.stringify(content))).rejects.toMatchObject(wanted);
+  });
+
+  it('has no code when the content tells none', async () => {
+    await expect(turnWith('broken {')).rejects.toMatchObject({ reason: 'failed', code: '' });
   });
 });

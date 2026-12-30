@@ -40,7 +40,7 @@ import {
   type DocFormatPart,
   type DocPartFormat,
 } from '@/common/types/todo/docFormat';
-import { NOT_FOR_CUSTOMERS } from '../memory/manual/checks/guides/texts';
+import { NOT_FOR_CUSTOMERS } from '../../memory/manual/checks/guides/texts';
 
 const STANDARDS_FILE = 'standards.json';
 const TEMPLATES_DIR = 'templates';

@@ -18,7 +18,7 @@ export type EvidenceNow = (
   answers: { evidence: Evidence[]; searched: string[]; verdict: CheckResult['verdict'] }[]
 ) => Promise<(Evidence[] | null)[]>;
 
-const VERDICT_OF = { told: 'match', none: 'missing', unclear: 'cannot_tell' } as const;
+const VERDICT_OF = { told: 'match', none: 'missing', hardware: 'cannot_tell', unclear: 'cannot_tell' } as const;
 
 /** Fills in the checklists and answers of `next`, whose plan, entries and extra features are ready. */
 export async function carryAnswers(

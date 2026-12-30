@@ -7,19 +7,25 @@
 import React, { useState } from 'react';
 import { Button, Input, Message, Spin } from '@arco-design/web-react';
 import { useTranslation } from 'react-i18next';
-import useSWR from 'swr';
 import { ipcBridge } from '@/common';
 import { DOC_CODE_GUIDE_MAX, type DocStandards } from '@/common/types/todo/docStandards';
 import SettingsPageWrapper from '@renderer/pages/settings/components/SettingsPageWrapper';
 import AionScrollArea from '@/renderer/components/base/AionScrollArea';
 import { useSettingsViewMode } from '@/renderer/components/settings/SettingsModal/settingsViewContext';
 import StandardPanel, { standardsError } from './StandardPanel';
+import StandardsExchange from './StandardsExchange';
+import { useStandards } from './useStandards';
 
-export const DOC_STANDARDS_KEY = 'doc-standards';
 const K = 'settings.docStandards';
 
 /** Where the code keeps its defaults. */
-function CodeGuide({ standards, onChange }: { standards: DocStandards; onChange: (next: DocStandards) => void }) {
+export function CodeGuide({
+  standards,
+  onChange,
+}: {
+  standards: DocStandards;
+  onChange: (next: DocStandards) => void;
+}) {
   const { t } = useTranslation();
   const [text, setText] = useState(standards.code_guide);
   const [saving, setSaving] = useState(false);
@@ -79,10 +85,7 @@ function CodeGuide({ standards, onChange }: { standards: DocStandards; onChange:
 const DocStandardsSettings: React.FC = () => {
   const { t } = useTranslation();
   const isPageMode = useSettingsViewMode() === 'page';
-  const { data, error, mutate } = useSWR(DOC_STANDARDS_KEY, () => ipcBridge.docStandards.get.invoke());
-  const update = (next: DocStandards): void => {
-    void mutate(next, { revalidate: false });
-  };
+  const { standards: data, error, update, taken, takeOver } = useStandards();
 
   return (
     <SettingsPageWrapper>
@@ -95,12 +98,18 @@ const DocStandardsSettings: React.FC = () => {
             ) : !data ? (
               <Spin className='block mx-auto my-16px' size={18} />
             ) : (
-              <StandardPanel standards={data} onChange={update} />
+              // The panel keeps drafts of its own: standards taken over start it anew.
+              <StandardPanel key={taken} standards={data} onChange={update} />
             )}
+          </div>
+          <div className='px-[12px] md:px-[32px] py-16px bg-2 rd-16px space-y-8px'>
+            <div className='text-14px font-600 text-t-primary'>{t(`${K}.exchange.title`)}</div>
+            <div className='text-12px leading-18px text-t-tertiary'>{t(`${K}.exchange.hint`)}</div>
+            <StandardsExchange onChange={takeOver} />
           </div>
           {data && (
             <div className='px-[12px] md:px-[32px] py-16px bg-2 rd-16px'>
-              <CodeGuide standards={data} onChange={update} />
+              <CodeGuide key={taken} standards={data} onChange={update} />
             </div>
           )}
         </div>

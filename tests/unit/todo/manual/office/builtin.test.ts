@@ -12,10 +12,13 @@ import { BUILTIN_LANGUAGES, type BuiltinLanguage } from '@/common/types/todo/doc
 import { attr, descendants, describeDocSample, parseXml, textOf } from '@process/services/todo/docSample';
 import {
   builtinChapters,
+  builtinHeadings,
   builtinTemplateFile,
   chaptersOfBuiltin,
 } from '@process/services/memory/manual/office/builtin';
 import { chapterSources } from '@process/services/memory/manual/office/sources';
+import type { ManualRun } from '@process/services/memory/manual/types';
+import { inChapters } from '@process/services/memory/manual/update/rebase';
 import { chapterText, isGuide, looksOf, openWord } from '@process/services/memory/manual/office/template';
 import {
   DISPLAY_CHAPTER,
@@ -43,7 +46,7 @@ describe.each(BUILTIN_LANGUAGES)('the built-in template (%s)', (language) => {
     const looks = looksOf(word);
     expect([looks.step, looks.bullet, looks.note(true), looks.note(false)]).not.toContain(null);
     expect(looks.note(true)).not.toEqual(looks.note(false));
-    expect([looks.caption('table')?.position, looks.caption('figure')?.position]).toEqual(['above', 'below']);
+    expect(looks.caption('table')?.position).toBe('above');
     const facts = await describeDocSample(file);
     expect(facts.headings.map(({ numbering }) => numbering)).toEqual(['1', '1.1']);
     expect(facts.front.toc).toBe(true);
@@ -57,7 +60,17 @@ describe.each(BUILTIN_LANGUAGES)('the built-in template (%s)', (language) => {
     const written = word.chapters.filter((_, index) => sources[index].source === 'generated');
     expect(written.length).toBeGreaterThan(8);
     for (const chapter of written) expect(chapterText(word, chapter)).toMatch(/\(Guide for you/);
-    expect(sources.filter(({ source }) => source === 'by_hand').length).toBeGreaterThan(1);
+    expect(sources.filter(({ source }) => source === 'by_hand')).toHaveLength(1);
+  });
+
+  it('leaves out what is about the hardware', async () => {
+    const titles = (await openWord(await builtinTemplateFile(root, language))).chapters.map(({ title }) => title);
+    expect(titles.join('\n')).not.toMatch(/外观|铭牌|接线|安装|Appearance|Nameplate|Wiring|Installation/i);
+  });
+
+  it('knows its chapters without opening the file', async () => {
+    const { chapters } = await openWord(await builtinTemplateFile(root, language));
+    expect(builtinHeadings(language)).toEqual(chapters.map(({ id, level, title }) => ({ id, level, title })));
   });
 
   it('counts every group of steps from 1', async () => {
@@ -67,7 +80,7 @@ describe.each(BUILTIN_LANGUAGES)('the built-in template (%s)', (language) => {
       const isStep = (node?: Element) => node && attr(descendants(node, 'pStyle')[0], 'val') === 'ListNumber';
       return isStep(el) && !isStep(word.elements[at - 1]) ? [list(el)] : [];
     });
-    expect(groups.length).toBeGreaterThan(1);
+    expect(groups.length).toBeGreaterThan(0);
     expect(new Set(groups).size).toBe(groups.length);
   });
 
@@ -142,12 +155,16 @@ describe('the chapters of the built-in template', () => {
     expect(chaptersOfBuiltin('zh', [other])).toEqual(own);
     expect(chaptersOfBuiltin('zh', [other, own[1]])).toEqual(own);
     expect(chaptersOfBuiltin('zh', [own[1]])).toEqual([own[1]]);
+    // Made when the template still had a chapter that is gone now.
+    const gone = { title: '安装与接线', level: 1, nth: 0, source: 'by_hand' as const };
+    expect(chaptersOfBuiltin('zh', [own[1], gone])).toEqual([own[1]]);
+    expect(chaptersOfBuiltin('zh', [gone])).toEqual(own);
   });
 });
 
 describe('a manual from the built-in template', () => {
-  const start = async (template: () => Promise<string>, cover: object[]) => {
-    const project = await makeProject(root, builtinChapters('zh'), { template });
+  const start = async (template: () => Promise<string>, cover: object[], language?: BuiltinLanguage) => {
+    const project = await makeProject(root, builtinChapters('zh'), { template, language: () => language });
     const word = await openWord(await builtinTemplateFile(root, 'zh'));
     const idOf = (title: string) => word.chapters.find((chapter) => chapter.title === title)!.id;
     const plan = planFor(root);
@@ -177,7 +194,11 @@ describe('a manual from the built-in template', () => {
       data: { ...FULL_DISPLAY_CHAPTER, markdown, tables },
     });
     expect(saved.text).toContain('is saved');
-    const events = { ...EVENTS_CHAPTER, markdown: `见第 {{ref:显示与按键}} 章。\n\n${EVENTS_CHAPTER.markdown}` };
+    const picture = '{{new_figure:the event list}}\n图：事件列表';
+    const events = {
+      ...EVENTS_CHAPTER,
+      markdown: `见第 {{ref:显示与按键}} 章。\n\n${EVENTS_CHAPTER.markdown}\n\n${picture}`,
+    };
     await project.call({ op: 'submit', unit: 'write-2', data: events });
     const { text } = await project.call({ op: 'next' });
     expect(text).toContain('The check found nothing wrong');
@@ -196,7 +217,6 @@ describe('a manual from the built-in template', () => {
       '关于本手册',
       '安全须知',
       '产品概述',
-      '安装与接线',
       '显示与按键',
       '事件与告警',
       '故障处理',
@@ -205,15 +225,19 @@ describe('a manual from the built-in template', () => {
     const all = out.elements.map(textOf).join('\n');
     expect(all).toContain('本手册说明DM-1 电能表的功能');
     expect(all).not.toMatch(/【产品名称】|【型号】/);
-    expect(all).toContain('见第 5 章。');
+    expect(all).toContain('见第 4 章。');
+    // The template has no picture to copy the caption of; its own style for captions does.
+    const caption = out.elements.findIndex((el) => /^图 1 事件列表$/.test(textOf(el)));
+    expect(attr(descendants(out.elements[caption], 'pStyle')[0], 'val')).toBe('Caption');
+    expect(textOf(out.elements[caption - 1])).toContain('the event list');
     // In the look of a text, not of the place for a picture below it.
     const todo = out.elements.filter((el) => textOf(el) === '【待人工填写】');
-    expect(todo.map((el) => attr(descendants(el, 'pStyle')[0], 'val'))).toEqual(['BodyText', 'BodyText']);
+    expect(todo.map((el) => attr(descendants(el, 'pStyle')[0], 'val'))).toEqual(['BodyText']);
     // Only where a person still has to write.
     const guided = out.chapters.filter(({ start: from, end }) =>
       out.elements.slice(from, end).some((el) => isGuide(out, el))
     );
-    expect(new Set(guided.map(({ title }) => title))).toEqual(new Set(['产品概述', '外观', '铭牌', '安装与接线']));
+    expect(new Set(guided.map(({ title }) => title))).toEqual(new Set(['产品概述']));
   });
 
   it('is not mixed up with another template chosen in between', async () => {
@@ -229,5 +253,34 @@ describe('a manual from the built-in template', () => {
     await expect(project.service.questions(root)).rejects.toThrow('manualRun.otherTemplate');
     template = () => builtinTemplateFile(root, 'zh');
     expect((await project.call({ op: 'next' })).error).toBeUndefined();
+  });
+
+  it('goes on where it was when a newer Woody has fewer chapters in the template', async () => {
+    const project = await start(() => builtinTemplateFile(root, 'zh'), cover, 'zh');
+    const file = path.join(root, '.woody', 'manual', 'run.json');
+    const now: ManualRun = JSON.parse(await fs.readFile(file, 'utf8'));
+    // As the version before left it, with a chapter between the others.
+    const [first, second, ...others] = builtinHeadings('zh');
+    const headings = [first, second, { level: 1, title: '安装与接线' }, ...others];
+    const before = inChapters(
+      now,
+      headings.map((heading, at) => ({ ...heading, id: `C${at + 1}` }))
+    );
+    expect(before.plan.modules[0].chapter).not.toBe(now.plan.modules[0].chapter);
+    before.chapters = { C3: 'delete', [before.plan.no_entries![0].chapter]: 'delete' };
+    await fs.writeFile(file, JSON.stringify(before));
+
+    await expect(project.service.questions(root)).resolves.toBeTruthy();
+    expect((await project.call({ op: 'next' })).error).toBeUndefined();
+    const after: ManualRun = JSON.parse(await fs.readFile(file, 'utf8'));
+    expect(after.plan).toEqual(now.plan);
+    expect(after.chapters).toEqual({ [now.plan.no_entries![0].chapter]: 'delete' });
+  });
+
+  it('stays as it is when a chapter it writes is gone', async () => {
+    await start(() => builtinTemplateFile(root, 'zh'), cover, 'zh');
+    const run: ManualRun = JSON.parse(await fs.readFile(path.join(root, '.woody', 'manual', 'run.json'), 'utf8'));
+    const without = builtinHeadings('zh').filter(({ title }) => title !== '事件与告警');
+    expect(inChapters(run, without)).toBe(run);
   });
 });

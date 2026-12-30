@@ -11,7 +11,10 @@ export const ZH_BEYOND = `每项上面没有问到、但用户能看到、操作
 - 做什么用，什么时候起作用
 - 怎样操作或设置，默认值和可设范围`;
 
-/** What the chapters of an electricity meter's manual tell, the most important first. Nothing in it is a company's. */
+/**
+ * What the chapters of an electricity meter's manual tell, the most important first: what its software does,
+ * not what only the hardware decides, which no code answers. Nothing in it is a company's.
+ */
 export const ZH: readonly ModuleGuide[] = [
   {
     id: 'display',
@@ -145,7 +148,7 @@ export const ZH: readonly ModuleGuide[] = [
     name: '通信',
     words: ['通信', '通讯'],
     text: `每个通信接口：
-- 用来做什么，怎样连接
+- 用来做什么
 - 默认参数和可设范围：波特率、数据位、校验位、停止位、地址（表格）
 - 使用什么通信协议
 - 怎样看出通信正常
@@ -160,7 +163,6 @@ export const ZH: readonly ModuleGuide[] = [
 校时对时段、结算、负荷曲线和事件各有什么影响
 夏令时：默认开还是关，什么时候切换，怎样设置
 时区怎样设置
-停电以后时钟靠什么走时，能走多久
 时钟电池电量低或者时钟出错时有什么提示，应当怎样处理`,
   },
   {
@@ -198,11 +200,6 @@ export const ZH: readonly ModuleGuide[] = [
     id: 'specification',
     name: '技术参数',
     words: ['技术参数', '技术指标', '规格'],
-    text: `电气参数：额定电压和工作范围、电流规格、频率、准确度等级、功耗（表格）
-脉冲常数
-工作、极限和储存的温度与湿度范围
-最多有几个费率和时段，结算、负荷曲线和事件各能存多少（表格）
-停电后数据和时钟能保持多久
-防护等级、外形尺寸和重量`,
+    text: `最多有几个费率和时段，结算、负荷曲线和事件各能存多少（表格）`,
   },
 ];

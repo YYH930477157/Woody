@@ -188,8 +188,8 @@ export type ChapterGuide = {
   questions: GuideQuestion[];
 };
 
-/** `none`: the product has nothing of the kind; `unclear`: the user has to say. */
-export const ANSWER_STATES = ['told', 'none', 'unclear'] as const;
+/** `none`: the product has nothing of the kind; `hardware`: no matter of its software; `unclear`: the user has to say. */
+export const ANSWER_STATES = ['told', 'none', 'hardware', 'unclear'] as const;
 export type GuideAnswer = {
   state: (typeof ANSWER_STATES)[number];
   text: string;

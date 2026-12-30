@@ -204,7 +204,12 @@ export function differences(run: ManualRun): Difference[] {
       ...guideQuestions(run, module).flatMap(({ id }): Difference[] => {
         const open = (run.answers?.[id] ?? []).filter(({ state }) => state === 'unclear');
         if (open.length === 0) return [];
-        const actual = open.map(({ of, text }) => (of ? `${of}: ${text}` : text)).join('\n');
+        // Asked in the same words of several, it is one question to the user.
+        const asked = [...new Set(open.map(({ text }) => text))].map((text) => {
+          const about = open.flatMap((answer) => (answer.text === text && answer.of ? [answer.of] : []));
+          return about.length ? `${about.join(', ')}: ${text}` : text;
+        });
+        const actual = asked.join('\n');
         const evidence = open.flatMap((answer) => answer.evidence);
         return [{ ...entry(id, 'cannot_tell', actual, evidence), choices: ['omit', 'value'], suggested: 'omit' }];
       }),

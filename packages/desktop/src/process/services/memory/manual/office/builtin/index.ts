@@ -13,6 +13,7 @@
 import fs from 'fs';
 import path from 'path';
 import type { BuiltinLanguage, ChapterLabel } from '@/common/types/todo/docStandards';
+import type { Chapter } from '../template';
 import { parseChapter, type Content, type Run } from '../text/content';
 import { fieldXml, marked } from '../text/properties';
 import { xmlText } from '../workbook';
@@ -159,6 +160,22 @@ export function builtinTemplate(language: BuiltinLanguage): Buffer {
   return zipBytes(parts.map(([name, xml]) => ({ name, data: Buffer.from(xml, 'utf8') })));
 }
 
+/** Its chapters without opening the file, with the ids they have there. */
+export const builtinHeadings = (language: BuiltinLanguage): Pick<Chapter, 'id' | 'level' | 'title'>[] =>
+  TEXTS[language].body
+    .split('\n')
+    .flatMap((line) => {
+      const [, marks, title] = /^(#+) (.*)$/.exec(line.replace(SOURCE, '$1')) ?? [];
+      return marks ? [{ level: marks.length, title }] : [];
+    })
+    .map((heading, at) => ({ id: `C${at + 1}`, ...heading }));
+
+/** Chapters it had before: a choice that was made with them still counts for the others. */
+const GONE: Record<BuiltinLanguage, readonly string[]> = {
+  zh: ['外观', '铭牌', '安装与接线', '安装步骤', '接线图'],
+  en: ['Appearance', 'Nameplate', 'Installation and wiring', 'Installation steps', 'Wiring diagram'],
+};
+
 /** Which of its chapters are written and which a person fills in. */
 export const builtinChapters = (language: BuiltinLanguage): ChapterLabel[] =>
   TEXTS[language].body.split('\n').flatMap((line): ChapterLabel[] => {
@@ -171,10 +188,12 @@ export const builtinChapters = (language: BuiltinLanguage): ChapterLabel[] =>
 /** The user's choice of chapters when it was made for this template, else what suits it. */
 export function chaptersOfBuiltin(language: BuiltinLanguage, chosen: readonly ChapterLabel[]): ChapterLabel[] {
   const own = builtinChapters(language);
+  const headings = builtinHeadings(language);
   const isOwn = ({ title, level }: ChapterLabel) =>
-    TEXTS[language].body.split('\n').some((line) => line.replace(SOURCE, '$1') === `${'#'.repeat(level)} ${title}`);
+    headings.some((heading) => heading.title === title && heading.level === level);
+  const left = chosen.filter(({ title }) => !GONE[language].includes(title));
   // The choice for another template may name a chapter that happens to be here too.
-  return chosen.length > 0 && chosen.every(isOwn) ? [...chosen] : own;
+  return left.length > 0 && left.every(isOwn) ? left : own;
 }
 
 /** Its file in `dir`, written when it is not there or from another version of Woody. */

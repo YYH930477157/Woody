@@ -1711,7 +1711,8 @@
       "sampleTooLarge": "The document is too large (over 80 MB)",
       "kind": "Unknown kind of document",
       "guide": "Give a name and at least one word to find the chapters by",
-      "guideTooLong": "Too long: a name has at most 40 characters, a checklist at most 30 words and 6000 characters"
+      "guideTooLong": "Too long: a name has at most 40 characters, a checklist at most 30 words and 6000 characters",
+      "exchangeFile": "This is not an exported standards file"
     },
     "draft": {
       "title": "# User manual standard (draft from the sample \"{{file}}\"; check and edit it, then save)",
@@ -1949,6 +1950,19 @@
         "save": "Save",
         "cancel": "Cancel"
       }
+    },
+    "exchange": {
+      "title": "Share these standards",
+      "hint": "Saves the template, the format, the checklists and the other rules as one file. Colleagues who import it get manuals that look and read like yours.",
+      "export": "Export standards",
+      "import": "Import standards",
+      "exported": "Exported. Send this file to your colleagues.",
+      "imported": "Imported. The next manual follows these standards.",
+      "importTitle": "Replace your standards with these?",
+      "importContent": "The template, the format, the checklists and the other rules you have now are replaced. Export them first to keep a copy.",
+      "replace": "Replace",
+      "fileName": "manual-standards.json",
+      "fileType": "Manual standards"
     }
   }
 }

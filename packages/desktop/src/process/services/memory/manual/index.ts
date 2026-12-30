@@ -24,6 +24,7 @@ import {
   type ManualBuilds,
   type ManualChanges,
   type ManualDecisions,
+  type ManualDetail,
   type ManualListInfo,
   type ManualQuestions,
   type ManualView,
@@ -48,6 +49,7 @@ import {
 import { checkManual, coverLeft, leftFromTemplate } from './office/finalCheck';
 import { readRequirementList } from './list';
 import { chapterSources } from './office/sources';
+import { builtinHeadings } from './office/builtin';
 import { chapterText, coverTexts, hollowChapters, openWord, type Chapter, type WordFile } from './office/template';
 import { writeTrace } from './office/trace';
 import { buildWord, type Built } from './office/word';
@@ -84,7 +86,8 @@ import {
   type ManualRun,
 } from './types';
 import { compareCode, takeSnapshot, type CodeSnapshot, type IsOff, type SnapshotBuild } from './update/codeChanges';
-import { countRecheck, outlineOf, rebase, restoreDecisions, type UpdateInput } from './update/rebase';
+import { countRecheck, inChapters, outlineOf, rebase, restoreDecisions, type UpdateInput } from './update/rebase';
+import { detailOf } from './workbench/detail';
 import { listInfoOf, questionsOf, viewOf } from './workbench/view';
 import { changedSince, factsBy, owedRefs, prepareChapter, readChapter, submissionProblems } from './writing';
 
@@ -288,7 +291,9 @@ export function createManualService(deps: ManualDependencies) {
     const text = await fs.promises.readFile(runFile(workspace), 'utf8').catch((): null => null);
     if (text === null) return null;
     const run = JSON.parse(text) as ManualRun;
-    return run.version === 1 ? run : null;
+    if (run.version !== 1) return null;
+    const { language } = run.plan;
+    return language ? inChapters(run, builtinHeadings(language)) : run;
   };
   const save = async (workspace: string, run: ManualRun): Promise<void> => {
     const file = runFile(workspace);
@@ -1446,6 +1451,24 @@ export function createManualService(deps: ManualDependencies) {
         const file = run?.built?.file;
         const stamp = file ? await stampOf(file) : null;
         return run && viewOf(run, stamp !== null && stamp !== run.outputs[file!]);
+      }),
+    /** Every part of the manual in work; null without one, or when it is still as `known` says. */
+    detail: (workspace: string, known?: string): Promise<ManualDetail | null> =>
+      inTurn(workspace, async () => {
+        const stamp = orders.has(keyOf(workspace)) ? null : await stampOf(runFile(workspace));
+        if (!stamp || stamp === known) return null;
+        const run = await load(workspace);
+        if (!run) return null;
+        const word = await openTemplate(run);
+        return detailOf(run, stamp, (module) => {
+          const chapter = chapterOf(word, module);
+          const text = run.written[module.chapter];
+          const ready = text ? prepareChapter(run, module, text, word, chapter, t) : null;
+          const isBehind = text && (text.gone?.length || text.wishes || Array.isArray(text.review));
+          const changed = text ? changedSince(run, module, text, differenceMap(run)) : [];
+          if (ready && (isBehind || changed.length)) ready.problems.push('to be written again');
+          return { title: chapterLabel(chapter), ready };
+        });
       }),
     /** The differences and chapters the user looks through. */
     questions: (workspace: string): Promise<ManualQuestions> =>

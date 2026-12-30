@@ -16,6 +16,7 @@ import type { Translate } from '../confirmation';
 import type { ManualOrder, ManualService, ManualStep } from '../index';
 import { HiddenTurnError, type HiddenTurn } from '../../hiddenTurn';
 import type { ManualConversations } from './conversations';
+import { failureOf, type TurnFailure } from './failure';
 
 export type ManualDriveOptions = {
   manual: Pick<ManualService, 'order' | 'setDriven' | 'step' | 'answer' | 'view' | 'skipReview'>;
@@ -41,8 +42,10 @@ type Piece = Extract<ManualStep, { unit: string }>;
 const KEY = 'team.workbench.docs.manualDrive';
 /** Turns one piece may take before the user has to look. */
 const TRIES = 3;
-/** A failed turn is mostly the model service being busy or away. */
 const RETRY_WAIT_MS = 30_000;
+const MINUTE_MS = 60_000;
+/** While the service is away the work waits for it, 25 minutes in all. */
+const OUTAGE_WAITS_MS = [0.5, 1, 2, 4, 5, 6, 6.5].map((minutes) => minutes * MINUTE_MS);
 const STOP_CHECK_MS = 1_000;
 
 export function createManualDrive({ manual, conversations, t, wait, hold, ended }: ManualDriveOptions) {
@@ -69,18 +72,18 @@ export function createManualDrive({ manual, conversations, t, wait, hold, ended 
     });
   };
 
-  /** One message and the turn it starts; answers why the turn failed, or nothing. */
-  const send = async (job: Job, text: string): Promise<string> => {
+  /** One message and the turn it starts; answers why the turn failed, or null. */
+  const send = async (job: Job, text: string): Promise<TurnFailure | null> => {
     job.turn = conversations.turn(job.drive.conversation_id ?? '', text, (count) => {
       job.drive.approval = count > 0;
     });
     try {
       await job.turn.answer;
-      return '';
+      return null;
     } catch (error) {
-      if (job.stopped) return '';
+      if (job.stopped) return null;
       if (error instanceof HiddenTurnError && error.reason === 'timeout') await job.turn.cancel();
-      return error instanceof HiddenTurnError && error.reason === 'busy' ? 'busy' : String((error as Error).message);
+      return failureOf(error, t);
     } finally {
       job.turn = null;
       job.drive.approval = false;
@@ -91,6 +94,7 @@ export function createManualDrive({ manual, conversations, t, wait, hold, ended 
     let group: string | null = null;
     let last = '';
     let tries = 0;
+    let outages = 0;
     /* oxlint-disable no-await-in-loop -- one piece after another, each depends on the one before */
     while (!job.stopped) {
       const step = await manual.step(job.workspace);
@@ -126,15 +130,31 @@ export function createManualDrive({ manual, conversations, t, wait, hold, ended 
         : { kind: 'plan', title: '', position: 1, total: 1 };
       const kind = piece?.kind ?? 'plan';
       const values = { unit: wanted, title: piece?.title ?? '' };
-      const text = [t(`${KEY}.message.${kind}`, values), ...(tries > 0 ? [t(`${KEY}.message.again`)] : [])].join('\n');
+      const text = [
+        t(`${KEY}.message.${kind}`, values),
+        ...(tries + outages > 0 ? [t(`${KEY}.message.again`)] : []),
+      ].join('\n');
       if (!job.drive.conversation_id) {
         job.drive.conversation_id = await conversations.open(job.team_id, t(`${KEY}.chat.${kind}`, values));
       }
       if (job.stopped) return;
       const failure = await send(job, text);
+      job.drive.message = failure?.message ?? '';
+      if (failure?.kind === 'lasting') {
+        job.drive = { ...job.drive, state: 'failed' };
+        return;
+      }
+      if (failure?.kind === 'passing') {
+        if (outages === OUTAGE_WAITS_MS.length) {
+          job.drive = { ...job.drive, state: 'failed' };
+          return;
+        }
+        await pause(job, OUTAGE_WAITS_MS[outages++]);
+        continue;
+      }
+      outages = 0;
       tries++;
-      job.drive.message = failure === 'busy' ? '' : failure;
-      if (failure) await pause(job, RETRY_WAIT_MS * tries);
+      if (failure && tries < TRIES) await pause(job, RETRY_WAIT_MS * tries);
     }
     /* oxlint-enable no-await-in-loop */
   };

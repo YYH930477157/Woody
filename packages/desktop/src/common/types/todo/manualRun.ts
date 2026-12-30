@@ -270,3 +270,45 @@ export type ManualUpdateInput = {
   /** For a manual of only some modules: those to write as well, or all that are left. */
   add?: string[] | 'all';
 };
+
+/** A place in the code that proves an answer. */
+export type ManualPlace = { file: string; line: number; seen: string };
+/** What is known about one thing a chapter has to tell: a line of its checklist, or an entry of the list. */
+export type ManualPoint = {
+  id: string;
+  text: string;
+  /**
+   * `open`: nobody has looked yet; `none`: the product has nothing of the kind; `hardware`: no matter of its
+   * software; `unclear`: the user has to say; `differs`: the code does otherwise than the list says.
+   */
+  state: 'open' | 'told' | 'none' | 'hardware' | 'unclear' | 'differs';
+  /** What was found out; `of` when it is about one of several. */
+  answers: { of: string; text: string; places: ManualPlace[] }[];
+};
+export type ManualRunText = { text: string; bold?: boolean; italic?: boolean };
+/** A piece of a written chapter, to be shown on the screen. */
+export type ManualBlock =
+  | { kind: 'heading'; level: number; text: string }
+  | { kind: 'para' | 'item' | 'note'; mark?: string; level?: number; runs: ManualRunText[] }
+  | { kind: 'table'; caption: string; columns: string[]; rows: string[][] }
+  | { kind: 'picture'; caption: string };
+/** One chapter of a manual in work. */
+export type ManualPart = {
+  /** Its chapter in the template. */
+  id: string;
+  title: string;
+  module: string;
+  /** What it still needs; `empty` when the code has nothing of it, so that it is left out. */
+  needs: 'check' | 'write' | 'review' | 'nothing' | 'empty';
+  points: ManualPoint[];
+  blocks: ManualBlock[];
+  /** What the second reader found, until it is corrected. */
+  remarks: string[];
+};
+export type ManualDetail = {
+  /** Another one when anything changed. */
+  stamp: string;
+  parts: ManualPart[];
+  /** The part in work, and while it is checked the points looked for. */
+  now: { part: string; points: string[] } | null;
+};

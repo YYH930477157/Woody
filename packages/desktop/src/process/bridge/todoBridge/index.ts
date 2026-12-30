@@ -31,23 +31,13 @@ import { httpRequest } from '@/common/adapter/httpBridge';
 import { fetchEmailSnapshot, resolveEmailScriptPath } from '@process/services/todo/emailSource';
 import { mapTodoScanSession, type CronConversationApi } from '@process/services/todo/emailScanSessions';
 import { setTodoAgentHandlers } from '@process/services/todo/agentRpc';
-import { describeDocSample } from '@process/services/todo/docSample';
-import { createDocStandardsStore, describeDocStandard } from '@process/services/todo/docStandards';
+import { describeDocStandard } from '@process/services/todo/docStandards';
 import { answerDocLibraryTool, getDocLibrary, testEmbeddingModel } from '@process/services/memory/docLibrary';
-import { createManualService } from '@process/services/memory/manual';
-import {
-  areaNames,
-  beyondGuides,
-  guidesFor,
-  guidesText,
-  matchGuides,
-} from '@process/services/memory/manual/checks/guides';
-import { builtinTemplateFile, chaptersOfBuiltin } from '@process/services/memory/manual/office/builtin';
-import { chapterSources, LABEL_LEVELS } from '@process/services/memory/manual/office/sources';
-import { openWord } from '@process/services/memory/manual/office/template';
-import { createManualConversations } from '@process/services/memory/manual/workbench/conversations';
+import { areaNames } from '@process/services/memory/manual/checks/guides';
+import { createManualConversations, expertChat } from '@process/services/memory/manual/workbench/conversations';
 import { createManualDrive } from '@process/services/memory/manual/workbench/drive';
 import { createHandOver } from '@process/services/memory/manual/workbench/handOver';
+import { createManualSetup } from '@process/services/memory/manual/workbench/setup';
 import { getCmakeRuntime } from '@process/services/cmake/runtime';
 import i18n from '@process/services/i18n';
 import { createPlaneService, PlaneApiError } from '@process/services/todo/plane';
@@ -69,13 +59,11 @@ import { app, BrowserWindow, dialog, net, powerSaveBlocker, safeStorage, shell }
 import fs from 'fs';
 import path from 'path';
 import type { ICronJob } from '@/common/adapter/ipcBridge';
-import { BUILTIN_LANGUAGES, builtinLanguageOf, type BuiltinLanguage } from '@/common/types/todo/docStandards';
-import { manualFileName, type ManualArea, type ManualNotice } from '@/common/types/todo/manualRun';
+import { manualFileName, type ManualNotice } from '@/common/types/todo/manualRun';
 import type { TodoScanSession } from '@/common/types/todo/todoTypes';
+import { provideDocStandards, provideManualRun } from './manualProviders';
 
 export const TODO_SCAN_JOB_NAME = 'Todo email scan';
-/** Evidence for a manual waits this long for the compile status of its lines. */
-const COMPILED_LINES_MS = 20_000;
 
 /** Nights that were running when Woody stopped resume (or end) once the backend answers. */
 function resumeNightDutyWhenBackendIsUp(resume: () => Promise<void>, attempt = 0): void {
@@ -126,7 +114,6 @@ export function initTodoBridge(): void {
     void plane.pruneImages();
   };
   const planeItem = (id: string) => store.list().find((todo) => todo.id === id && todo.plane_ref);
-  const docStandards = createDocStandardsStore(path.join(getTodoDir(), 'doc-standards'));
   // Chromium's network stack: system certificates and proxy rules, which intranet embedding services need.
   const embeddingFetch = (url: string, init: RequestInit) => net.fetch(url, init);
   const library = getDocLibrary(path.join(getTodoDir(), 'doc-library.json'), embeddingFetch);
@@ -142,72 +129,15 @@ export function initTodoBridge(): void {
     return workspace;
   };
 
-  const compiledCode = async (workspace: string, chosen?: string) =>
-    (await getCmakeRuntime()).service.compiledCode(workspace, chosen);
-  // Without a configured build the manual can still be written; its compile status is unknown then.
-  const buildLabel = (workspace: string, chosen?: string): Promise<string | null> =>
-    compiledCode(workspace, chosen).then(
-      ({ label }) => label || 'default',
-      (): null => null
-    );
   const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
-  const manualStandard = () => docStandards.get().standards.manual;
-  /** The built-in template serves until the user chooses one of their own. */
-  const builtinLanguage = (): BuiltinLanguage => builtinLanguageOf(manualStandard().builtin, i18n.language);
-  const builtinFile = (language = builtinLanguage()) =>
-    builtinTemplateFile(path.join(getTodoDir(), 'doc-standards', 'builtin'), language);
-  const manualTemplate = async (language?: BuiltinLanguage): Promise<string> =>
-    manualStandard().template?.path ?? builtinFile(language);
-  const manualChapters = (language = builtinLanguage()) => {
-    const { template, chapters = [] } = manualStandard();
-    return template ? chapters : chaptersOfBuiltin(language, chapters);
-  };
-  const moduleGuides = () => guidesFor(builtinLanguageOf(undefined, i18n.language), manualStandard().guides);
-  /** What a manual can be asked for without a requirement list: the checklists, as either language calls them. */
-  const manualAreas = (): ManualArea[] => {
-    const [zh, en] = BUILTIN_LANGUAGES.map((language) => guidesFor(language));
-    return moduleGuides()
-      .filter(({ text }) => text.trim())
-      .map(({ id, name, origin }) => {
-        const [inChinese, inEnglish] = [zh, en].map((guides) => guides.find((guide) => guide.id === id)?.name ?? name);
-        return { name, called: origin === 'builtin' ? { zh: inChinese, en: inEnglish } : { zh: name, en: name } };
-      });
-  };
-  /** The checklists for an expert that writes without the program. */
-  const guidesFile = async (): Promise<string> => {
-    const file = path.join(getTodoDir(), 'doc-standards', 'checklists.md');
-    await fs.promises.mkdir(path.dirname(file), { recursive: true });
-    await fs.promises.writeFile(file, guidesText(moduleGuides()), 'utf8');
-    return file;
-  };
-  const manual = createManualService({
-    template: (language) => {
-      const { template, builtin } = manualStandard();
-      // A manual from before they kept their language stays with its template when that of the app changes.
-      if (!template && !builtin) docStandards.setBuiltin(builtinLanguage());
-      return manualTemplate(language);
-    },
-    language: () => (manualStandard().template ? undefined : builtinLanguage()),
-    chapters: manualChapters,
-    rules: () => manualStandard().rules,
-    guides: moduleGuides,
-    beyond: () => beyondGuides(builtinLanguageOf(undefined, i18n.language)),
-    spoken: () => builtinLanguageOf(undefined, i18n.language),
-    format: () => manualStandard().format,
-    build: buildLabel,
-    builds: async (workspace) => (await getCmakeRuntime()).service.compiledBuilds(workspace).catch((): string[] => []),
-    inputs: (workspace, chosen) =>
-      compiledCode(workspace, chosen)
-        .then((code) => code.inputs())
-        .catch((): null => null),
-    compiled: (workspace, chosen) => async (places) => {
-      const code = await compiledCode(workspace, chosen).catch((): null => null);
-      if (!code) return null;
-      const absolute = places.map(({ file, line }) => ({ file: path.resolve(workspace, file), line }));
-      return code.lines(absolute, COMPILED_LINES_MS);
-    },
-    t: (key, values) => i18n.t(key, values ?? {}),
+  const translate = (key: string, values?: Record<string, string | number>) => i18n.t(key, values ?? {});
+  const manualSetup = createManualSetup({
+    dir: path.join(getTodoDir(), 'doc-standards'),
+    cmake: async () => (await getCmakeRuntime()).service,
+    appLanguage: () => i18n.language,
+    t: translate,
   });
+  const { manual } = manualSetup;
   /** A manual takes long: the user is told where they are now, in the app or outside of it. */
   const tellManualEnded = async (team_id: string, state: ManualNotice['state']): Promise<void> => {
     try {
@@ -232,11 +162,10 @@ export function initTodoBridge(): void {
   };
   const manualDrive = createManualDrive({
     manual,
-    conversations: createManualConversations((method, url, body) => httpRequest(method, url, body), {
-      wait,
-      now: Date.now,
-    }),
-    t: (key, values) => i18n.t(key, values ?? {}),
+    conversations: createManualConversations(httpRequest, { wait, now: Date.now }, (team_id) =>
+      expertChat(httpRequest, team_id)
+    ),
+    t: translate,
     wait,
     ended: (team_id, state) => void tellManualEnded(team_id, state),
     hold: () => {
@@ -259,26 +188,20 @@ export function initTodoBridge(): void {
       (await listDocuments(workbenches.get(team_id).requirements_dir)).files
         .filter(({ ext }) => ['xlsx', 'xlsm'].includes(ext))
         .map((file) => file.path),
-    areas: manualAreas,
-    meant: (names) => areaNames(moduleGuides(), names),
-    language: () => (manualStandard().template ? undefined : builtinLanguage()),
+    areas: manualSetup.areas,
+    meant: (names) => areaNames(manualSetup.guides(), names),
+    language: manualSetup.language,
     output: async (team, language) =>
       path.join(
         (await teamOutputDir(backendWorkbenchApi, team)) ?? path.join(team.workspace, '.woody', 'manual'),
-        manualFileName((key, values) => i18n.t(key, values ?? {}), team.name, language)
+        manualFileName(translate, team.name, language)
       ),
     tell: (team_id, slot_id, content) =>
       httpRequest('POST', `/api/teams/${encodeURIComponent(team_id)}/agents/${encodeURIComponent(slot_id)}/messages`, {
         content,
       }),
-    t: (key, values) => i18n.t(key, values ?? {}),
+    t: translate,
   });
-  const manualWorkspace = async (team_id: string): Promise<string> =>
-    (await teamWorkspace(team_id)) ??
-    (() => {
-      throw new Error('manualRun.noProject');
-    })();
-
   // Agents read a work item through the todo MCP; the token stays here.
   setTodoAgentHandlers({
     planeItem: async (query) => {
@@ -307,99 +230,18 @@ export function initTodoBridge(): void {
       }
     },
     docStandard: async () => ({
-      text: describeDocStandard(docStandards.get(), {
-        builtin: await builtinFile(),
-        language: builtinLanguage(),
-        guides: await guidesFile(),
+      text: describeDocStandard(manualSetup.standards.get(), {
+        builtin: await manualSetup.builtinFile(),
+        language: manualSetup.builtinLanguage(),
+        guides: await manualSetup.guidesFile(),
       }),
     }),
     docLibrary: (request) => answerDocLibraryTool(library.service, request),
     manualRun: (workspace, request) => handOver.answer(workspace, request),
   });
 
-  ipcBridge.docStandards.get.provider(() => docStandards.get());
-  ipcBridge.docStandards.save.provider((input) => docStandards.save(input));
-  ipcBridge.docStandards.setTemplate.provider(({ kind, path: source }) => docStandards.setTemplate(kind, source));
-  ipcBridge.docStandards.describeSample.provider(async (sample) =>
-    describeDocSample('path' in sample ? sample.path : await builtinFile(sample.builtin))
-  );
-  ipcBridge.docStandards.chapters.provider(async () => {
-    const word = await openWord(await manualTemplate());
-    const guides = moduleGuides();
-    return chapterSources(word.chapters, manualChapters())
-      .filter((chapter) => chapter.level <= LABEL_LEVELS)
-      .map((chapter) =>
-        chapter.source === 'generated' && !chapter.inherited
-          ? { ...chapter, guides: matchGuides(guides, chapter.title, []).map(({ name }) => name) }
-          : chapter
-      );
-  });
-  ipcBridge.docStandards.guides.provider(async () => moduleGuides());
-  ipcBridge.docStandards.saveGuide.provider(async (guide) => {
-    docStandards.saveGuide(guide);
-    return moduleGuides();
-  });
-  ipcBridge.docStandards.removeGuide.provider(async ({ id }) => {
-    docStandards.removeGuide(id);
-    return moduleGuides();
-  });
-  ipcBridge.docStandards.saveChapters.provider(({ labels }) => docStandards.saveChapters(labels));
-  ipcBridge.docStandards.setBuiltin.provider(({ language }) => docStandards.setBuiltin(language));
-  ipcBridge.docStandards.exportBuiltin.provider(async ({ language }) => {
-    const file = await builtinFile(language);
-    const target = await askSavePath(i18n.t('settings.docStandards.builtin.fileName'), {
-      name: i18n.t('settings.docStandards.fileTypes.docx'),
-      extensions: ['docx'],
-    });
-    if (target) await fs.promises.copyFile(file, target);
-    return target;
-  });
-
-  ipcBridge.manualRun.state.provider(async ({ team_id }) => {
-    const workspace = await teamWorkspace(team_id);
-    if (!workspace) return null;
-    const { template } = manualStandard();
-    const run = await manual.view(workspace);
-    return {
-      template: template ? { name: template.name } : { builtin: run?.language ?? builtinLanguage() },
-      run,
-      drive: manualDrive.state(workspace),
-    };
-  });
-  ipcBridge.manualRun.builds.provider(async ({ team_id }) => manual.builds(await manualWorkspace(team_id)));
-  ipcBridge.manualRun.listInfo.provider(({ list, sheet }) => manual.listInfo(list, sheet));
-  ipcBridge.manualRun.areas.provider(async () => manualAreas());
-  ipcBridge.manualRun.start.provider(async ({ team_id, ...order }) =>
-    manualDrive.start(team_id, await manualWorkspace(team_id), order)
-  );
-  ipcBridge.manualRun.changes.provider(async ({ team_id, ...input }) =>
-    manual.changes(await manualWorkspace(team_id), { ...input, output: '', cover: [] })
-  );
-  ipcBridge.manualRun.update.provider(async ({ team_id, ...input }) => {
-    const workspace = await manualWorkspace(team_id);
-    await manualDrive.decide(team_id, workspace, () => manual.update(workspace, input));
-  });
-  ipcBridge.manualRun.resume.provider(async ({ team_id }) =>
-    manualDrive.start(team_id, await manualWorkspace(team_id))
-  );
-  ipcBridge.manualRun.stop.provider(async ({ team_id }) => manualDrive.stop(await manualWorkspace(team_id)));
-  ipcBridge.manualRun.questions.provider(async ({ team_id }) => manual.questions(await manualWorkspace(team_id)));
-  ipcBridge.manualRun.decide.provider(async ({ team_id, ...given }) => {
-    const workspace = await manualWorkspace(team_id);
-    await manualDrive.decide(team_id, workspace, () => manual.decided(workspace, given));
-  });
-  ipcBridge.manualRun.looked.provider(async ({ team_id }) => manual.looked(await manualWorkspace(team_id)));
-  ipcBridge.manualRun.revise.provider(async ({ team_id, wishes }) => {
-    const workspace = await manualWorkspace(team_id);
-    await manualDrive.decide(team_id, workspace, () => manual.revise(workspace, wishes));
-  });
-  ipcBridge.manualRun.importDecisions.provider(async ({ team_id, file }) => {
-    const workspace = await manualWorkspace(team_id);
-    await manualDrive.decide(team_id, workspace, async () => {
-      const { error, text } = await manual.answer(workspace, { op: 'decide', file });
-      if (error) throw new Error(`manualRun.workbook\n${text}`);
-    });
-  });
+  provideDocStandards(manualSetup, askSavePath, translate);
+  provideManualRun(manualSetup, manualDrive, teamWorkspace);
 
   ipcBridge.docLibrary.state.provider(async ({ team_id }) => {
     const workspace = await teamWorkspace(team_id);

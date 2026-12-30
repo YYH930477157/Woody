@@ -48,7 +48,7 @@ The product is improved continually. The latest version of this manual applies.
 Follow these rules when you install and use the meter:
 
 - Disconnect the supply before you install, replace or service the meter, and make sure that there is no voltage on the terminals.
-- Do not exceed the voltage, current and ambient temperature given on the nameplate and in the technical data.
+- Do not exceed the voltage, current and ambient temperature given on the nameplate.
 - Do not open the case and do not break the seals.
 - Stop using the meter and contact your supplier when the case is damaged, or when there are signs of water or burning.
 - Fit and seal the terminal cover before you switch on the supply.
@@ -57,42 +57,11 @@ Follow these rules when you install and use the meter:
 
 # Product overview {by_hand}
 
-%% Say in one paragraph what the product is, where it is used and what its main functions are. Fill in the sections below for the product; delete those it does not need.
-
-## Appearance
-
-%% Show the front with the display, keys, indicators, communication ports, seals and terminal cover marked, and explain each in a table.
-
-{{new_figure:the front of the product with the display, keys, indicators, communication ports, seals and terminal cover marked}}
-
-Figure: Front view
-
-## Nameplate
-
-%% Explain each entry of the nameplate: model, accuracy class, voltage, current, frequency, pulse constant, serial number.
+%% Say in one paragraph what the product is, where it is used and what its main functions are.
 
 # Technical data {generated}
 
-%% List the data in tables: item, value, unit or condition. Separate tables for electrical data, environment, clock, memory and dimensions. Only values the requirement list or the code supports.
-
-# Installation and wiring {by_hand}
-
-%% Follow the order of the work: checks before installation, mounting, wiring, checks after power-up. Show a wiring diagram for each type of connection and explain what each terminal is for.
-
-## Installation steps
-
-1. Compare the model and nameplate with the voltage, current and type of connection on site.
-2. Disconnect the supply and make sure that there is no voltage on the terminals.
-3. Mount the meter upright in its place.
-4. Connect the wires as the wiring diagram shows and tighten the terminal screws.
-5. Fit and seal the terminal cover.
-6. Switch on the supply and check the display and the indicators.
-
-## Wiring diagram
-
-{{new_figure:the wiring diagram with the number and purpose of each terminal}}
-
-Figure: Wiring diagram
+%% List in tables what the software decides: item, value, unit or condition, such as the number of tariffs and switching times and how much each kind of record can hold. Only values the requirement list or the code supports, and nothing that only the hardware decides.
 
 # Display and keys {generated}
 
@@ -124,7 +93,7 @@ Figure: Wiring diagram
 
 # Communication {generated}
 
-%% One section for each port: what it is for, how to connect, default parameters and the range they can be set to, and how to see that it works. Say which rights reading and setting need, but give no passwords or keys.
+%% One section for each port: what it is for, default parameters and the range they can be set to, and how to see that it works. Say which rights reading and setting need, but give no passwords or keys.
 
 # Other functions {generated}
 
