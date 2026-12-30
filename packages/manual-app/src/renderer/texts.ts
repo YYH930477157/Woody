@@ -9,6 +9,12 @@ import { initReactI18next } from 'react-i18next';
 import { resourcesOf } from '../locales';
 import { APP_LANGUAGES, type AppLanguage } from '../shared/types';
 
+/** The page names the window, which has to be told from Woody's on the taskbar. */
+function tellPage(language: AppLanguage): void {
+  document.documentElement.lang = language;
+  document.title = i18next.t('manualApp.name');
+}
+
 /** Reads the texts of the shared screens and those of this program. */
 export async function startTexts(language: AppLanguage): Promise<void> {
   await i18next.use(initReactI18next).init({
@@ -17,9 +23,9 @@ export async function startTexts(language: AppLanguage): Promise<void> {
     resources: Object.fromEntries(APP_LANGUAGES.map((entry) => [entry, { translation: resourcesOf(entry) }])),
     interpolation: { escapeValue: false },
   });
-  document.documentElement.lang = language;
+  tellPage(language);
 }
 export async function speak(language: AppLanguage): Promise<void> {
   await i18next.changeLanguage(language);
-  document.documentElement.lang = language;
+  tellPage(language);
 }
