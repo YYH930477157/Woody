@@ -38,6 +38,8 @@
     "build-win:x64:fast": "cross-env ELECTRON_BUILDER_COMPRESSION_LEVEL=1 node scripts/build-with-builder.js x64 --win --x64 --config.win.signAndEditExecutable=false",
     "build-win:x64:debug-versions": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-fast-debug-versions.ps1",
     "build": "node scripts/build-with-builder.js auto --mac --arm64 --x64",
+    "build-manual": "node packages/manual-app/pack.js",
+    "start-manual": "node scripts/prepareAioncore.js --if-stale && electron-vite dev --config packages/manual-app/electron.vite.config.ts",
     "lint": "oxlint",
     "lint:fix": "oxlint --fix",
     "format": "oxfmt",

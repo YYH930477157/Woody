@@ -1,0 +1,10 @@
+{
+  "name": "@aionui/manual-app",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Writes user manuals from the code of a product, for people who do not use Woody",
+  "main": "../../out-manual/main/index.js",
+  "dependencies": {
+    "@aionui/web-host": "workspace:*"
+  }
+}

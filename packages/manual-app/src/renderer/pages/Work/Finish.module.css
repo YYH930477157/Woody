@@ -1,0 +1,148 @@
+.finish {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(240px, 0.8fr) 1.2fr;
+  gap: 12px 40px;
+  align-content: safe center;
+  align-items: start;
+  margin-bottom: 18px;
+  padding: 26px 40px;
+  border-radius: 16px;
+  background: var(--m-surface);
+  box-shadow: var(--m-lift);
+  overflow: auto;
+  animation: fade 0.5s both;
+}
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+/* A manual with little to ask stands in the middle; with more, the book stays in sight. */
+.book {
+  position: sticky;
+  top: 0;
+}
+.after {
+  align-self: center;
+  min-width: 0;
+}
+.later {
+  animation: up 0.6s 1.5s var(--m-glide) both;
+}
+@keyframes up {
+  from {
+    transform: translateY(24px);
+    opacity: 0;
+  }
+}
+.after h1 {
+  margin: 0;
+  font-size: 26px;
+  line-height: 1.3;
+}
+.after > p {
+  margin: 4px 0 16px;
+  color: var(--m-soft);
+}
+.acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.file {
+  margin: 10px 0 0 !important;
+  color: var(--m-faint);
+  font: 12px/1.6 var(--m-mono);
+  overflow-wrap: anywhere;
+}
+.part {
+  margin-top: 20px;
+  padding-top: 15px;
+  border-top: 1px solid var(--m-line);
+}
+.part h2 {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.6;
+}
+.part > p {
+  margin: 0;
+  color: var(--m-soft);
+  font-size: 13px;
+}
+.part ul {
+  margin: 6px 0 0;
+  padding: 0 0 0 18px;
+  color: var(--m-soft);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.part ul li + li {
+  margin-top: 4px;
+}
+.wrong h2 {
+  color: var(--m-warn);
+}
+.fill {
+  display: grid;
+  gap: 5px;
+  margin-top: 11px;
+}
+.fill label {
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.fill p {
+  margin: 0;
+  color: var(--m-soft);
+  font-size: 13px;
+  white-space: pre-line;
+}
+.fill small {
+  margin-inline-start: 8px;
+  color: var(--m-faint);
+  font-size: 12.5px;
+  font-weight: 400;
+}
+.send {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 10px;
+}
+.change {
+  display: grid;
+  grid-template-columns: minmax(130px, auto) 1fr auto;
+  gap: 8px;
+  margin-top: 10px;
+}
+.more {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 4px;
+  margin: 20px 0 0 -12px;
+}
+@media (max-width: 1020px) {
+  .finish {
+    flex: none;
+    /* A small book, so that the button that opens the manual is in sight. */
+    grid-template-columns: 150px 1fr;
+    gap: 12px 24px;
+    padding: 20px;
+    overflow: visible;
+  }
+  .book {
+    position: static;
+    zoom: 0.6;
+  }
+  .after {
+    align-self: start;
+  }
+}
+@media (max-width: 640px) {
+  .change {
+    grid-template-columns: 1fr;
+  }
+}

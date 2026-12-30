@@ -23,6 +23,8 @@
   },
   "include": [
     "packages/desktop/src/**/*",
+    "packages/manual-app/src/**/*",
+    "packages/manual-app/electron.vite.config.ts",
     "uno.config.ts",
     "packages/desktop/electron.vite.config.ts",
     "playwright.config.ts",

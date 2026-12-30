@@ -97,6 +97,7 @@ The repository is a monorepo. Besides `packages/desktop`:
 | `packages/web-host`       | Serves the WebUI and reverse-proxies to aioncore — no Electron dependency |
 | `packages/web-cli`        | Standalone web runtime launcher, for running AionUi without a desktop     |
 | `packages/shared-scripts` | Build scripts shared across packages                                      |
+| `packages/manual-app`     | Standalone Electron app that writes user manuals, on desktop's own code   |
 
 The same renderer code therefore runs in two shells: an Electron window, and a browser
 served by `web-host`. A renderer change that silently assumes Electron is present will

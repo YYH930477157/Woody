@@ -1,0 +1,24 @@
+/* A row or card that can be pressed, without the looks of a button. */
+.press:global(.arco-btn) {
+  display: block;
+  width: 100%;
+  height: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 11px;
+  background: none;
+  box-shadow: none;
+  color: inherit;
+  font: inherit;
+  line-height: inherit;
+  text-align: start;
+  white-space: normal;
+}
+.press:global(.arco-btn):not(:global(.arco-btn-disabled)):hover {
+  background: none;
+  color: inherit;
+  transform: none;
+}
+.press:global(.arco-btn) > * {
+  margin: 0;
+}

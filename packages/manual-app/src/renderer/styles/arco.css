@@ -1,0 +1,83 @@
+/* Arco's controls in the manner of the manual program. */
+
+html.manual-app body {
+  background: var(--m-bg);
+  line-height: 1.6;
+}
+
+html.manual-app #root {
+  height: 100vh;
+}
+
+html.manual-app .arco-btn {
+  border-radius: 9px;
+  font-weight: 600;
+  transition:
+    transform 0.18s var(--m-spring),
+    background-color 0.2s,
+    box-shadow 0.2s;
+}
+html.manual-app .arco-btn-size-large {
+  border-radius: 11px;
+}
+html.manual-app .arco-btn:not(.arco-btn-disabled, .arco-btn-text):hover {
+  transform: translateY(-1px);
+}
+html.manual-app .arco-btn:not(.arco-btn-disabled):active {
+  transform: scale(0.97);
+}
+html.manual-app .arco-btn-secondary:not(.arco-btn-disabled) {
+  color: var(--m-ink);
+  background-color: var(--m-quiet);
+}
+/* Woody pins the fill of these in its dark theme, with more selectors than one wants to repeat. */
+html.manual-app .arco-btn-primary:not(.arco-btn-disabled, .arco-btn-status-danger) {
+  color: var(--m-key-ink) !important;
+  border-color: var(--m-key) !important;
+  background-color: var(--m-key) !important;
+  box-shadow: 0 8px 18px -10px var(--m-key);
+}
+html.manual-app .arco-btn-primary:not(.arco-btn-disabled, .arco-btn-status-danger):hover {
+  border-color: var(--m-key-hover) !important;
+  background-color: var(--m-key-hover) !important;
+}
+
+html.manual-app .arco-input,
+html.manual-app .arco-input-inner-wrapper,
+html.manual-app .arco-input-group-addafter,
+html.manual-app .arco-textarea,
+html.manual-app .arco-select-view {
+  color: var(--m-ink);
+  background-color: var(--m-bg);
+  border-color: var(--m-line);
+}
+html.manual-app .arco-input-inner-wrapper .arco-input {
+  border: 0;
+}
+html.manual-app
+  :is(.arco-input, .arco-input-inner-wrapper, .arco-textarea):is(:focus, .arco-input-inner-wrapper-focus) {
+  border-color: var(--m-key);
+}
+
+html.manual-app .arco-modal {
+  border-radius: 18px;
+  overflow: hidden;
+}
+html.manual-app :focus-visible {
+  outline: 2px solid var(--m-key);
+  outline-offset: 2px;
+}
+html.manual-app :is(.arco-input, .arco-textarea):focus-visible {
+  outline: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html.manual-app *,
+  html.manual-app *::before,
+  html.manual-app *::after {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0s !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

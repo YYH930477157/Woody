@@ -1,0 +1,150 @@
+.page {
+  min-height: 100%;
+  padding: 26px 32px 30px 40px;
+  border-radius: 2px;
+  background: var(--m-paper);
+  box-shadow: 0 2px 14px -5px var(--m-lcd-shade);
+  color: var(--m-paper-ink);
+  font-family: var(--m-print);
+  font-size: 14px;
+  line-height: 1.85;
+  overflow-wrap: anywhere;
+}
+.page h3 {
+  margin: 0 0 8px;
+  font-size: 20px;
+  line-height: 1.5;
+}
+.block {
+  position: relative;
+}
+.block h4,
+.block h5 {
+  margin: 12px 0 3px;
+  font-size: 15.5px;
+  line-height: 1.6;
+}
+.block h5 {
+  font-size: 14.5px;
+}
+.block p {
+  margin: 0 0 4px;
+}
+.item {
+  display: flex;
+  gap: 8px;
+}
+.item > i {
+  flex: none;
+  min-width: 14px;
+  font-style: normal;
+}
+.note {
+  padding-inline-start: 10px;
+  border-inline-start: 3px solid var(--m-paper-line);
+}
+.caption {
+  margin-top: 8px !important;
+  font-size: 13px;
+  text-align: center;
+}
+.scroll {
+  overflow-x: auto;
+}
+.page table {
+  width: 100%;
+  margin: 5px 0 9px;
+  border-collapse: collapse;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.page th,
+.page td {
+  padding: 3px 9px;
+  border: 1px solid var(--m-paper-line);
+  text-align: start;
+  white-space: pre-line;
+}
+.picture {
+  display: grid;
+  place-items: center;
+  min-height: 76px;
+  margin: 6px 0;
+  padding: 10px;
+  border: 1px dashed var(--m-paper-line);
+  font-size: 13px;
+  text-align: center;
+}
+.in {
+  animation: ink 0.9s var(--m-glide) both;
+}
+@keyframes ink {
+  from {
+    clip-path: inset(0 100% 0 0);
+    opacity: 0.3;
+  }
+  to {
+    clip-path: inset(0 -20px 0 0);
+    opacity: 1;
+  }
+}
+.tick {
+  position: absolute;
+  inset-inline-start: -27px;
+  top: 5px;
+  width: 19px;
+  height: 19px;
+}
+.tick path {
+  fill: none;
+  stroke: var(--m-pen);
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 30;
+  animation: draw 0.45s ease-out both;
+}
+@keyframes draw {
+  from {
+    stroke-dashoffset: 30;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+/* Text to come: nothing is shown as written before it is. */
+.lines {
+  display: grid;
+  gap: 15px;
+  margin-top: 14px;
+}
+.lines i {
+  position: relative;
+  height: 9px;
+  border-radius: 5px;
+  background: var(--m-paper-line);
+  overflow: hidden;
+  opacity: 0.55;
+}
+.lines i::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, var(--m-paper), transparent);
+  animation: shine 1.8s ease-in-out infinite;
+}
+@keyframes shine {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+.remarks {
+  margin: 0 0 12px;
+  padding: 0 0 8px 16px;
+  border-bottom: 1px solid var(--m-paper-line);
+  color: var(--m-pen);
+  font-size: 13px;
+}

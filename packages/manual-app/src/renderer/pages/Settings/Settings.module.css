@@ -1,0 +1,95 @@
+.settings {
+  display: grid;
+  gap: 30px;
+}
+.settings > section {
+  display: grid;
+  grid-template-columns: 210px minmax(0, 1fr);
+  gap: 28px;
+  padding-top: 24px;
+  border-top: 1px solid var(--m-line);
+}
+.settings h2 {
+  margin: 0 0 6px;
+  font-size: 14px;
+  line-height: 1.6;
+}
+.tip {
+  margin: 0;
+  color: var(--m-soft);
+  font-size: 13px;
+}
+.two {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.two label {
+  display: grid;
+  gap: 4px;
+  color: var(--m-soft);
+  font-size: 13px;
+}
+.wide {
+  grid-column: 1 / -1;
+}
+.send {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-top: 14px;
+}
+.said {
+  flex: 1;
+  min-width: 200px;
+  color: var(--m-key);
+  font-size: 13px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.wrong {
+  color: var(--m-warn);
+}
+.dirs {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.dirs li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 16px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--m-line);
+}
+.dirs li:first-child {
+  padding-top: 0;
+}
+.dirs li:last-child {
+  border: 0;
+}
+.dirs dl {
+  display: grid;
+  grid-template-columns: 82px minmax(0, 1fr);
+  margin: 0;
+  color: var(--m-soft);
+  font-size: 13px;
+}
+.dirs dd {
+  margin: 0;
+  font: 12.5px/1.7 var(--m-mono);
+  overflow-wrap: anywhere;
+}
+@media (max-width: 1020px) {
+  .settings > section {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+}
+@media (max-width: 640px) {
+  .two {
+    grid-template-columns: 1fr;
+  }
+}

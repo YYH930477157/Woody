@@ -1,0 +1,83 @@
+.bind {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: 330px;
+  perspective: 1100px;
+}
+.leaf {
+  position: absolute;
+  width: 196px;
+  height: 272px;
+  border: 1px solid var(--m-paper-line);
+  border-radius: 2px 6px 6px 2px;
+  background: var(--m-paper);
+  box-shadow: 0 1px 3px var(--m-lcd-shade);
+  animation: gather 0.85s var(--m-glide) both;
+  animation-delay: calc(var(--i) * 0.17s);
+}
+.leaf::after {
+  content: '';
+  position: absolute;
+  inset: 24px 22px auto;
+  height: 100px;
+  background: repeating-linear-gradient(var(--m-paper-line) 0 2px, transparent 2px 13px);
+}
+@keyframes gather {
+  from {
+    transform: translate(calc((var(--i) - 2) * 135px), -210px) rotate(calc((var(--i) - 2) * 14deg));
+    opacity: 0;
+  }
+  to {
+    transform: translate(calc(var(--i) * 2.5px), calc(var(--i) * -2.5px));
+  }
+}
+.cover {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  width: 200px;
+  height: 276px;
+  padding: 34px 20px 18px 28px;
+  border-radius: 3px 8px 8px 3px;
+  background: var(--m-cover);
+  box-shadow:
+    0 26px 44px -22px var(--m-cover),
+    inset 9px 0 0 rgba(0, 0, 0, 0.16);
+  color: var(--m-cover-ink);
+  transform-origin: 0 50%;
+  animation: shut 0.95s 1.05s var(--m-spring) both;
+}
+.cover b {
+  display: -webkit-box;
+  overflow: hidden;
+  font: 700 23px/1.35 var(--m-print);
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+}
+.cover span {
+  margin-top: 8px;
+  font-size: 14px;
+  opacity: 0.9;
+}
+.cover small {
+  margin-top: auto;
+  font-size: 12px;
+  opacity: 0.8;
+}
+.still .leaf,
+.still .cover {
+  animation: none;
+  transform: translate(calc(var(--i, 5) * 2.5px), calc(var(--i, 5) * -2.5px));
+}
+@keyframes shut {
+  from {
+    transform: rotateY(-115deg);
+    opacity: 0;
+  }
+  to {
+    transform: translate(12px, -12px);
+    opacity: 1;
+  }
+}

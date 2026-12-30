@@ -1,0 +1,73 @@
+.lcd {
+  flex: none;
+  padding: 14px 16px 10px;
+  border: 1px solid var(--m-lcd-edge);
+  border-radius: 10px;
+  background: var(--m-lcd);
+  box-shadow: inset 0 2px 7px var(--m-lcd-shade);
+  color: var(--m-seg);
+}
+.row {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+}
+.digits {
+  display: flex;
+  gap: 5px;
+  transform: skewX(-5deg);
+}
+.digits svg {
+  width: 30px;
+  height: 55px;
+}
+.digits polygon {
+  fill: var(--m-seg);
+  opacity: 0.07;
+  transition: opacity 0.22s;
+}
+.digits polygon.on {
+  opacity: 1;
+}
+.unit {
+  padding-bottom: 2px;
+  font: 600 19px/1 var(--m-mono);
+}
+.side {
+  margin-inline-start: auto;
+  font-size: 12px;
+  line-height: 1.55;
+  text-align: end;
+}
+.side b {
+  display: block;
+  font: 600 14px/1.4 var(--m-mono);
+  font-variant-numeric: tabular-nums;
+}
+.marks {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  margin: 11px 0 0;
+  padding: 7px 0 0;
+  border-top: 1px solid color-mix(in srgb, var(--m-seg) 20%, transparent);
+  font-size: 12px;
+  list-style: none;
+}
+.marks li {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  opacity: 0.55;
+  transition: opacity 0.3s;
+}
+.marks li.on {
+  font-weight: 700;
+  opacity: 1;
+}
+.marks li.on::before {
+  content: '';
+  border: 4px solid transparent;
+  border-inline-start-color: currentColor;
+  border-inline-end: 0;
+}

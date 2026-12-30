@@ -1,0 +1,22 @@
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.chips .chip:global(.arco-btn):global(.arco-btn-secondary) {
+  height: auto;
+  min-height: 34px;
+  padding: 5px 14px;
+  border: 1px solid var(--m-line);
+  border-radius: 99px;
+  background: none;
+  color: var(--m-ink);
+  font-weight: 400;
+  white-space: normal;
+}
+.chips .chip:global(.arco-btn):global(.arco-btn-secondary)[aria-pressed='true'] {
+  border-color: var(--m-key);
+  background: var(--m-key);
+  color: var(--m-key-ink);
+  font-weight: 600;
+}

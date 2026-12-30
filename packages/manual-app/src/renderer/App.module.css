@@ -1,0 +1,94 @@
+.app {
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr);
+  height: 100vh;
+}
+.top {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  box-sizing: border-box;
+  height: 52px;
+  /* The system draws its three buttons at the end of the bar. */
+  padding-inline: 18px calc(100vw - env(titlebar-area-width, 100vw) + 12px);
+  border-bottom: 1px solid var(--m-line);
+  background: var(--m-bg);
+  -webkit-app-region: drag;
+}
+.top > * {
+  -webkit-app-region: no-drag;
+}
+.gap {
+  flex: 1;
+  align-self: stretch;
+  -webkit-app-region: drag !important;
+}
+.top .brand:global(.arco-btn) {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: auto;
+  margin-inline-end: 14px;
+  font-size: 15px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.brand svg {
+  width: 24px;
+  height: 24px;
+}
+.pulse {
+  stroke: var(--m-led);
+}
+.top .nav:global(.arco-btn) {
+  flex: none;
+  position: relative;
+  max-width: 240px;
+  overflow: hidden;
+  background: none;
+  color: var(--m-soft);
+  font-size: 14px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+}
+.top .nav:global(.arco-btn):hover {
+  background: var(--m-sunk);
+  color: var(--m-ink);
+}
+.top .nav:global(.arco-btn)[aria-current] {
+  color: var(--m-ink);
+  font-weight: 700;
+}
+.top .nav:global(.arco-btn)[aria-current]::after {
+  content: '';
+  position: absolute;
+  inset: auto 14px 3px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--m-key);
+}
+.notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  padding: 9px 20px;
+  background: var(--m-warn-wash);
+  color: var(--m-warn);
+  font-size: 13.5px;
+  overflow-wrap: anywhere;
+}
+.main {
+  position: relative;
+  grid-row: 3;
+  min-height: 0;
+  overflow: auto;
+}
+@media (max-width: 640px) {
+  .brand span {
+    display: none;
+  }
+  .top {
+    padding-inline-start: 8px;
+  }
+}

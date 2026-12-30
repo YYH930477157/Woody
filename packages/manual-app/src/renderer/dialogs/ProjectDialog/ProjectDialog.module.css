@@ -1,0 +1,116 @@
+.dialog:global(.arco-modal) {
+  width: min(640px, calc(100vw - 32px));
+}
+.dialog :global(.arco-modal-content) {
+  padding: 0;
+}
+.where {
+  display: flex;
+  gap: 8px;
+  margin: 0;
+  padding: 22px 30px 0;
+  color: var(--m-faint);
+  font-size: 13px;
+  list-style: none;
+}
+.where li {
+  flex: 1;
+  padding-top: 9px;
+  border-top: 3px solid var(--m-line);
+  transition:
+    border-color 0.35s,
+    color 0.35s;
+}
+.where li.on {
+  border-color: var(--m-key);
+  color: var(--m-ink);
+  font-weight: 600;
+}
+.slide {
+  display: grid;
+  gap: 20px;
+  max-height: calc(100vh - 220px);
+  padding: 20px 30px 22px;
+  overflow-y: auto;
+  animation: slide 0.45s var(--m-glide) both;
+}
+.slide h1 {
+  margin: 0;
+  font-size: 22px;
+  line-height: 1.4;
+}
+.slide h2 {
+  margin: 0 0 6px;
+  font-size: 14px;
+  line-height: 1.6;
+}
+.slide h2 small {
+  margin-inline-start: 8px;
+  color: var(--m-faint);
+  font-size: 13px;
+  font-weight: 400;
+}
+@keyframes slide {
+  from {
+    transform: translateX(28px);
+    opacity: 0;
+  }
+}
+.tip {
+  margin: 6px 0 0;
+  color: var(--m-soft);
+  font-size: 13px;
+}
+.got {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 21px;
+  margin: 6px 0 0;
+  color: var(--m-soft);
+  font-size: 13px;
+}
+.ok {
+  color: var(--m-key);
+  font-weight: 600;
+}
+.wrong {
+  color: var(--m-warn);
+  font-weight: 600;
+}
+.busy::before {
+  content: '';
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--m-led);
+  animation: breathe 0.8s infinite;
+}
+@keyframes breathe {
+  50% {
+    transform: scale(0.55);
+    opacity: 0.5;
+  }
+}
+.footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 14px 30px 22px;
+}
+.footer > span {
+  flex: 1;
+  min-width: 120px;
+  color: var(--m-soft);
+  font-size: 13px;
+}
+@media (max-width: 640px) {
+  .where,
+  .slide,
+  .footer {
+    padding-inline: 18px;
+  }
+}

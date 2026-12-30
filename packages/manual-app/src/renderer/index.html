@@ -1,0 +1,19 @@
+<!doctype html>
+<html class="manual-app" data-theme="light" data-color-scheme="default">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Woody</title>
+    <script>
+      // The main process sets the theme the page is asked for: no flash of the other one.
+      if (matchMedia('(prefers-color-scheme: dark)').matches) document.documentElement.dataset.theme = 'dark';
+    </script>
+  </head>
+  <body>
+    <script>
+      if (document.documentElement.dataset.theme === 'dark') document.body.setAttribute('arco-theme', 'dark');
+    </script>
+    <div id="root"></div>
+    <script type="module" src="./main.tsx"></script>
+  </body>
+</html>

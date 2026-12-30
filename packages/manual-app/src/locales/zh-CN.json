@@ -1,0 +1,403 @@
+{
+  "manualApp": {
+    "name": "Woody 手册",
+    "choose": "选择",
+    "nav": {
+      "home": "我的项目",
+      "settings": "设置",
+      "toHome": "回到我的项目"
+    },
+    "home": {
+      "title": "我的项目",
+      "hint": "一个项目对应一个代码目录，手册从这里的代码写出来。",
+      "empty": "还没有项目",
+      "emptyHint": "选好代码目录，就能写出一本 Word 用户手册。有需求文档的话，也可以一起选上。",
+      "folders": "项目目录",
+      "more": "{{name}}的更多操作",
+      "remove": "从列表移除",
+      "removeTitle": "从列表移除“{{name}}”？",
+      "removeContent": "代码、需求文档和写好的手册都不会删除。正在写的会先停下。",
+      "state": {
+        "new": "还没开始写",
+        "missing": "找不到代码目录，点这里重新选",
+        "running": "正在写 {{title}}",
+        "stopped": "已暂停，进度都保存了",
+        "idle": "还没写完，进度都保存了",
+        "stuck": "有一块试了几次都没写成，请看一下",
+        "failed": "出错停下了，请看一下",
+        "done": "写完了",
+        "draft": "草稿写好了，有几处要确认"
+      }
+    },
+    "project": {
+      "steps": {
+        "folders": "选目录",
+        "writing": "写什么"
+      },
+      "titles": {
+        "new": "新建项目",
+        "folders": "项目目录",
+        "writing": "写什么"
+      },
+      "optional": "可以不选",
+      "looking": "正在看目录",
+      "noFolder": "找不到这个文件夹",
+      "encrypted": "这里的源码读出来不是文字，可能被公司的加密软件加密了。请让 IT 把本软件加进白名单。",
+      "code": {
+        "title": "代码目录",
+        "placeholder": "选择代码所在的文件夹",
+        "hint": "手册的内容从这里的代码里查。只读，不会改你的代码。",
+        "nothing": "这里没有找到源文件（.c、.h 等），请确认选对了",
+        "found": "找到 {{count}} 个源文件",
+        "withLists": "找到 {{count}} 个源文件",
+        "many": "找到 {{count}} 多个源文件"
+      },
+      "requirements": {
+        "title": "需求目录",
+        "placeholder": "选择放需求文档的文件夹",
+        "hint": "不选也能写：模块和内容直接从代码里查。",
+        "nothing": "这里没有找到文档",
+        "found": "找到 {{count}} 份文档，没有 Excel 需求列表",
+        "withLists": "找到 {{count}} 份文档，其中 {{lists}} 份是 Excel",
+        "many": "找到 {{count}} 多份文档"
+      },
+      "name": "项目名称",
+      "namePlaceholder": "会写在手册封面上",
+      "next": "下一步",
+      "back": "上一步",
+      "later": "先建项目，以后再写",
+      "start": "开始写",
+      "again": "这个项目已经写过一本。重新开始会从头查代码，写好的文件不会被覆盖。",
+      "giveUp": "这个项目有一本没写完。重新开始会放弃它，已经查到的内容不再使用。",
+      "list": "对照哪份需求列表",
+      "listNone": "不对照，只按代码写",
+      "listHint": "没有列表也没关系，模块和内容直接从代码里查。",
+      "listReading": "正在读这份列表",
+      "listInfo": "{{entries}} 条需求，{{modules}} 个模块。和代码不一致的地方以代码为准，写完后告诉你有哪几处。",
+      "listFailed": "读不出这份列表：需要有功能模块、是否支持、需求这几列",
+      "sheet": "主工作表",
+      "modules": "写哪些模块",
+      "whole": "整本",
+      "all": "所有模块都写。想先看效果，可以只选一个。",
+      "some": "只写 {{count}} 个模块，成品里也只有这几章。",
+      "language": "手册语言",
+      "ownTemplate": "用你的模板“{{name}}”，手册跟着模板的语言写。",
+      "types": "适用型号",
+      "typesPlaceholder": "输入型号名后按回车",
+      "typesHint": "所有型号共用一本，有差别的地方会注明是哪一款。没有差别就不用填。",
+      "noModel": "还没有连上模型，写手册要靠它读代码和写正文。",
+      "toModel": "去连接模型"
+    },
+    "work": {
+      "percent": "总进度 {{percent}}%",
+      "spent": "已用时间",
+      "marks": {
+        "check": "核对",
+        "write": "编写",
+        "review": "复核",
+        "build": "装订"
+      },
+      "found": "已从代码里查清 {{count}} 个问题",
+      "basis": {
+        "code": "只按代码写",
+        "list": "对照需求列表和代码"
+      },
+      "book": "用户手册",
+      "picture": "这里放图：{{caption}}",
+      "where": "第 {{position}} 章，共 {{total}} 章",
+      "hint": "不用守着，写完会通知你",
+      "folders": "项目目录",
+      "pause": "暂停",
+      "resume": "继续写",
+      "model": "查看模型设置",
+      "log": "刚做过的事",
+      "unstarted": "这个项目还没开始写",
+      "unstartedHint": "手册会从 {{code}} 里的代码写出来。",
+      "rail": {
+        "check": "核对代码",
+        "write": "编写这一章",
+        "review": "复核"
+      },
+      "planning": {
+        "headline": "定目录",
+        "title": "先看代码，安排章节",
+        "hint": "先看有哪些模块、每章要回答哪些问题，再一章一章写。通常几分钟就好。"
+      },
+      "halted": {
+        "stopped": "已暂停，进度都保存了，随时可以接着写",
+        "idle": "还没写完，进度都保存了，随时可以接着写",
+        "stuck": "这一块试了几次都没写成，可以再试一次",
+        "failed": "出错停下了，写好的部分都还在，可以再试一次"
+      },
+      "tasks": {
+        "title": "任务列表",
+        "none": "目录定好后，这里列出每一章",
+        "word": "装订成 Word",
+        "building": "进行中",
+        "done": "完成",
+        "wait": "等待",
+        "empty": "代码里没有",
+        "count": "{{done}}/{{total}}",
+        "written": "写好了",
+        "agreed": "没问题",
+        "read": "看这一章",
+        "now": {
+          "plan": "进行中",
+          "check": "核对 {{done}}/{{total}}",
+          "write": "编写中",
+          "review": "复核中",
+          "build": "完成"
+        },
+        "steps": {
+          "check": "核对代码",
+          "write": "编写",
+          "review": "复核"
+        }
+      },
+      "code": {
+        "title": "正在看的代码",
+        "proof": "答案的依据",
+        "open": "这一章还有 {{count}} 个问题要查",
+        "none": "正在想先看哪个文件",
+        "matches": "第 {{line}} 行就是依据",
+        "nowhere": "查过了，代码里没有这一项，手册里不写",
+        "unclear": "代码里查不到答案，写完后列给你看"
+      },
+      "answers": {
+        "title": "查到的答案",
+        "empty": "查到的答案会一条一条放在这里",
+        "told": "查清了",
+        "none": "产品没有这一项，手册里不写",
+        "hardware": "这是硬件内容，手册里不写",
+        "unclear": "代码里查不到，写完后列给你看",
+        "differs": "和需求列表写的不一样，以代码为准"
+      },
+      "paper": {
+        "title": "手册正文",
+        "writing": "正在写",
+        "reading": "正在对照依据重读"
+      }
+    },
+    "phase": {
+      "plan": "正在安排章节",
+      "check": "正在代码里查“{{title}}”",
+      "write": "正在写“{{title}}”",
+      "review": "正在把“{{title}}”和代码对一遍",
+      "build": "正在生成 Word 文件"
+    },
+    "doing": {
+      "plan": "正在安排章节",
+      "search": "在代码里查找 {{text}}",
+      "files": "在找文件 {{text}}",
+      "read": "正在看 {{file}} 第 {{from}}～{{to}} 行",
+      "readFrom": "正在看 {{file}}，从第 {{from}} 行开始",
+      "standard": "正在看手册的格式和写法要求",
+      "take": "正在取“{{title}}”要回答的问题",
+      "hand": "正在交回“{{title}}”查到的答案",
+      "think": "正在根据代码判断“{{title}}”的答案",
+      "write": "正在写“{{title}}”",
+      "review": "正在把“{{title}}”和代码对一遍",
+      "build": "正在按模板排版，并检查正文里有没有混进代码内容",
+      "retry": "上一次没有成功，稍后重试：{{message}}"
+    },
+    "scene": {
+      "place": "在 {{file}} 第 {{line}} 行查到：{{question}}",
+      "nowhere": "代码里没有这一项：{{question}}",
+      "unclear": "代码里查不到：{{question}}",
+      "block": "正在写“{{title}}”",
+      "tick": "“{{title}}”逐段对过了，没有问题"
+    },
+    "log": {
+      "started": "开始写手册",
+      "found": "查到：{{question}}（{{file}} 第 {{line}} 行）",
+      "told": "查到：{{question}}",
+      "none": "产品没有这一项：{{question}}",
+      "hardware": "硬件内容，不写：{{question}}",
+      "unclear": "代码里查不到：{{question}}",
+      "differs": "和需求列表不一样，以代码为准：{{question}}",
+      "answered": "“{{title}}”的问题都查完了",
+      "written": "“{{title}}”写好了，开始复核",
+      "corrected": "复核发现 {{count}} 处问题，正在改“{{title}}”",
+      "finished": "“{{title}}”完成",
+      "done": "手册写完了",
+      "stopped": "已暂停，进度都保存了",
+      "stuck": "有一块试了几次都没写成，停下来了",
+      "failed": "出错停下了，写好的部分都还在"
+    },
+    "finish": {
+      "headline": "手册写完了",
+      "next": "请打开看一下，想改哪里直接说",
+      "building": "正在装订",
+      "buildingHint": "按模板排版，并检查正文里有没有混进代码内容。",
+      "title": "手册写完了，请你看一下",
+      "draft": "草稿写好了，请你确认几处",
+      "summary": "{{count}} 章，用时 {{minutes}} 分钟。内容都是从代码里查出来的。",
+      "summaryShort": "{{count}} 章。内容都是从代码里查出来的。",
+      "word": "打开 Word",
+      "folder": "打开文件夹",
+      "open": "有 {{count}} 个问题代码里查不到",
+      "openNone": "查不到的都补上了",
+      "openHint": "知道就填上，只会重写有关的那一章。不填也可以，手册里不会提到。",
+      "openPlaceholder": "填客户该看到的内容",
+      "answer": "补上这 {{count}} 处并重写有关的章节",
+      "differs": "需求列表和代码有 {{count}} 处不一样",
+      "differsHint": "手册已经按代码写了。觉得不合适的，可以逐条改。",
+      "look": "逐条看",
+      "change": "想改哪一章",
+      "changeHint": "用一句话说，其他章节不动。",
+      "changePlaceholder": "例如：操作步骤写细一点",
+      "chapter": "章节",
+      "rewrite": "重写这一章",
+      "update": "代码改过了，更新手册",
+      "whole": "接着写其余模块",
+      "trace": "每句话的依据"
+    },
+    "model": {
+      "missing": "还没有连上模型，写手册要靠它读代码和写正文。",
+      "kind": "接口类型",
+      "kinds": {
+        "openai": "OpenAI 兼容（多数服务都是）",
+        "anthropic": "Anthropic",
+        "gemini": "Gemini"
+      },
+      "address": "服务地址",
+      "addressPlaceholder": "例如 https://model.example.com/v1",
+      "addressOptional": "不填就用 Google 的地址",
+      "key": "密钥",
+      "keyPlaceholder": "服务给你的 API Key，没有就不填",
+      "keyKept": "已保存，不改就不用填",
+      "model": "模型",
+      "modelPlaceholder": "选一个，或直接输入名字",
+      "save": "保存并测试",
+      "testing": "正在问模型一个问题…",
+      "works": "连上了，可以写手册了",
+      "failed": "已保存，但模型没有正常回答：{{message}}"
+    },
+    "settings": {
+      "title": "设置",
+      "hint": "大家导入同一份规范，写出来的手册才一致。",
+      "model": {
+        "title": "模型",
+        "hint": "用来读代码和写正文。密钥加密保存在这台电脑上。"
+      },
+      "folders": {
+        "title": "项目目录",
+        "hint": "每个项目各选各的。需求目录可以不选。",
+        "none": "还没有项目。",
+        "without": "没有选",
+        "output": "手册放在",
+        "change": "更改"
+      },
+      "standards": {
+        "title": "模板、格式和内容清单",
+        "hint": "可以用自己公司的 Word 模板。内容清单里每一行是一个要到代码里查的问题，想让手册多讲什么，就加一行。"
+      },
+      "codeGuide": {
+        "title": "代码说明",
+        "hint": "可以不填。写了，查代码时会先去这些文件里找。"
+      },
+      "look": {
+        "title": "界面",
+        "hint": "只影响这个软件，不影响手册的语言。"
+      },
+      "language": "界面语言",
+      "languages": {
+        "zh-CN": "中文",
+        "en-US": "English"
+      },
+      "theme": "颜色",
+      "themes": {
+        "system": "跟随系统",
+        "light": "浅色",
+        "dark": "深色"
+      },
+      "version": "版本 {{version}}"
+    },
+    "quit": {
+      "title": "手册还在写",
+      "content": "“{{name}}”还没写完。可以把窗口收起来让它继续写，写完会通知你。",
+      "minimize": "收起窗口，继续写",
+      "quit": "停下并退出",
+      "cancel": "取消"
+    },
+    "notice": {
+      "done": {
+        "title": "{{name}}：手册写完了",
+        "body": "请打开看一下。"
+      },
+      "stuck": {
+        "title": "{{name}}：需要你看一下",
+        "body": "有一块试了几次都没写成。写好的部分都还在。"
+      },
+      "failed": {
+        "title": "{{name}}：出错停下了",
+        "body": "写好的部分都还在，打开看看原因。"
+      }
+    },
+    "errors": {
+      "noProject": "找不到这个项目",
+      "noName": "请填写项目名称",
+      "noCode": "找不到代码目录，请重新选择",
+      "noRequirements": "找不到需求目录，请重新选择，或者清空它",
+      "noOutput": "这个保存位置不能用，请换一个文件夹",
+      "sameCode": "已经有一个项目用了这个代码目录",
+      "running": "手册正在写，请先暂停",
+      "noAddress": "请填写服务地址",
+      "noModel": "还没有选模型，请到“设置”里选一个",
+      "progress": "读不出进度，请重新打开软件",
+      "open": "打不开这个文件，它可能被移走或改名了",
+      "backend": "软件的后台没有启动，现在不能写手册。请重新打开软件；还不行就让 IT 看看是不是被安全软件拦住了。（{{message}}）"
+    }
+  },
+  "instead": {
+    "team": {
+      "workbench": {
+        "docs": {
+          "manualDrive": {
+            "next": {
+              "stuck": "这一块试了几次都没有完成，点“继续写”再试一次。"
+            },
+            "approval": "写手册的助手在等待许可。",
+            "errors": {
+              "noExpert": "写手册的助手没有准备好，请重新打开软件",
+              "noTools": "手册工具没有启动，请重新打开软件",
+              "noProject": "找不到代码目录，请到“项目目录”里重新选择",
+              "otherTemplate": "这份手册开始时用的是另一份模板，章节对不上。请到“设置”换回原来的模板，或者从头重做。"
+            },
+            "edited": "上一版 Word 文件被手工改过。那些改动不会带进新文件，旧文件会保留。想长期保留的改动，请在“想改哪一章”里说。",
+            "revise": {
+              "edited": "上一版 Word 文件被手工改过。那些改动不会带进新文件，旧文件会保留。想长期保留的改动，也写在下面。"
+            },
+            "start": {
+              "reviewHint": "每章写完后，对照依据再读一遍。更可靠，用时和用量会增加。",
+              "buildHint": "按这个配置判断哪些代码被编译。别的型号才编译的代码也会查，并注明是哪一款。",
+              "noBuild": "没有找到构建配置，无法判断哪些宏打开了。可以继续，但结论不会检查代码是否被编译。"
+            },
+            "update": {
+              "buildGone": "上一版按“{{before}}”核对，现在没有可用的构建配置。请选择 Keil、IAR 的目标。",
+              "nothing": "列表和代码都没有变化。改了封面文字、文件名或“设置”里的格式，也可以更新。",
+              "nothingCode": "代码没有变化。改了封面文字、文件名或“设置”里的格式，也可以更新。"
+            }
+          }
+        }
+      }
+    },
+    "settings": {
+      "docStandards": {
+        "intro": "写用户手册时，先读这里的公司模板、格式和要求。模板会复制一份存进软件的数据文件夹；这里的内容只保存在这台电脑上，不会上传。",
+        "templateHint": "选一份公司的 Word 文档（.docx）。手册会照着它写：保留封面、修订记录、页眉页脚、样式和目录，删掉原来的章节，用同样的样式写新内容。",
+        "codeGuideHint": "写明默认配置在代码的哪些文件里：功能开关和容量、默认显示列表、负荷曲线和事件的捕获对象、事件码、OBIS 对象表等。不写也会自己去代码里找。",
+        "chapters": {
+          "hint": "标出模板里哪些章节根据需求列表和代码自动写，哪些由人填写，其余保留模板原文。标一次，以后每份手册都用。",
+          "none": "还没有标注：写手册时自动决定写哪些章节"
+        },
+        "format": {
+          "manualHint": "改过以后，在写完的手册那里点“更新手册”，会按新格式重新生成。固定保留的章节里，表格保持模板原样。"
+        },
+        "guides": {
+          "hint": "每类章节要写什么、先写什么。查代码时按清单逐条去查，写的时候也按这个顺序写，查不清的写完后列给你看。内置的可以直接改，也可以自己加。"
+        }
+      }
+    }
+  }
+}

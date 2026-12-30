@@ -1,0 +1,171 @@
+/*
+ * The colors of the manual program, taken from an electricity meter: its housing, its liquid
+ * crystal display and its red pulse light. Woody's tokens and Arco's ramps are set to them, so that
+ * the dialogs the two programs share look at home here.
+ */
+
+html.manual-app {
+  --m-bg: #eef2ef;
+  --m-surface: #ffffff;
+  --m-sunk: #e4eae6;
+  --m-quiet: #e4eae6;
+  --m-line: #d3dcd6;
+  --m-ink: #17211d;
+  --m-soft: #55635c;
+  --m-faint: #66736c;
+  --m-key: #0e5f56;
+  --m-key-hover: #0b4f48;
+  --m-key-ink: #ffffff;
+  --m-key-wash: #d8ebe6;
+  --m-led: #e2402c;
+  --m-warn: #8f5a07;
+  --m-warn-wash: #f7e8c9;
+  --m-lcd: #c3cfbf;
+  --m-lcd-edge: #aebcab;
+  --m-lcd-shade: rgba(16, 34, 25, 0.24);
+  --m-seg: #1b2a22;
+  --m-paper: #ffffff;
+  --m-paper-ink: #1d2320;
+  --m-paper-line: #c9d0cb;
+  --m-pen: #b8301f;
+  --m-cover: #0e4b44;
+  --m-cover-ink: #eef6f2;
+  --m-code: #f6f8f6;
+  --m-code-hit: #cfe8e1;
+  --m-lift: 0 1px 2px rgba(20, 40, 32, 0.06), 0 14px 34px -16px rgba(20, 40, 32, 0.28);
+  --m-spring: cubic-bezier(0.22, 1.35, 0.36, 1);
+  --m-glide: cubic-bezier(0.3, 0.7, 0.2, 1);
+  --m-mono: 'Cascadia Code', 'JetBrains Mono', Consolas, monospace;
+  --m-print: 'Source Han Serif SC', 'Noto Serif SC', SimSun, '宋体', serif;
+
+  --app-min-width: 320px;
+  --app-font-family:
+    'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei UI', 'PingFang SC', 'Noto Sans SC', 'Segoe UI', sans-serif;
+  --code-font-family: var(--m-mono);
+
+  --bg-base: var(--m-surface);
+  --bg-1: var(--m-bg);
+  --bg-2: var(--m-surface);
+  --bg-3: var(--m-line);
+  --bg-4: #bcc8c1;
+  --bg-5: #93a29a;
+  --bg-6: var(--m-faint);
+  --bg-8: var(--m-soft);
+  --bg-9: #26322d;
+  --bg-10: var(--m-ink);
+  --bg-hover: var(--m-sunk);
+  --bg-active: #d9e1dc;
+  --text-primary: var(--m-ink);
+  --text-secondary: var(--m-soft);
+  --primary: var(--m-key);
+  --info: var(--m-key);
+  --success: var(--m-key);
+  --warning: var(--m-warn);
+  --danger: #b8301f;
+  --border-base: var(--m-line);
+  --border-light: var(--m-sunk);
+  --brand: var(--m-key);
+  --brand-light: var(--m-key-wash);
+  --aou-2: var(--m-line);
+  --fill: var(--m-code);
+}
+
+html.manual-app[data-theme='dark'] {
+  --m-bg: #111714;
+  --m-surface: #1a221e;
+  --m-sunk: #0c110f;
+  --m-quiet: #27322c;
+  --m-line: #2c3832;
+  --m-ink: #e7eeea;
+  --m-soft: #a5b4ac;
+  --m-faint: #8a9a92;
+  --m-key: #63c4b2;
+  --m-key-hover: #7dd3c3;
+  --m-key-ink: #06231e;
+  --m-key-wash: #1d3a34;
+  --m-led: #ff6a54;
+  --m-warn: #e8b65c;
+  --m-warn-wash: #3a2d12;
+  --m-lcd: #b5e6cb;
+  --m-lcd-edge: #7fb89b;
+  --m-seg: #0e2a1d;
+  --m-paper: #edf1ee;
+  --m-paper-line: #c3cbc6;
+  --m-code: #141b18;
+  --m-code-hit: #1f453d;
+  --m-lift: 0 1px 2px rgba(0, 0, 0, 0.4), 0 18px 40px -18px rgba(0, 0, 0, 0.8);
+
+  --bg-4: #3b4a43;
+  --bg-5: #5d6d65;
+  --bg-9: #cfdad4;
+  --bg-active: #26322c;
+  --danger: #ff8f7e;
+  --dialog-fill-0: var(--m-surface);
+}
+
+html.manual-app body {
+  --gray-1: 246, 248, 246;
+  --gray-2: 236, 241, 238;
+  --gray-3: 211, 220, 214;
+  --gray-4: 188, 200, 193;
+  --gray-5: 147, 162, 154;
+  --gray-6: 111, 125, 118;
+  --gray-7: 85, 99, 92;
+  --gray-8: 62, 75, 69;
+  --gray-9: 38, 50, 45;
+  --gray-10: 23, 33, 29;
+  --arcoblue-1: 230, 243, 239;
+  --arcoblue-2: 216, 235, 230;
+  --arcoblue-3: 178, 214, 206;
+  --arcoblue-4: 120, 180, 169;
+  --arcoblue-5: 11, 79, 72;
+  --arcoblue-6: 14, 95, 86;
+  --arcoblue-7: 9, 66, 60;
+  --arcoblue-8: 8, 56, 51;
+  --arcoblue-9: 6, 45, 41;
+  --arcoblue-10: 4, 30, 27;
+  --border-radius-small: 8px;
+  --border-radius-medium: 10px;
+  --border-radius-large: 16px;
+  --color-mask-bg: rgba(10, 22, 17, 0.45);
+  color: var(--m-ink);
+}
+
+html.manual-app body[arco-theme='dark'] {
+  --gray-1: 20, 27, 24;
+  --gray-2: 32, 42, 37;
+  --gray-3: 44, 56, 50;
+  --gray-4: 59, 74, 67;
+  --gray-5: 93, 109, 101;
+  --gray-6: 138, 154, 146;
+  --gray-7: 165, 180, 172;
+  --gray-8: 189, 202, 195;
+  --gray-9: 207, 218, 212;
+  --gray-10: 231, 238, 234;
+  --arcoblue-1: 24, 47, 42;
+  --arcoblue-2: 29, 58, 52;
+  --arcoblue-3: 38, 80, 71;
+  --arcoblue-4: 58, 122, 109;
+  --arcoblue-5: 125, 211, 195;
+  --arcoblue-6: 99, 196, 178;
+  --arcoblue-7: 82, 172, 155;
+  --arcoblue-8: 152, 220, 207;
+  --arcoblue-9: 183, 232, 222;
+  --arcoblue-10: 216, 244, 238;
+  --color-bg-1: var(--m-bg);
+  --color-bg-2: var(--m-surface);
+  --color-bg-3: #212b26;
+  --color-bg-4: #27322d;
+  --color-bg-5: #2e3a34;
+  --color-bg-white: #e7eeea;
+  --color-border: var(--m-line);
+  --color-border-1: var(--m-line);
+  --color-border-2: #3b4a43;
+  --color-border-3: #5d6d65;
+  --color-border-4: #8a9a92;
+  --color-text-2: var(--m-soft);
+  --color-text-3: var(--m-faint);
+  --color-text-4: #5d6d65;
+  --color-tooltip-bg: #2e3a34;
+  --color-mask-bg: rgba(4, 9, 7, 0.6);
+}

@@ -1,0 +1,403 @@
+{
+  "manualApp": {
+    "name": "Woody Manual",
+    "choose": "Choose",
+    "nav": {
+      "home": "Projects",
+      "settings": "Settings",
+      "toHome": "Back to the projects"
+    },
+    "home": {
+      "title": "Projects",
+      "hint": "Each project has one code folder. Its manual is written from the code there.",
+      "empty": "No projects yet",
+      "emptyHint": "Choose a code folder to get a user manual in Word. If you have requirement documents, you can add them too.",
+      "folders": "Project folders",
+      "more": "More for {{name}}",
+      "remove": "Remove from list",
+      "removeTitle": "Remove \"{{name}}\" from the list?",
+      "removeContent": "The code, the requirement documents and the finished manuals stay where they are. A manual in work stops first.",
+      "state": {
+        "new": "Not started",
+        "missing": "Code folder not found. Click to choose it again.",
+        "running": "Writing {{title}}",
+        "stopped": "Paused, progress saved",
+        "idle": "Not finished, progress saved",
+        "stuck": "One part failed several times, please have a look",
+        "failed": "Stopped by an error, please have a look",
+        "done": "Finished",
+        "draft": "Draft ready, a few points to confirm"
+      }
+    },
+    "project": {
+      "steps": {
+        "folders": "Folders",
+        "writing": "Contents"
+      },
+      "titles": {
+        "new": "New project",
+        "folders": "Project folders",
+        "writing": "What to write"
+      },
+      "optional": "Optional",
+      "looking": "Looking into the folder",
+      "noFolder": "This folder does not exist",
+      "encrypted": "The source here is not readable text. Your company may encrypt it. Ask IT to add this program to the allowlist.",
+      "code": {
+        "title": "Code folder",
+        "placeholder": "Choose the folder with the code",
+        "hint": "The manual is written from the code here. The code is only read, never changed.",
+        "nothing": "No source files (.c, .h and so on) here. Is it the right folder?",
+        "found": "{{count}} source files found",
+        "withLists": "{{count}} source files found",
+        "many": "More than {{count}} source files found"
+      },
+      "requirements": {
+        "title": "Requirements folder",
+        "placeholder": "Choose the folder with the requirement documents",
+        "hint": "Not needed: without it, modules and contents come from the code.",
+        "nothing": "No documents here",
+        "found": "{{count}} documents found, no Excel requirement list",
+        "withLists": "{{count}} documents found, {{lists}} of them Excel files",
+        "many": "More than {{count}} documents found"
+      },
+      "name": "Project name",
+      "namePlaceholder": "Shown on the cover of the manual",
+      "next": "Next",
+      "back": "Back",
+      "later": "Save project, write later",
+      "start": "Start writing",
+      "again": "This project already has a manual. Starting again checks all the code anew. The finished file is not overwritten.",
+      "giveUp": "This project has an unfinished manual. Starting again gives it up, with everything found so far.",
+      "list": "Requirement list to compare with",
+      "listNone": "None, write from the code alone",
+      "listHint": "No list is needed. Modules and contents come from the code.",
+      "listReading": "Reading the list",
+      "listInfo": "{{entries}} requirements in {{modules}} modules. Where list and code differ, the code wins, and you see the places at the end.",
+      "listFailed": "This list cannot be read. It needs columns for the module, whether it is supported, and the requirement.",
+      "sheet": "Main sheet",
+      "modules": "Modules to write",
+      "whole": "Whole manual",
+      "all": "All modules are written. Pick a single one to see a sample first.",
+      "some": "Only {{count}} of the modules, and only their chapters are in the manual.",
+      "language": "Language of the manual",
+      "ownTemplate": "Your template \"{{name}}\" is used. The manual is written in its language.",
+      "types": "Product types",
+      "typesPlaceholder": "Type a name and press Enter",
+      "typesHint": "All types share one manual, and differences are marked with the type. Leave it empty if there are none.",
+      "noModel": "No model is connected. It reads the code and writes the text.",
+      "toModel": "Connect a model"
+    },
+    "work": {
+      "percent": "{{percent}}% done",
+      "spent": "Time spent",
+      "marks": {
+        "check": "Check",
+        "write": "Write",
+        "review": "Review",
+        "build": "Bind"
+      },
+      "found": "{{count}} questions answered from the code",
+      "basis": {
+        "code": "From the code alone",
+        "list": "From the requirement list and the code"
+      },
+      "book": "User Manual",
+      "picture": "Picture goes here: {{caption}}",
+      "where": "Chapter {{position}} of {{total}}",
+      "hint": "No need to wait here, you will be notified",
+      "folders": "Project folders",
+      "pause": "Pause",
+      "resume": "Go on",
+      "model": "Model settings",
+      "log": "Just done",
+      "unstarted": "Nothing written yet",
+      "unstartedHint": "The manual is written from the code in {{code}}.",
+      "rail": {
+        "check": "Check the code",
+        "write": "Write the chapter",
+        "review": "Review"
+      },
+      "planning": {
+        "headline": "Planning the chapters",
+        "title": "Reading the code and planning the chapters",
+        "hint": "First come the modules and the questions each chapter answers, then the chapters one by one. This mostly takes a few minutes."
+      },
+      "halted": {
+        "stopped": "Paused. Progress is saved, go on any time.",
+        "idle": "Not finished. Progress is saved, go on any time.",
+        "stuck": "This part failed several times. You can try again.",
+        "failed": "Stopped by an error. What is written is still there, you can try again."
+      },
+      "tasks": {
+        "title": "Tasks",
+        "none": "The chapters are listed here once they are planned",
+        "word": "Bind the Word file",
+        "building": "In progress",
+        "done": "Done",
+        "wait": "Waiting",
+        "empty": "Not in the code",
+        "count": "{{done}}/{{total}}",
+        "written": "Written",
+        "agreed": "Fine",
+        "read": "Read this chapter",
+        "now": {
+          "plan": "In progress",
+          "check": "Checking {{done}}/{{total}}",
+          "write": "Writing",
+          "review": "Reviewing",
+          "build": "Done"
+        },
+        "steps": {
+          "check": "Check the code",
+          "write": "Write",
+          "review": "Review"
+        }
+      },
+      "code": {
+        "title": "Code being read",
+        "proof": "Where the answer is",
+        "open": "{{count}} questions of this chapter to look up",
+        "none": "Deciding which file to read first",
+        "matches": "Line {{line}} proves it",
+        "nowhere": "Checked: the code has nothing of this, so the manual leaves it out",
+        "unclear": "The code does not answer this. You see it in a list at the end."
+      },
+      "answers": {
+        "title": "Answers found",
+        "empty": "Answers appear here one by one",
+        "told": "Answered",
+        "none": "The product has no such thing, so the manual leaves it out",
+        "hardware": "A matter of hardware, so the manual leaves it out",
+        "unclear": "Not in the code, listed for you at the end",
+        "differs": "Differs from the requirement list, the code wins"
+      },
+      "paper": {
+        "title": "Text of the manual",
+        "writing": "Writing",
+        "reading": "Reading it again against the code"
+      }
+    },
+    "phase": {
+      "plan": "Planning the chapters",
+      "check": "Looking up \"{{title}}\" in the code",
+      "write": "Writing \"{{title}}\"",
+      "review": "Comparing \"{{title}}\" with the code",
+      "build": "Making the Word file"
+    },
+    "doing": {
+      "plan": "Planning the chapters",
+      "search": "Searching the code for {{text}}",
+      "files": "Looking for files {{text}}",
+      "read": "Reading {{file}}, lines {{from}} to {{to}}",
+      "readFrom": "Reading {{file}} from line {{from}}",
+      "standard": "Reading how the manual has to look",
+      "take": "Getting the questions of \"{{title}}\"",
+      "hand": "Handing in the answers for \"{{title}}\"",
+      "think": "Working out the answers for \"{{title}}\" from the code",
+      "write": "Writing \"{{title}}\"",
+      "review": "Comparing \"{{title}}\" with the code",
+      "build": "Laying out the pages and checking that no code got into the text",
+      "retry": "The last try failed, trying again soon: {{message}}"
+    },
+    "scene": {
+      "place": "Found in {{file}}, line {{line}}: {{question}}",
+      "nowhere": "Nothing of this in the code: {{question}}",
+      "unclear": "The code does not tell: {{question}}",
+      "block": "Writing \"{{title}}\"",
+      "tick": "Every part of \"{{title}}\" agrees with the code"
+    },
+    "log": {
+      "started": "Started writing",
+      "found": "Found: {{question}} ({{file}}, line {{line}})",
+      "told": "Found: {{question}}",
+      "none": "The product has no such thing: {{question}}",
+      "hardware": "A matter of hardware, left out: {{question}}",
+      "unclear": "The code does not tell: {{question}}",
+      "differs": "Differs from the requirement list, the code wins: {{question}}",
+      "answered": "All questions of \"{{title}}\" are looked up",
+      "written": "\"{{title}}\" is written, reviewing it now",
+      "corrected": "The review found {{count}} problems, correcting \"{{title}}\"",
+      "finished": "\"{{title}}\" is done",
+      "done": "The manual is finished",
+      "stopped": "Paused, progress saved",
+      "stuck": "Stopped: one part failed several times",
+      "failed": "Stopped by an error, what is written is still there"
+    },
+    "finish": {
+      "headline": "The manual is finished",
+      "next": "Open it, and say what you want changed",
+      "building": "Binding the manual",
+      "buildingHint": "Laying out the pages and checking that no code got into the text.",
+      "title": "The manual is finished, please have a look",
+      "draft": "The draft is ready, please confirm a few points",
+      "summary": "{{count}} chapters in {{minutes}} minutes, all of it from the code.",
+      "summaryShort": "{{count}} chapters, all of it from the code.",
+      "word": "Open in Word",
+      "folder": "Open folder",
+      "open": "The code does not answer {{count}} questions",
+      "openNone": "All open questions are answered",
+      "openHint": "Fill in what you know. Only the chapters concerned are written again. What you leave empty is not mentioned in the manual.",
+      "openPlaceholder": "What the customer should read",
+      "answer": "Add {{count}} answers and rewrite their chapters",
+      "differs": "The requirement list and the code differ in {{count}} places",
+      "differsHint": "The manual follows the code. You can change each place.",
+      "look": "See the places",
+      "change": "Change a chapter",
+      "changeHint": "Say it in one sentence. The other chapters stay as they are.",
+      "changePlaceholder": "For example: explain the steps in more detail",
+      "chapter": "Chapter",
+      "rewrite": "Rewrite chapter",
+      "update": "The code changed, update the manual",
+      "whole": "Write the other modules too",
+      "trace": "Sources of every sentence"
+    },
+    "model": {
+      "missing": "No model is connected. It reads the code and writes the text.",
+      "kind": "Interface",
+      "kinds": {
+        "openai": "OpenAI compatible (most services)",
+        "anthropic": "Anthropic",
+        "gemini": "Gemini"
+      },
+      "address": "Service address",
+      "addressPlaceholder": "For example https://model.example.com/v1",
+      "addressOptional": "Leave empty for Google's address",
+      "key": "Key",
+      "keyPlaceholder": "The API key of the service, empty if it needs none",
+      "keyKept": "Saved, only type to replace it",
+      "model": "Model",
+      "modelPlaceholder": "Choose one or type its name",
+      "save": "Save and test",
+      "testing": "Asking the model a question…",
+      "works": "Connected, you can start writing",
+      "failed": "Saved, but the model did not answer properly: {{message}}"
+    },
+    "settings": {
+      "title": "Settings",
+      "hint": "Manuals look alike when everybody imports the same standards.",
+      "model": {
+        "title": "Model",
+        "hint": "Reads the code and writes the text. The key is kept encrypted on this computer."
+      },
+      "folders": {
+        "title": "Project folders",
+        "hint": "Each project has its own. The requirements folder is optional.",
+        "none": "No projects yet.",
+        "without": "None",
+        "output": "Manuals in",
+        "change": "Change"
+      },
+      "standards": {
+        "title": "Template, format and checklists",
+        "hint": "You can use the Word template of your company. Each line of a checklist is a question to look up in the code. Add a line to have the manual tell more."
+      },
+      "codeGuide": {
+        "title": "About the code",
+        "hint": "Optional. The files you name here are looked at first."
+      },
+      "look": {
+        "title": "Appearance",
+        "hint": "Only for this program, not for the language of the manuals."
+      },
+      "language": "Language",
+      "languages": {
+        "zh-CN": "中文",
+        "en-US": "English"
+      },
+      "theme": "Colors",
+      "themes": {
+        "system": "As the system",
+        "light": "Light",
+        "dark": "Dark"
+      },
+      "version": "Version {{version}}"
+    },
+    "quit": {
+      "title": "A manual is being written",
+      "content": "\"{{name}}\" is not finished. You can minimize the window and let it go on. You will be notified when it is done.",
+      "minimize": "Minimize and go on",
+      "quit": "Stop and quit",
+      "cancel": "Cancel"
+    },
+    "notice": {
+      "done": {
+        "title": "{{name}}: the manual is finished",
+        "body": "Please have a look."
+      },
+      "stuck": {
+        "title": "{{name}}: please have a look",
+        "body": "One part failed several times. What is written is still there."
+      },
+      "failed": {
+        "title": "{{name}}: stopped by an error",
+        "body": "What is written is still there. Open it to see the reason."
+      }
+    },
+    "errors": {
+      "noProject": "This project does not exist",
+      "noName": "Please enter a name",
+      "noCode": "The code folder does not exist, please choose it again",
+      "noRequirements": "The requirements folder does not exist. Choose it again or leave it empty.",
+      "noOutput": "The manual cannot be saved there, please choose another folder",
+      "sameCode": "Another project already uses this code folder",
+      "running": "The manual is being written, please pause it first",
+      "noAddress": "Please enter the service address",
+      "noModel": "No model is chosen yet. Choose one in the settings.",
+      "progress": "The progress cannot be read, please restart the program",
+      "open": "The file cannot be opened. It may have been moved or renamed.",
+      "backend": "Part of the program did not start, so no manual can be written. Please restart it. If that does not help, ask IT whether security software blocks it. ({{message}})"
+    }
+  },
+  "instead": {
+    "team": {
+      "workbench": {
+        "docs": {
+          "manualDrive": {
+            "next": {
+              "stuck": "This part failed several times. Click \"Go on\" to try again."
+            },
+            "approval": "The writing assistant is waiting for permission.",
+            "errors": {
+              "noExpert": "The writing assistant is not ready, please restart the program",
+              "noTools": "The manual tool did not start, please restart the program",
+              "noProject": "The code folder was not found. Choose it again under \"Project folders\".",
+              "otherTemplate": "This manual was started with another template, and its chapters do not match. Set that template again in the settings, or start over."
+            },
+            "edited": "The last Word file was changed by hand. Those changes are not in the new file; the old file is kept. To keep a change for good, describe it under \"Change a chapter\".",
+            "revise": {
+              "edited": "The last Word file was changed by hand. Those changes are not in the new file; the old file is kept. To keep a change for good, describe it below as well."
+            },
+            "start": {
+              "reviewHint": "Every chapter is read again against its sources. More reliable, but it takes more time and tokens.",
+              "buildHint": "Decides which code is compiled. Code that only other types compile is looked at too, and marked with the type.",
+              "noBuild": "No build configuration was found, so it is not known which macros are on. You can go on, but whether code is compiled is not checked."
+            },
+            "update": {
+              "buildGone": "The last version was checked with \"{{before}}\", which is not available now. Please choose a Keil or IAR target.",
+              "nothing": "Neither the list nor the code changed. You can still update after changing the cover, the file name or the format in the settings.",
+              "nothingCode": "The code did not change. You can still update after changing the cover, the file name or the format in the settings."
+            }
+          }
+        }
+      }
+    },
+    "settings": {
+      "docStandards": {
+        "intro": "User manuals follow the template, the format and the rules here. The template is copied into the data folder of the program. All of it stays on this computer.",
+        "templateHint": "Choose a Word document of your company (.docx). Manuals follow it: cover, revision table, headers, footers, styles and table of contents stay, the old chapters go, and the new text uses the same styles.",
+        "codeGuideHint": "Names the files with the defaults: feature switches and sizes, default display lists, captured objects of profiles and events, event codes, the OBIS object table and so on. Without it they are searched for.",
+        "chapters": {
+          "hint": "Mark which chapters of the template are written from the requirement list and the code, and which are filled in by hand. The others keep the text of the template. Mark them once for all manuals.",
+          "none": "Nothing marked: the chapters to write are chosen automatically"
+        },
+        "format": {
+          "manualHint": "After a change, click \"update the manual\" on a finished manual to make it again in the new format. Tables in chapters that are kept stay as in the template."
+        },
+        "guides": {
+          "hint": "What each kind of chapter tells, and in which order. Every line is looked up in the code and written in this order. What cannot be found is listed for you at the end. You can change the built-in lists and add your own."
+        }
+      }
+    }
+  }
+}
